@@ -40,12 +40,14 @@ builder.Services.AddSingleton<CommandExecutorService>();
 builder.Services.AddSingleton<SessionCatalogService>();
 builder.Services.AddSingleton<SessionManagerService>();
 builder.Services.AddSingleton<BackendChannelService>();
+builder.Services.AddSingleton<TemporaryChatService>();
 
 builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();
 builder.Services.AddScoped<SessionInstanceService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
 builder.Services.AddScoped<AIChatService>();
+builder.Services.AddScoped<ToolcallService>();
 
 builder.Services.AddCommands();
 

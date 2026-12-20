@@ -77,6 +77,38 @@ GetSessionMetadata
 <blank line>
 ```
 
+## Temporary chat and toolcalls
+
+`TemporaryChat` performs one non-streaming chat completion with the backend's
+current model and endpoint snapshot and returns the assistant text. It sends only
+the supplied prompt: it does not add messages, does not update session metadata,
+and does not request a conversation title. It can run while a session is open or
+while the backend is idle.
+
+```text
+TemporaryChat
+Summarize this idea in one sentence.
+<blank line>
+```
+
+Toolcalls returned by the model are stored as `Toolcall` messages and are not
+executed automatically. The frontend reviews the toolcall (using its `ToolCallId`
+from the message or message event) and chooses one of these commands:
+
+```text
+RunToolcall
+call_123
+<blank line>
+DenyToolcall
+call_456
+<blank line>
+```
+
+`RunToolcall` delegates to the placeholder `ToolcallService.ExecuteAsync` and
+appends the returned `ToolcallResult` message. `DenyToolcall` appends a denied
+`ToolcallResult` message. Both commands return the appended result message and
+fail if the toolcall is missing or already has a result.
+
 ## Backend protocol and controller
 
 Commands are sent to the backend over stdin: one command line, one line per

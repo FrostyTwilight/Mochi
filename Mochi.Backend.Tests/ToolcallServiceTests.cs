@@ -1,0 +1,73 @@
+using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
+
+namespace Mochi.Backend.Tests;
+
+public sealed class ToolcallServiceTests : IDisposable
+{
+    private readonly TestWorkspace _workspace = new();
+
+    private ServiceProvider CreateProvider()
+    {
+        var services = new ServiceCollection();
+        services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddScoped<SessionFileService>();
+        services.AddScoped<SessionMessageManagerService>();
+        services.AddScoped<ToolcallService>();
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task RunAndDenyAppendToolcallResultsAndRejectDuplicates()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-run",
+            ToolCallFuncName = "get_weather",
+            ToolCallFuncArgs = "{}"
+        });
+        Assert.True(messages.DequeueEvent(out var toolcallEvent));
+        var toolcallId = toolcallEvent.Message!.ToolCallId!;
+
+        var result = await tools.RunAsync(toolcallId, cancellationToken);
+        Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
+        Assert.Equal(toolcallId, result.ToolCallId);
+        Assert.Equal(ToolcallService.PlaceholderResult, result.Content);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.RunAsync(toolcallId, cancellationToken));
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-deny",
+            ToolCallFuncName = "delete_file",
+            ToolCallFuncArgs = "{}"
+        });
+        Assert.True(messages.DequeueEvent(out _));
+        var denied = await tools.DenyAsync("call-deny", cancellationToken);
+        Assert.Equal(Message.MessageKind.ToolcallResult, denied.Kind);
+        Assert.Equal("call-deny", denied.ToolCallId);
+        Assert.Equal(ToolcallService.DeniedResult, denied.Content);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.DenyAsync("call-deny", cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.RunAsync("missing", cancellationToken));
+
+        Assert.Equal(4, await messages.GetMessagesCountAsync());
+    }
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+    }
+}

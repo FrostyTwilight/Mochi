@@ -122,6 +122,27 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
+    public async Task TemporaryChatDoesNotAddSessionMessagesOrTitle()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Garden planning");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        GetSessionId(await backend.SendAsync("CreateSession"));
+
+        var response = await backend.SendAsync("TemporaryChat", "Hello temporary chat");
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        Assert.Equal("Here is a reply.", response.GetProperty("result").GetString());
+
+        var count = await backend.SendAsync("GetMessagesCount");
+        Assert.Equal(0, count.GetProperty("result").GetInt32());
+        var session = Assert.Single(GetSessions(await backend.SendAsync("QuerySessions")));
+        Assert.Equal("", session.GetProperty("SummaryName").GetString());
+        Assert.Equal(1, model.RequestCount);
+        Assert.Contains("Hello temporary chat", model.RequestBodies[0]);
+    }
+
+    [Fact]
     public async Task MetadataCommandsReadAndWriteWorkspaceWithoutOpeningAnotherSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
