@@ -1,13 +1,15 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.13.12514.329 stable
+VisualStudioVersion = 18.13.12514.329
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mochi", "Mochi.csproj", "{9D0A310D-9C78-4785-ADC8-68F58822FC32}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mochi.Backend", "..\Mochi.Backend\Mochi.Backend.csproj", "{2BE33066-C90F-477E-983C-2742983A1AAE}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mochi.Protocol", "..\Mochi.Protocol\Mochi.Protocol.csproj", "{2DEEC343-00F0-46E6-984D-B163E6086F74}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mochi.Backend.Tests", "..\Mochi.Backend.Tests\Mochi.Backend.Tests.csproj", "{426C84EA-72E8-3661-40BA-B7C6D9193DE6}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -34,6 +36,12 @@ Global
 		{2DEEC343-00F0-46E6-984D-B163E6086F74}.ExportDebug|Any CPU.Build.0 = Release|Any CPU
 		{2DEEC343-00F0-46E6-984D-B163E6086F74}.ExportRelease|Any CPU.ActiveCfg = Release|Any CPU
 		{2DEEC343-00F0-46E6-984D-B163E6086F74}.ExportRelease|Any CPU.Build.0 = Release|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.ExportDebug|Any CPU.ActiveCfg = Release|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.ExportDebug|Any CPU.Build.0 = Release|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.ExportRelease|Any CPU.ActiveCfg = Release|Any CPU
+		{426C84EA-72E8-3661-40BA-B7C6D9193DE6}.ExportRelease|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
