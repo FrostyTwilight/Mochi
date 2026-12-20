@@ -9,7 +9,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         IOptions<MochiConfig> _config
         ) : IDisposable
     {
-        public string SessionId { get; set; } = "";
+        public string SessionId { get; private set; } = "";
         private string _root = "";
         private readonly List<WeakReference<Stream>> _streams = [];
         private SessionLock? _sessionLock;
@@ -37,11 +37,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var stream = File.Open(path, mode, access, share);
             _streams.Add(new(stream));
             return stream;
-        }
-
-        void IDisposable.Dispose()
-        {
-            Dispose();
         }
 
         public void Dispose()

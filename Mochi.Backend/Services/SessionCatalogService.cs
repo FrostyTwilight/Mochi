@@ -43,10 +43,8 @@ namespace Mochi.Backend.Services
         /// </summary>
         public Task UpsertSessionAsync(SessionMetadata metadata, CancellationToken cancellationToken = default)
         {
-            return ExecuteAsync(async database =>
+            return ExecuteInTransactionAsync(async database =>
             {
-                await using var transaction =
-                    await database.Database.BeginTransactionAsync(cancellationToken);
                 var entry = await database.Sessions.FindAsync([metadata.SessionId], cancellationToken);
                 if (entry is null)
                 {
@@ -57,19 +55,14 @@ namespace Mochi.Backend.Services
                     entry.SummaryName = metadata.SummaryName;
                     entry.CreatedAt = metadata.CreatedAt;
                 }
-                await database.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);
         }
 
         public Task UpdateSummaryAsync(string sessionId, string summaryName,
             CancellationToken cancellationToken = default)
         {
-            return ExecuteAsync(async database =>
+            return ExecuteInTransactionAsync(async database =>
             {
-                await using var transaction =
-                    await database.Database.BeginTransactionAsync(cancellationToken);
-                var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var entry = await database.Sessions.FindAsync([sessionId], cancellationToken);
                 if (entry is null)
                 {
@@ -77,15 +70,13 @@ namespace Mochi.Backend.Services
                     {
                         SessionId = sessionId,
                         SummaryName = summaryName,
-                        CreatedAt = createdAt
+                        CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     });
                 }
                 else
                 {
                     entry.SummaryName = summaryName;
                 }
-                await database.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);
         }
 
@@ -147,10 +138,8 @@ namespace Mochi.Backend.Services
                 return;
             }
 
-            await ExecuteAsync(async database =>
+            await ExecuteInTransactionAsync(async database =>
             {
-                await using var transaction =
-                    await database.Database.BeginTransactionAsync(cancellationToken);
                 foreach (var metadata in metadataOnDisk)
                 {
                     var entry = await database.Sessions.FindAsync([metadata.SessionId], cancellationToken);
@@ -165,6 +154,17 @@ namespace Mochi.Backend.Services
                         entry.SummaryName = metadata.SummaryName;
                     }
                 }
+            }, cancellationToken);
+        }
+
+        private Task ExecuteInTransactionAsync(Func<SessionCatalogContext, Task> action,
+            CancellationToken cancellationToken)
+        {
+            return ExecuteAsync(async database =>
+            {
+                await using var transaction =
+                    await database.Database.BeginTransactionAsync(cancellationToken);
+                await action(database);
                 await database.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);

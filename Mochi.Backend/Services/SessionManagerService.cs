@@ -32,9 +32,9 @@ namespace Mochi.Backend.Services
 
         public async Task<string> CreateSessionAsync(CancellationToken cancellationToken = default)
         {
-            var guid = Guid.NewGuid();
-            await OpenSessionAsync(guid.ToString(), cancellationToken);
-            return guid.ToString("N");
+            var sessionId = Guid.NewGuid().ToString("N");
+            await OpenSessionAsync(sessionId, cancellationToken);
+            return sessionId;
         }
 
         public async Task OpenSessionAsync(string guid, CancellationToken cancellationToken = default)
