@@ -10,7 +10,7 @@ namespace Mochi.Backend.Commands
         AppGlobalContext _context
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             var b = bool.Parse(args[0]);
             _context.JsonSerializerOptions = new(_context.JsonSerializerOptions)

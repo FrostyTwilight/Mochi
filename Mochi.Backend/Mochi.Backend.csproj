@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -23,5 +23,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Mochi.Protocol\Mochi.Protocol.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mochi.Backend.Tests" />
   </ItemGroup>
 </Project>

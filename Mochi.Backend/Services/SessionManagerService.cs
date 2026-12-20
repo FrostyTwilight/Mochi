@@ -1,6 +1,7 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Sessions;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -9,42 +10,114 @@ namespace Mochi.Backend.Services
 {
     internal class SessionManagerService(
         AppGlobalContext _context,
-        IServiceProvider _serviceProvider
-        )
+        IServiceProvider _serviceProvider,
+        SessionCatalogService _catalog
+        ) : IAsyncDisposable
     {
+        private readonly SemaphoreSlim _gate = new(1, 1);
         private IServiceScope? _sessionScope;
+        private bool _disposed;
 
         public async Task ExitSessionAsync()
         {
-            if(_sessionScope != null)
+            await _gate.WaitAsync();
+            try
             {
-                await ((IAsyncDisposable)_sessionScope).DisposeAsync();
+                await ExitSessionCoreAsync();
             }
-            
-            _sessionScope = null;
-            _context.SetCommandProvider(null);
+            finally
+            {
+                _gate.Release();
+            }
         }
 
-        public async Task<string> CreateSessionAsync()
+        public async Task<string> CreateSessionAsync(CancellationToken cancellationToken = default)
         {
             var guid = Guid.NewGuid();
-            await OpenSessionAsync(guid.ToString());
+            await OpenSessionAsync(guid.ToString(), cancellationToken);
             return guid.ToString("N");
         }
 
-        public async Task OpenSessionAsync(string guid)
+        public async Task OpenSessionAsync(string guid, CancellationToken cancellationToken = default)
         {
-            var g = Guid.Parse(guid);
+            var sessionId = Guid.Parse(guid).ToString("N");
 
-            await ExitSessionAsync();
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
 
-            _sessionScope = _serviceProvider.CreateAsyncScope();
+                // A backend has at most one loaded session. Release the current one
+                // before opening another, and leave the manager detached if the new
+                // session's lock is already owned by someone else.
+                await ExitSessionCoreAsync();
 
-            var fs = _sessionScope.ServiceProvider.GetRequiredService<SessionFileService>();
-            fs.SetId(g.ToString("N"));
+                var scope = _serviceProvider.CreateAsyncScope();
+                var opened = false;
+                try
+                {
+                    var fileService = scope.ServiceProvider.GetRequiredService<SessionFileService>();
+                    fileService.SetId(sessionId);
 
+                    // Every opened session has a metadata file and a row in the
+                    // persistent session table before it can serve commands.
+                    var metadata = scope.ServiceProvider.GetRequiredService<SessionMetadataService>();
+                    await metadata.GetAsync(cancellationToken);
 
-            _context.SetCommandProvider(_sessionScope.ServiceProvider);
+                    _sessionScope = scope;
+                    _context.SetCommandProvider(scope.ServiceProvider);
+                    opened = true;
+                }
+                finally
+                {
+                    if (!opened)
+                    {
+                        await scope.DisposeAsync();
+                    }
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
+
+        public Task<List<SessionMetadata>> QuerySessionsAsync(string? search = null,
+            CancellationToken cancellationToken = default)
+        {
+            return _catalog.QuerySessionsAsync(search, cancellationToken);
+        }
+
+        private async Task ExitSessionCoreAsync()
+        {
+            _context.SetCommandProvider(null);
+
+            var scope = _sessionScope;
+            _sessionScope = null;
+
+            if(scope != null)
+            {
+                await ((IAsyncDisposable)scope).DisposeAsync();
+            }
+        }
+
+        async ValueTask IAsyncDisposable.DisposeAsync()
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+                await ExitSessionCoreAsync();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
     }
 }

@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Mochi.Backend.Services.Scoped.Sessions;
+
+namespace Mochi.Backend.Tests;
+
+internal sealed class BackendProcess : IAsyncDisposable
+{
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly Process _process;
+    private readonly StreamWriter _input;
+    private readonly Task<string> _stderr;
+    private bool _closed;
+
+    private BackendProcess(Process process)
+    {
+        _process = process;
+        _input = process.StandardInput;
+        _stderr = process.StandardError.ReadToEndAsync();
+    }
+
+    public static BackendProcess Start(TestWorkspace workspace, string? openAIBaseUrl = null)
+    {
+        var workDirectory = Path.Combine(workspace.Root, "backend-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDirectory);
+        var appConfig = new Dictionary<string, object?>
+        {
+            ["data"] = workspace.DataRoot
+        };
+        if (openAIBaseUrl is not null)
+        {
+            appConfig["base_url"] = openAIBaseUrl;
+            appConfig["api_key"] = "sk-test";
+            appConfig["model"] = "deepseek-flash";
+        }
+        File.WriteAllText(Path.Combine(workDirectory, "mochi.backend.conf.json"),
+            JsonSerializer.Serialize(new
+            {
+                app = appConfig
+            }));
+
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = workDirectory,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add(typeof(SessionFileService).Assembly.Location);
+
+        var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Could not start the Mochi backend process.");
+        return new BackendProcess(process);
+    }
+
+    public async Task<JsonElement> SendAsync(string command, params string[] args)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+
+        var commandLine = string.Join(' ', [command, .. args]);
+        await _input.WriteLineAsync(command);
+        foreach (var arg in args)
+        {
+            await _input.WriteLineAsync(arg);
+        }
+        await _input.WriteLineAsync();
+        await _input.FlushAsync();
+
+        var response = new StringBuilder();
+        while (true)
+        {
+            string? line;
+            try
+            {
+                line = await _process.StandardOutput.ReadLineAsync().WaitAsync(CommandTimeout);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException(
+                    $"The backend did not answer '{commandLine}' within {CommandTimeout}.");
+            }
+
+            if (line is null)
+            {
+                throw new InvalidOperationException(
+                    $"The backend exited before answering '{commandLine}': {await GetStderrAsync()}");
+            }
+            if (line.Length == 0)
+            {
+                if (response.Length == 0)
+                {
+                    continue;
+                }
+                break;
+            }
+
+            if (response.Length > 0)
+            {
+                response.AppendLine();
+            }
+            response.Append(line);
+        }
+
+        using var document = JsonDocument.Parse(response.ToString());
+        return document.RootElement.Clone();
+    }
+
+    public async Task StopAsync(bool kill = false)
+    {
+        if (_closed)
+        {
+            return;
+        }
+        _closed = true;
+
+        try
+        {
+            _input.Close();
+        }
+        catch (IOException)
+        {
+            // The process may already have exited.
+        }
+
+        if (!_process.HasExited)
+        {
+            if (kill)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+            else
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await _process.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    _process.Kill(entireProcessTree: true);
+                    await _process.WaitForExitAsync();
+                }
+            }
+        }
+
+        await _process.WaitForExitAsync();
+        await _stderr;
+        _process.Dispose();
+    }
+
+    private async Task<string> GetStderrAsync()
+    {
+        if (!_process.HasExited)
+        {
+            return "(stderr was not collected because the process is still running)";
+        }
+        return await _stderr;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+    }
+}

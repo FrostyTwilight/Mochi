@@ -35,7 +35,7 @@ namespace Mochi.Backend.Services
                 }
                 if (string.IsNullOrEmpty(line))
                 {
-                    await _commandExecutor.Execute([.. commandBuffer], stoppingToken, writer, err);
+                    await _commandExecutor.Execute([.. commandBuffer], writer, err, stoppingToken);
                     commandBuffer.Clear();
                     continue;
                 }

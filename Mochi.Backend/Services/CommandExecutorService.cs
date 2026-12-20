@@ -28,23 +28,15 @@ namespace Mochi.Backend.Services
             }
         }
 
-        public async Task Execute(string[] args, CancellationToken cancellationToken, TextWriter output, TextWriter err)
+        public async Task Execute(string[] args, TextWriter output, TextWriter err, CancellationToken cancellationToken)
         {
-            try
-            {
-                var command = args[0].ToLowerOrdinal();
-                var commandType = commands[command];
-                var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
-                var result = await inst.Execute(args[1..], cancellationToken, err);
+            var command = args[0].ToLowerOrdinal();
+            var commandType = commands[command];
+            var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
+            var result = await inst.Execute(args[1..], err, cancellationToken);
 
-                await output.WriteLineAsync(JsonSerializer.Serialize(new { ok = 1, result }, 
-                    _context.JsonSerializerOptions), cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                await output.WriteLineAsync(JsonSerializer.Serialize(new { ok = 0, error = ex.ToString() }, 
-                    _context.JsonSerializerOptions), cancellationToken);
-            }
+            await output.WriteLineAsync(JsonSerializer.Serialize(new { ok = 1, result },
+                _context.JsonSerializerOptions), cancellationToken);
             await output.WriteLineAsync(cancellationToken);
         }
     }

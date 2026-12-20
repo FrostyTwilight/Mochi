@@ -15,16 +15,19 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly DeepSeekClient _client;
         private readonly ChatClient _chat;
         private readonly SessionMessageManagerService _messages;
+        private readonly SessionMetadataService _metadata;
         private readonly List<ChatMessage> _chatMessages = [];
 
         private Task? _curTask;
         private CancellationTokenSource? chatStopSource = new();
 
         private long lastSyncId = -1;
+        private bool _hasStartedCompletion;
 
         public AIChatService(
             IOptions<MochiConfig> options,
-            SessionMessageManagerService messages)
+            SessionMessageManagerService messages,
+            SessionMetadataService metadata)
         {
             _client = new(
                 new ApiKeyCredential(options.Value.OpenAIKey),
@@ -37,6 +40,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _chat = _client.GetChatClient(options.Value.OpenAIModel);
 
             _messages = messages;
+            _metadata = metadata;
         }
 
         private async Task SyncMessagesAsync()
@@ -57,6 +61,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var msg = messages[i];
                 if (msg.Kind == Message.MessageKind.User || msg.Kind == Message.MessageKind.Assistant)
                 {
+                    if (msg.Kind == Message.MessageKind.Assistant)
+                    {
+                        _hasStartedCompletion = true;
+                    }
                     var lastKind = msg.Kind;
 
                     parts.Clear();
@@ -194,9 +202,19 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
+            var metadata = await _metadata.GetAsync(cancellationToken);
+            var titleRequested = !_hasStartedCompletion &&
+                string.IsNullOrWhiteSpace(metadata.SummaryName);
+            if (titleRequested)
+            {
+                _hasStartedCompletion = true;
+            }
             var e = _chat.CompleteChatStreaming(new()
             {
                 Messages = _chatMessages,
+                // DeepSeek returns the conversation title alongside the first answer.
+                // Once a title is stored, later requests do not ask for another one.
+                Title = titleRequested ? new() { Enabled = true } : null,
             },
             new()
             {
@@ -227,6 +245,16 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         v.Choices[0].Delta is not { } delta)
                     {
                         continue;
+                    }
+
+                    if (titleRequested && !string.IsNullOrWhiteSpace(delta.Title))
+                    {
+                        stopToken.ThrowIfCancellationRequested();
+                        var title = delta.Title.Trim();
+                        if (title.Length > 0)
+                        {
+                            await _metadata.TrySetSummaryAsync(title, stopToken);
+                        }
                     }
 
                     if (!string.IsNullOrEmpty(delta.Content?.Text) || !string.IsNullOrEmpty(delta.ReasoningContent))
@@ -308,10 +336,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
                 {
                     
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine(ex);
                 }
                 finally
                 {

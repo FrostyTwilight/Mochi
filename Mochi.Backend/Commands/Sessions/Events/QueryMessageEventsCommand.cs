@@ -11,7 +11,7 @@ namespace Mochi.Backend.Commands.Sessions.Events
         SessionMessageManagerService _message
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             var count = int.Parse(args[0]);
             var list = new List<MessageEvent>();

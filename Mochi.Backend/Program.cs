@@ -28,9 +28,11 @@ builder.Services.AddOptions<MochiConfig>()
 
 builder.Services.AddSingleton<AppGlobalContext>();
 builder.Services.AddSingleton<CommandExecutorService>();
+builder.Services.AddSingleton<SessionCatalogService>();
 builder.Services.AddSingleton<SessionManagerService>();
 
 builder.Services.AddScoped<SessionFileService>();
+builder.Services.AddScoped<SessionMetadataService>();
 builder.Services.AddScoped<SessionInstanceService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
 builder.Services.AddScoped<AIChatService>();

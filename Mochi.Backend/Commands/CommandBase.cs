@@ -11,6 +11,6 @@ namespace Mochi.Backend.Commands
     }
     internal abstract class CommandBase
     {
-        public abstract Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err);
+        public abstract Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken);
     }
 }

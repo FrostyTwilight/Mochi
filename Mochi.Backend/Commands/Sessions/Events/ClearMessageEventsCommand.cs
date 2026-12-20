@@ -10,7 +10,7 @@ namespace Mochi.Backend.Commands.Sessions.Events
         SessionMessageManagerService _messages
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             _messages.ClearEvents();
             return null;

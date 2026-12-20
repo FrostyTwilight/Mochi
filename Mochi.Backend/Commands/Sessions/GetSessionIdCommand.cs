@@ -10,7 +10,7 @@ namespace Mochi.Backend.Commands.Sessions
         SessionInstanceService _session
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             return _session.CurrentSessionId;
         }

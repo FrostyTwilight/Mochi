@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Options;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -12,15 +12,35 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public string SessionId { get; set; } = "";
         private string _root = "";
         private readonly List<WeakReference<Stream>> _streams = [];
+        private SessionLock? _sessionLock;
+        private bool _disposed;
+
         public void SetId(string id)
         {
-            SessionId = id;
-            _root = Path.Combine(_config.Value.DataRoot, "sessions", id);
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
-            if(!Directory.Exists(_root))
+            var normalizedId = Guid.Parse(id).ToString("N");
+            if (_sessionLock != null)
             {
-                Directory.CreateDirectory(_root);
+                if (SessionId == normalizedId)
+                {
+                    return;
+                }
+                throw new InvalidOperationException(
+                    "A session has already been loaded by this session scope.");
             }
+
+            var root = Path.GetFullPath(Path.Combine(_config.Value.DataRoot, "sessions", normalizedId));
+
+            if(!Directory.Exists(root))
+            {
+                Directory.CreateDirectory(root);
+            }
+
+            var sessionLock = SessionLock.Acquire(root);
+            SessionId = normalizedId;
+            _root = root;
+            _sessionLock = sessionLock;
         }
         public string GetFullPath(string name)
         {
@@ -38,14 +58,35 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         void IDisposable.Dispose()
         {
-            foreach (var v in _streams)
+            Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
             {
-                if(v.TryGetTarget(out var stream))
-                {
-                    stream.Dispose();
-                }
+                return;
             }
-            _streams.Clear();
+            _disposed = true;
+
+            try
+            {
+                foreach (var v in _streams)
+                {
+                    if(v.TryGetTarget(out var stream))
+                    {
+                        stream.Dispose();
+                    }
+                }
+                _streams.Clear();
+            }
+            finally
+            {
+                // Release the session lock last so no session file is still open when
+                // another backend is allowed to acquire the session.
+                _sessionLock?.Dispose();
+                _sessionLock = null;
+            }
         }
     }
 }

@@ -11,7 +11,7 @@ namespace Mochi.Backend.Commands.Sessions
         AIChatService _chat
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             await _messages.AppendMessageAsync(new()
             {

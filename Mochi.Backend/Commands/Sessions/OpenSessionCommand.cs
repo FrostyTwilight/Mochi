@@ -10,10 +10,10 @@ namespace Mochi.Backend.Commands.Sessions
         SessionManagerService _manager
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             var id = args[0];
-            await _manager.OpenSessionAsync(id);
+            await _manager.OpenSessionAsync(id, cancellationToken);
             return id;
         }
     }

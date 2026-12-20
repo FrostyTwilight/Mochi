@@ -1,0 +1,178 @@
+using Mochi.Protocol.Sessions;
+using Mochi.Protocol.Messages;
+using System.Text.Json;
+
+namespace Mochi.Backend.Tests;
+
+public sealed class SessionCatalogIntegrationTests
+{
+    [Fact]
+    public async Task FirstChatCompletionTitleBecomesSummaryAndIsNotReplaced()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = new FakeChatCompletionServer("Garden planning");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));
+        Assert.Equal(1,
+            (await backend.SendAsync("UserAsk", "Help me plan a vegetable garden"))
+                .GetProperty("ok").GetInt32());
+
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        var matches = await backend.SendAsync("QuerySessions", "GARDEN");
+        var session = Assert.Single(GetSessions(matches));
+        Assert.Equal(sessionId, session.GetProperty("SessionId").GetString());
+        Assert.Equal("Garden planning", session.GetProperty("SummaryName").GetString());
+
+        var metadataPath = Path.Combine(workspace.DataRoot, "sessions",
+            sessionId, "metadata.json");
+        var metadata = JsonSerializer.Deserialize<SessionMetadata>(
+            await File.ReadAllTextAsync(metadataPath, cancellationToken))!;
+        Assert.Equal("Garden planning", metadata.SummaryName);
+
+        Assert.Equal(1, model.RequestCount);
+        Assert.Equal([true], model.TitleRequested);
+        Assert.Contains("Help me plan a vegetable garden", model.RequestBodies[0]);
+
+        Assert.Equal(1,
+            (await backend.SendAsync("UserAsk", "I also want to grow tomatoes"))
+                .GetProperty("ok").GetInt32());
+        await WaitForAsync(() => model.RequestCount >= 2, cancellationToken);
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        Assert.Equal([true, false], model.TitleRequested);
+        var unchanged = Assert.Single(GetSessions(
+            await backend.SendAsync("QuerySessions", "GARDEN")));
+        Assert.Equal("Garden planning", unchanged.GetProperty("SummaryName").GetString());
+        var persisted = JsonSerializer.Deserialize<SessionMetadata>(
+            await File.ReadAllTextAsync(metadataPath, cancellationToken))!;
+        Assert.Equal("Garden planning", persisted.SummaryName);
+    }
+
+    [Fact]
+    public async Task MissingTitleStaysEmptyAndIsNotRequestedAgain()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = new FakeChatCompletionServer("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));
+        Assert.Equal(1,
+            (await backend.SendAsync("UserAsk", "Help me plan a garden"))
+                .GetProperty("ok").GetInt32());
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        Assert.Equal([true], model.TitleRequested);
+        Assert.Equal("", Assert.Single(GetSessions(
+            await backend.SendAsync("QuerySessions"))).GetProperty("SummaryName").GetString());
+
+        await backend.SendAsync("UserAsk", "I also want to grow tomatoes");
+        await WaitForAsync(() => model.RequestCount >= 2, cancellationToken);
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        Assert.Equal([true, false], model.TitleRequested);
+        var sessions = GetSessions(await backend.SendAsync("QuerySessions"));
+        var session = Assert.Single(sessions);
+        Assert.Equal(sessionId, session.GetProperty("SessionId").GetString());
+        Assert.Equal("", session.GetProperty("SummaryName").GetString());
+    }
+
+    [Fact]
+    public async Task QuerySessionsListsAndSearchesSessionsAcrossBackendProcesses()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var first = BackendProcess.Start(workspace);
+        await using var second = BackendProcess.Start(workspace);
+
+        var firstSession = GetSessionId(await first.SendAsync("CreateSession"));
+        var secondSession = GetSessionId(await second.SendAsync("CreateSession"));
+        var metadataPath = Path.Combine(workspace.DataRoot, "sessions", firstSession,
+            "metadata.json");
+        Assert.True(File.Exists(metadataPath));
+
+        var all = await first.SendAsync("QuerySessions");
+        Assert.Equal(
+            new[] { firstSession, secondSession }.Order(),
+            GetSessionIds(all).Order());
+        Assert.All(GetSessions(all), session =>
+            Assert.Equal("", session.GetProperty("SummaryName").GetString()));
+
+        await first.StopAsync();
+
+        // Seed a summary on disk so the search path can be exercised without
+        // making a real model request from this process-level test.
+        var metadata = JsonSerializer.Deserialize<SessionMetadata>(
+            await File.ReadAllTextAsync(metadataPath, cancellationToken))!;
+        metadata.SummaryName = "Garden notes";
+        await File.WriteAllTextAsync(metadataPath, JsonSerializer.Serialize(metadata),
+            cancellationToken);
+
+        await using var third = BackendProcess.Start(workspace);
+        var matches = await third.SendAsync("QuerySessions", "GARDEN");
+        var match = Assert.Single(GetSessions(matches));
+        Assert.Equal(firstSession, match.GetProperty("SessionId").GetString());
+        Assert.Equal("Garden notes", match.GetProperty("SummaryName").GetString());
+
+        var noMatches = await third.SendAsync("QuerySessions", "does-not-exist");
+        Assert.Empty(GetSessions(noMatches));
+    }
+
+    private static JsonElement[] GetSessions(JsonElement response)
+    {
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        return response.GetProperty("result").EnumerateArray()
+            .Select(x => x.Clone())
+            .ToArray();
+    }
+
+    private static string[] GetSessionIds(JsonElement response)
+    {
+        return GetSessions(response)
+            .Select(x => x.GetProperty("SessionId").GetString()!)
+            .ToArray();
+    }
+
+    private static string GetSessionId(JsonElement response)
+    {
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        return response.GetProperty("result").GetString()
+            ?? throw new InvalidOperationException("The backend returned no session id.");
+    }
+
+    private static async Task WaitForFrameFinishedAsync(BackendProcess backend,
+        CancellationToken cancellationToken)
+    {
+        await WaitForAsync(async () =>
+        {
+            var events = await backend.SendAsync("QueryMessageEvents", "100");
+            Assert.Equal(1, events.GetProperty("ok").GetInt32());
+            return events.GetProperty("result").EnumerateArray()
+                .Any(x => x.GetProperty("Kind").GetInt32() ==
+                    (int)MessageEvent.EventKind.FrameFinished);
+        }, cancellationToken);
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition,
+        CancellationToken cancellationToken)
+    {
+        await WaitForAsync(() => Task.FromResult(condition()), cancellationToken);
+    }
+
+    private static async Task WaitForAsync(Func<Task<bool>> condition,
+        CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!await condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException("The expected backend state was not reached in time.");
+            }
+            await Task.Delay(25, cancellationToken);
+        }
+    }
+}

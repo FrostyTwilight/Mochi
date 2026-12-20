@@ -1,4 +1,4 @@
-﻿using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Messages;
 using System;
 using System.Collections.Generic;
@@ -11,7 +11,7 @@ namespace Mochi.Backend.Commands.Sessions
         SessionMessageManagerService _messages
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             var msg = new Message()
             {

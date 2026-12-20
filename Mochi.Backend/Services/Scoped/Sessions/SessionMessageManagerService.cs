@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Models.Databases;
@@ -26,8 +27,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             this._options = _options;
 
             var dbPath = file.GetFullPath("messages.db");
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = dbPath,
+                // The context lives for the whole session, so pooling would only
+                // keep the database file open after the session has been closed.
+                Pooling = false
+            }.ToString();
             var options = new DbContextOptionsBuilder<MessageContext>()
-                .UseSqlite($"Data source={dbPath}")
+                .UseSqlite(connectionString)
                 .Options;
 
             _database = new AsyncMessageContext<MessageContext>(() => new MessageContext(options),

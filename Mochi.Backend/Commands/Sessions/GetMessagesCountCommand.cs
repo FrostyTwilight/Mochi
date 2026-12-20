@@ -10,7 +10,7 @@ namespace Mochi.Backend.Commands.Sessions
         SessionMessageManagerService _message
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, CancellationToken cancellationToken, TextWriter err)
+        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
             return (await _message.GetMessagesCountAsync());
         }
