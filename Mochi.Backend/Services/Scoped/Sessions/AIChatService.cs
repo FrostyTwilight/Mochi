@@ -1,0 +1,329 @@
+using DeepSeek;
+using DeepSeek.Chat;
+using Microsoft.Extensions.Options;
+using Mochi.Protocol.Messages;
+using System;
+using System.ClientModel;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
+
+namespace Mochi.Backend.Services.Scoped.Sessions
+{
+    internal class AIChatService : IAsyncDisposable
+    {
+        private readonly DeepSeekClient _client;
+        private readonly ChatClient _chat;
+        private readonly SessionMessageManagerService _messages;
+        private readonly List<ChatMessage> _chatMessages = [];
+
+        private Task? _curTask;
+        private CancellationTokenSource? chatStopSource = new();
+
+        private long lastSyncId = -1;
+
+        public AIChatService(
+            IOptions<MochiConfig> options,
+            SessionMessageManagerService messages)
+        {
+            _client = new(
+                new ApiKeyCredential(options.Value.OpenAIKey),
+                new DeepSeekClientOptions()
+                {
+                    Endpoint = new(options.Value.OpenAIEndpointBaseURL),
+
+                });
+
+            _chat = _client.GetChatClient(options.Value.OpenAIModel);
+
+            _messages = messages;
+        }
+
+        private async Task SyncMessagesAsync()
+        {
+            await _messages.FlushMessageChunksAsync();
+
+            var messages = (await _messages.GetMessagesAfterAsync(lastSyncId))
+                            .OrderBy(x => x.Id)
+                            .ToList();
+
+            List<ChatContentPart> parts = [];
+            List<ToolCall> toolCalls = [];
+            List<JsonElement> serverCalls = [];
+            List<JsonElement> annotations = [];
+
+            for (int i = 0; i < messages.Count; i++)
+            {
+                var msg = messages[i];
+                if (msg.Kind == Message.MessageKind.User || msg.Kind == Message.MessageKind.Assistant)
+                {
+                    var lastKind = msg.Kind;
+
+                    parts.Clear();
+                    toolCalls.Clear();
+                    serverCalls.Clear();
+                    annotations.Clear();
+
+                    for (; i < messages.Count; i++)
+                    {
+                        var v = messages[i];
+
+                        if (v.Kind == Message.MessageKind.Toolcall)
+                        {
+                            var tc = new ToolCall()
+                            {
+                                Id = v.ToolCallId,
+                                Type = v.ToolCallType ?? "function"
+                            };
+                            if (v.ToolCallType == "function")
+                            {
+                                tc.Function = new()
+                                {
+                                    Name = v.ToolCallFuncName ?? "",
+                                    Arguments = v.ToolCallFuncArgs ?? "{}"
+                                };
+                            }
+
+                            toolCalls.Add(tc);
+                            continue;
+                        }
+                        else if (v.Kind == Message.MessageKind.ServerToolCall)
+                        {
+                            serverCalls.Add(JsonElement.Parse(v.Content ?? "{}"));
+                            continue;
+                        }
+                        else if (v.Kind == Message.MessageKind.Annotation)
+                        {
+                            annotations.Add(JsonElement.Parse(v.Content ?? "{}"));
+                            continue;
+                        }
+                        else
+                        {
+                            if (v.Kind != lastKind)
+                            {
+                                break;
+                            }
+                        }
+
+
+                        ChatContentPart part;
+
+                        if (v.ContentKind == Message.MessageContentKind.Text)
+                        {
+                            part = new ChatTextContentPart(v.Content ?? "");
+                        }
+                        else if (v.ContentKind == Message.MessageContentKind.Image)
+                        {
+                            part = new ChatImageContentPart(v.Content ?? "");
+                        }
+                        else
+                        {
+                            throw new NotImplementedException();
+                        }
+                        parts.Add(part);
+                    }
+
+                    i--;
+
+                    msg = messages[i];
+
+                    _chatMessages.Add(new()
+                    {
+                        Role = lastKind == Message.MessageKind.User ? "user" : "assistant",
+                        Content = new(parts),
+                        ToolCalls = toolCalls.Count > 0 ? [.. toolCalls] : null,
+                        ServerToolCalls = serverCalls.Count > 0 ? [.. serverCalls] : null,
+                        Annotations = annotations.Count > 0 ? [.. annotations] : null,
+                    });
+                }
+                else if (msg.Kind == Message.MessageKind.System)
+                {
+                    _chatMessages.Add(new()
+                    {
+                        Role = "system",
+                        Content = new(msg.Content ?? "")
+                    });
+                }
+                else if (msg.Kind == Message.MessageKind.ToolcallResult)
+                {
+                    _chatMessages.Add(new()
+                    {
+                        Role = "tool",
+                        ToolCallId = msg.ToolCallId,
+                        Content = msg.Content,
+                    });
+                }
+                else if (msg.Kind == Message.MessageKind.Reminder)
+                {
+                    _chatMessages.Add(new()
+                    {
+                        Role = "latest_reminder",
+                        Content = msg.Content
+                    });
+                }
+                else
+                {
+                    throw new NotImplementedException();
+                }
+
+                lastSyncId = msg.Id;
+            }
+
+        }
+
+        public async Task StopFrameAsync()
+        {
+            chatStopSource?.Cancel();
+            if (_curTask != null)
+            {
+                try
+                {
+                    await _curTask;
+                }catch(OperationCanceledException)
+                { }
+            }
+            chatStopSource?.Dispose();
+            chatStopSource = null; ;
+        }
+
+        public async Task RunFrameAsync(CancellationToken cancellationToken)
+        {
+            await StopFrameAsync();
+
+            await SyncMessagesAsync();
+
+            chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            var e = _chat.CompleteChatStreaming(new()
+            {
+                Messages = _chatMessages,
+            },
+            new()
+            {
+                CancellationToken = chatStopSource.Token
+            });
+
+            var stopToken = chatStopSource.Token;
+
+            async Task ReceiveReplyAsync()
+            {
+                var parentMessage = new Message()
+                {
+                    Kind = Message.MessageKind.Assistant,
+                    ContentKind = Message.MessageContentKind.Text
+                };
+
+                Dictionary<int, Message> toolcalls = [];
+
+                stopToken.ThrowIfCancellationRequested();
+
+                await _messages.AppendMessageAsync(parentMessage);
+
+                await foreach (var v in e)
+                {
+                    stopToken.ThrowIfCancellationRequested();
+
+                    if (v.Choices.Count == 0 ||
+                        v.Choices[0].Delta is not { } delta)
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(delta.Content?.Text) || !string.IsNullOrEmpty(delta.ReasoningContent))
+                    {
+                        stopToken.ThrowIfCancellationRequested();
+                        await _messages.AppendMessageChunkAsync(new()
+                        {
+                            Parent = parentMessage.Id,
+                            ChunkContent = delta.Content?.Text,
+                            ChunkReasoningContent = delta.ReasoningContent,
+                        });
+                    }
+
+
+                    if (delta.ServerToolCalls is not null)
+                    {
+                        foreach (var call in delta.ServerToolCalls)
+                        {
+                            stopToken.ThrowIfCancellationRequested();
+                            await _messages.AppendMessageAsync(new()
+                            {
+                                Kind = Message.MessageKind.ServerToolCall,
+                                Content = call.ToString()
+                            });
+                        }
+                    }
+                    if (delta.Annotations is not null)
+                    {
+                        foreach (var ann in delta.Annotations)
+                        {
+                            stopToken.ThrowIfCancellationRequested();
+                            await _messages.AppendMessageAsync(new()
+                            {
+                                Kind = Message.MessageKind.Annotation,
+                                Content = ann.ToString()
+                            });
+                        }
+                    }
+
+                    if (delta.ToolCalls is not null)
+                    {
+                        foreach (var call in delta.ToolCalls)
+                        {
+                            if (!toolcalls.TryGetValue(call.Index ?? 0, out var tcParent))
+                            {
+                                tcParent = new()
+                                {
+                                    Kind = Message.MessageKind.Toolcall,
+                                    ToolCallType = call.Type,
+                                    ToolCallId = call.Id,
+                                    ToolCallFuncName = call.Function?.Name
+                                };
+                                toolcalls.Add(call.Index ?? 0, tcParent);
+                                stopToken.ThrowIfCancellationRequested();
+                                await _messages.AppendMessageAsync(tcParent);
+                            }
+                            if (!string.IsNullOrEmpty(call.Function?.Arguments))
+                            {
+                                stopToken.ThrowIfCancellationRequested();
+                                await _messages.AppendMessageChunkAsync(new()
+                                {
+                                    Parent = tcParent.Id,
+                                    ToolCallFunctionArgs = call.Function?.Arguments
+                                });
+                            }
+                        }
+                    }
+                }
+                stopToken.ThrowIfCancellationRequested();
+                await _messages.FlushMessageChunksAsync();
+            }
+
+            _curTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await ReceiveReplyAsync();
+                }
+                catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+                {
+                    
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex);
+                }
+                finally
+                {
+                    _messages.SendEvent(new() { Kind = MessageEvent.EventKind.FrameFinished });
+                }
+            }, cancellationToken);
+
+        }
+
+        async ValueTask IAsyncDisposable.DisposeAsync()
+        {
+            await StopFrameAsync();
+        }
+    }
+}

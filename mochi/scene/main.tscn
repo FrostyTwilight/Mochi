@@ -1,0 +1,218 @@
+[gd_scene format=3 uid="uid://bfouw0honwqb6"]
+
+[ext_resource type="Theme" uid="uid://c6nv22iwwod1u" path="res://theme/default.tres" id="1_itxqv"]
+[ext_resource type="PackedScene" uid="uid://dm7jsfnirl72j" path="res://controls/user_ask.tscn" id="2_v0l8b"]
+
+[sub_resource type="Gradient" id="Gradient_itxqv"]
+offsets = PackedFloat32Array(0)
+colors = PackedColorArray(0.27022192, 0.27022192, 0.2702219, 1)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_itxqv"]
+gradient = SubResource("Gradient_itxqv")
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_0ha60"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_v0l8b"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_wp4xf"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_brvut"]
+
+[node name="Node2D" type="PanelContainer" unique_id=1210923750]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("1_itxqv")
+
+[node name="Panel" type="Panel" parent="." unique_id=1883775372]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 17
+
+[node name="VBoxContainer" type="VBoxContainer" parent="." unique_id=1634771206]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 17
+
+[node name="Titlebar" type="PanelContainer" parent="VBoxContainer" unique_id=1133165674]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="VBoxContainer/Titlebar" unique_id=1770657511]
+layout_mode = 2
+text = "Hello"
+
+[node name="Content" type="HSplitContainer" parent="VBoxContainer" unique_id=1554945215]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 19
+
+[node name="Sidebar" type="PanelContainer" parent="VBoxContainer/Content" unique_id=1465257201]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+
+[node name="Panel" type="Panel" parent="VBoxContainer/Content/Sidebar" unique_id=1875008259]
+layout_mode = 2
+
+[node name="MarginContainer" type="MarginContainer" parent="VBoxContainer/Content/Sidebar" unique_id=1210722234]
+layout_mode = 2
+
+[node name="Content" type="VBoxContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer" unique_id=765631822]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 17
+offset_transform_enabled = true
+
+[node name="New Chat" type="Button" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=329350543]
+layout_mode = 2
+text = "新对话"
+
+[node name="Split" type="TextureRect" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=473523998]
+custom_maximum_size = Vector2(-1, 4)
+layout_mode = 2
+texture = SubResource("GradientTexture1D_itxqv")
+
+[node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=250620358]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 19
+follow_focus = true
+horizontal_scroll_mode = 0
+scroll_hint_mode = 9
+
+[node name="Sessions" type="VBoxContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content/ScrollContainer" unique_id=361049797]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 19
+
+[node name="Content" type="MarginContainer" parent="VBoxContainer/Content" unique_id=167434470]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 17
+
+[node name="HBoxContainer" type="HBoxContainer" parent="VBoxContainer/Content/Content" unique_id=1194260910]
+layout_mode = 2
+
+[node name="HSplitContainer" type="HSplitContainer" parent="VBoxContainer/Content/Content/HBoxContainer" unique_id=2101978571]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 17
+split_offsets = PackedInt32Array(25, -25)
+split_offset = 25
+
+[node name="Control2" type="Control" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=1468548381]
+custom_minimum_size = Vector2(25, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+
+[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=1953682322]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 17
+
+[node name="Chart Content" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer" unique_id=1393902924]
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 19
+
+[node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content" unique_id=220902537]
+layout_mode = 2
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 3
+
+[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer" unique_id=683903839]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 19
+theme_override_constants/separation = 16
+
+[node name="User Ask" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer/VBoxContainer" unique_id=1210923043 instance=ExtResource("2_v0l8b")]
+layout_mode = 2
+
+[node name="RichTextLabel" type="RichTextLabel" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer/VBoxContainer" unique_id=1642616042]
+layout_mode = 2
+focus_mode = 2
+text = "ADADWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+fit_content = true
+scroll_following = true
+selection_enabled = true
+
+[node name="Chat" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer" unique_id=1435879810]
+custom_minimum_size = Vector2(500, 0)
+layout_mode = 2
+size_flags_horizontal = 17
+size_flags_vertical = 6
+size_flags_stretch_ratio = 0.0
+
+[node name="PanelContainer" type="PanelContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat" unique_id=509060187]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 17
+size_flags_stretch_ratio = 8.0
+
+[node name="Panel" type="Panel" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer" unique_id=1572187481]
+layout_mode = 2
+
+[node name="Main Panel" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer" unique_id=1224646365]
+layout_mode = 2
+size_flags_horizontal = 19
+size_flags_vertical = 17
+size_flags_stretch_ratio = 10.0
+
+[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel" unique_id=309122368]
+layout_mode = 2
+
+[node name="Text Edit" type="CodeEdit" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer" unique_id=5112112]
+custom_minimum_size = Vector2(0, 80)
+custom_maximum_size = Vector2(-1, 325)
+clip_contents = true
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxEmpty_0ha60")
+theme_override_styles/focus = SubResource("StyleBoxEmpty_v0l8b")
+theme_override_styles/read_only = SubResource("StyleBoxEmpty_wp4xf")
+theme_override_styles/completion = SubResource("StyleBoxEmpty_brvut")
+text = "A"
+placeholder_text = "请输入内容"
+backspace_deletes_composite_character_enabled = true
+wrap_mode = 1
+scroll_smooth = true
+scroll_fit_content_height = true
+caret_blink = true
+auto_brace_completion_enabled = true
+auto_brace_completion_highlight_matching = true
+
+[node name="MarginContainer" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer" unique_id=525741120]
+layout_mode = 2
+
+[node name="VBoxContainer" type="HBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer" unique_id=10452367]
+layout_mode = 2
+alignment = 2
+
+[node name="Send" type="Button" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer/VBoxContainer" unique_id=706129781]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+text = " ⬆ "
+
+[node name="Stop" type="Button" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer/VBoxContainer" unique_id=942613479]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+text = " x "
+
+[node name="Control" type="Control" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=439069832]
+custom_minimum_size = Vector2(25, 0)
+layout_mode = 2
+size_flags_horizontal = 8
+
+[node name="VScrollBar" type="VScrollBar" parent="VBoxContainer/Content/Content/HBoxContainer" unique_id=2138071144]
+layout_mode = 2
+
+[node name="Bottom" type="PanelContainer" parent="VBoxContainer" unique_id=2037629548]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="VBoxContainer/Bottom" unique_id=1246803896]
+layout_mode = 2
+text = "Hello"

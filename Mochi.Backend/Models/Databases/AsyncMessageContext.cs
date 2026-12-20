@@ -1,0 +1,136 @@
+using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
+
+namespace Mochi.Backend.Models.Databases
+{
+    /// <summary>
+    /// Wraps a <typeparamref name="TContext"/> in a single-threaded dispatcher (similar to a
+    /// single-threaded <see cref="SynchronizationContext"/>). Every operation is posted to the
+    /// same dedicated thread and exposed as an awaitable task, so the underlying DbContext is
+    /// never accessed from more than one thread.
+    /// </summary>
+    internal sealed class AsyncMessageContext<TContext> : IDisposable, IAsyncDisposable
+        where TContext : DbContext
+    {
+        private readonly BlockingCollection<Action<TContext>> _queue = [];
+        private readonly Thread _thread;
+        private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _disposed;
+
+        /// <summary>
+        /// Creates the context on the dedicated thread and optionally runs initialization there.
+        /// The constructor waits until initialization has completed.
+        /// </summary>
+        public AsyncMessageContext(
+            Func<TContext> contextFactory,
+            Action<TContext>? initialize = null)
+        {
+            ArgumentNullException.ThrowIfNull(contextFactory);
+
+            _thread = new Thread(() => Run(contextFactory, initialize))
+            {
+                IsBackground = true,
+                Name = $"AsyncMessageContext<{typeof(TContext).Name}>"
+            };
+            _thread.Start();
+            _initialized.Task.GetAwaiter().GetResult();
+        }
+
+        private void Run(Func<TContext> contextFactory, Action<TContext>? initialize)
+        {
+            TContext context;
+            try
+            {
+                context = contextFactory();
+                initialize?.Invoke(context);
+            }
+            catch (Exception ex)
+            {
+                _initialized.SetException(ex);
+                return;
+            }
+
+            _initialized.SetResult();
+
+            try
+            {
+                foreach (var operation in _queue.GetConsumingEnumerable())
+                {
+                    operation(context);
+                }
+            }
+            finally
+            {
+                context.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Posts an operation to the context thread and returns a task that completes when it
+        /// has finished running there.
+        /// </summary>
+        public Task InvokeAsync(Action<TContext> operation)
+        {
+            ArgumentNullException.ThrowIfNull(operation);
+            return InvokeAsync<object?>(context =>
+            {
+                operation(context);
+                return null;
+            });
+        }
+
+        /// <summary>
+        /// Posts an operation to the context thread and returns a task with its result.
+        /// </summary>
+        public Task<T> InvokeAsync<T>(Func<TContext, T> operation)
+        {
+            ArgumentNullException.ThrowIfNull(operation);
+
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                _queue.Add(context =>
+                {
+                    try
+                    {
+                        tcs.SetResult(operation(context));
+                    }
+                    catch (Exception ex)
+                    {
+                        tcs.SetException(ex);
+                    }
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                // CompleteAdding ran concurrently with this call.
+                throw new ObjectDisposedException(nameof(AsyncMessageContext<TContext>));
+            }
+
+            return tcs.Task;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            // Let operations that were already queued finish, then stop the worker thread.
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _queue.Add(_ => tcs.SetResult());
+            await tcs.Task.ConfigureAwait(false);
+            _queue.CompleteAdding();
+
+            await Task.Run(_thread.Join).ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+}

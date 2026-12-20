@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://bf6n0scenk6v7"]
+
+[node name="Nailong" type="Control" unique_id=662238461]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Window" type="Window" parent="." unique_id=756603227]
+oversampling_override = 1.0

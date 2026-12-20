@@ -1,0 +1,28 @@
+﻿using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Commands;
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Mochi.Backend
+{
+    internal static class ServiceUtils
+    {
+        public static IServiceCollection AddCommands(this IServiceCollection collection)
+        {
+            foreach(var v in typeof(ServiceUtils).Assembly.GetTypes())
+            {
+                if (v.IsSubclassOf(typeof(CommandBase)))
+                {
+                    collection.AddTransient(v);
+                }
+            }
+            return collection;
+        }
+        public static IServiceCollection AddCommand<T>(this IServiceCollection collection) where T : CommandBase
+        {
+            collection.AddTransient<T>();
+            return collection;
+        }
+    }
+}
