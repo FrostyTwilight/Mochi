@@ -12,8 +12,11 @@ public sealed class SessionLockIntegrationTests
         await using var second = BackendProcess.Start(workspace);
         var firstSession = GetSessionId(await first.SendAsync("CreateSession"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => second.SendAsync("OpenSession", firstSession));
+        var failure = await second.SendAsync("OpenSession", firstSession);
+        Assert.Equal(0, failure.GetProperty("ok").GetInt32());
+        var error = failure.GetProperty("error");
+        Assert.EndsWith("IOException", error.GetProperty("Type").GetString());
+        Assert.NotEmpty(error.GetProperty("Message").GetString()!);
         await second.StopAsync();
 
         Assert.Equal(firstSession, GetSessionId(await first.SendAsync("GetSessionId")));

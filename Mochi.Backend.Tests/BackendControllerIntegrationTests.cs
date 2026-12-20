@@ -36,6 +36,47 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
+    public async Task ProtocolRoundTripsErrorResponses()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var exception = CaptureException();
+        using var responseWriter = new StringWriter();
+        await BackendProtocol.WriteErrorAsync(responseWriter, exception,
+            new JsonSerializerOptions { WriteIndented = true }, cancellationToken);
+        using var responseReader = new StringReader(responseWriter.ToString());
+
+        var error = await Assert.ThrowsAsync<BackendCommandException>(
+            () => BackendProtocol.ReadResultAsync<int>(
+                responseReader, cancellationToken));
+
+        Assert.Equal(typeof(InvalidOperationException).FullName, error.Error.Type);
+        Assert.Equal("boom", error.Error.Message);
+        Assert.NotNull(error.Error.StackTrace);
+    }
+
+    [Fact]
+    public async Task FailedCommandReturnsAnErrorAndTheBackendCanRestart()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = new BackendController(new BackendControllerOptions
+        {
+            BackendExecutablePath = BackendProcess.ExecutablePath,
+            WorkingDirectory = workspace.Root,
+            SnapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json")
+        });
+        await controller.StartAsync(cancellationToken);
+
+        var error = await Assert.ThrowsAsync<BackendCommandException>(
+            () => controller.SendAsync<bool>("NoSuchCommand", cancellationToken));
+        Assert.Equal(typeof(KeyNotFoundException).FullName, error.Error.Type);
+
+        var status = await controller.RestartAsync(cancellationToken);
+        Assert.True(controller.IsRunning);
+        Assert.True(status.IsIdle);
+    }
+
+    [Fact]
     public async Task ControllerStartsSendsCommandsAndRestartsAfterExit()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -148,6 +189,18 @@ public sealed class BackendControllerIntegrationTests
                     "The expected backend state was not reached in time.");
             }
             await Task.Delay(25, cancellationToken);
+        }
+    }
+
+    private static Exception CaptureException()
+    {
+        try
+        {
+            throw new InvalidOperationException("boom");
+        }
+        catch (Exception exception)
+        {
+            return exception;
         }
     }
 }

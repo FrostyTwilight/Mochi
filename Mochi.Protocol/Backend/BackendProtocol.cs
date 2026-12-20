@@ -55,6 +55,26 @@ namespace Mochi.Protocol.Backend
             JsonSerializerOptions jsonOptions, CancellationToken cancellationToken = default)
         {
             var response = new BackendResponse<T> { Ok = 1, Result = result };
+            await WriteResponseAsync(writer, response, jsonOptions, cancellationToken);
+        }
+
+        public static async Task WriteErrorAsync(TextWriter writer, Exception exception,
+            JsonSerializerOptions jsonOptions, CancellationToken cancellationToken = default)
+        {
+            var error = new BackendError
+            {
+                Type = exception.GetType().FullName ?? exception.GetType().Name,
+                Message = exception.Message,
+                StackTrace = exception.StackTrace
+            };
+            var response = new BackendResponse<object?> { Ok = 0, Error = error };
+            await WriteResponseAsync(writer, response, jsonOptions, cancellationToken);
+        }
+
+        private static async Task WriteResponseAsync<T>(TextWriter writer,
+            BackendResponse<T> response, JsonSerializerOptions jsonOptions,
+            CancellationToken cancellationToken)
+        {
             await writer.WriteLineAsync(
                 JsonSerializer.Serialize(response, jsonOptions).AsMemory(), cancellationToken);
             await writer.WriteLineAsync(cancellationToken);
@@ -64,12 +84,14 @@ namespace Mochi.Protocol.Backend
             CancellationToken cancellationToken = default)
         {
             var json = await ReadResponseJsonAsync(reader, cancellationToken);
-            var response = JsonSerializer.Deserialize<BackendResponse<T>>(json)!;
-            if (response.Ok != 1)
+            var envelope = JsonSerializer.Deserialize<BackendResponse<JsonElement>>(json)!;
+            if (envelope.Ok != 1)
             {
-                throw new InvalidOperationException($"Backend command failed: {json}");
+                var error = envelope.Error
+                    ?? throw new InvalidOperationException($"Backend command failed: {json}");
+                throw new BackendCommandException(error);
             }
-            return response.Result;
+            return envelope.Result.Deserialize<T>()!;
         }
 
         private static void AppendCommandLine(StringBuilder builder, string line)

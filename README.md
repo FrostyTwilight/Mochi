@@ -114,6 +114,12 @@ starts it again, including after the previous backend has already exited.
 `StopAsync` and `DisposeAsync` release the process. Commands are serialized so
 only one command is in flight at a time.
 
+If a command throws, the backend writes an error response before rethrowing and
+exiting. The response has `ok: 0` and an `error` object with the exception type,
+message, and stack trace. `BackendProtocol.ReadResultAsync` throws a
+`BackendCommandException` carrying that `BackendError`; the controller and CLI
+surface its message.
+
 ## Manual CLI
 
 `Mochi.Cli` is a manual-testing client on top of the controller. From the

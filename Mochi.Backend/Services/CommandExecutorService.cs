@@ -39,9 +39,19 @@ namespace Mochi.Backend.Services
         public async Task Execute(BackendCommand command, TextWriter output, TextWriter err,
             CancellationToken cancellationToken)
         {
-            var commandType = commands[command.Name.ToLowerOrdinal()];
-            var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
-            var result = await inst.Execute(command.Args, err, cancellationToken);
+            object? result;
+            try
+            {
+                var commandType = commands[command.Name.ToLowerOrdinal()];
+                var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
+                result = await inst.Execute(command.Args, err, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                await BackendProtocol.WriteErrorAsync(output, ex,
+                    _context.JsonSerializerOptions);
+                throw;
+            }
 
             await BackendProtocol.WriteResultAsync(output, result,
                 _context.JsonSerializerOptions, cancellationToken);

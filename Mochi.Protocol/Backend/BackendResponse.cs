@@ -9,5 +9,9 @@ namespace Mochi.Protocol.Backend
 
         [JsonPropertyName("result")]
         public T Result { get; init; } = default!;
+
+        [JsonPropertyName("error")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BackendError? Error { get; init; }
     }
 }
