@@ -7,41 +7,62 @@ using System.Text.Json;
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 const string AutoRestartStoppedNotice =
     "Backend keeps exiting without any command; automatic restart stopped. Send a command or use :restart.";
+CliOptions options = null!;
+BackendController? controller = null;
 
 try
 {
-    var options = CliOptions.Parse(args);
+    options = CliOptions.Parse(args);
     if (options.ShowHelp)
     {
         PrintHelp();
         return 0;
     }
 
-    await using var controller = new BackendController(new BackendControllerOptions
-    {
-        BackendExecutablePath = options.BackendExecutablePath,
-        WorkingDirectory = options.WorkingDirectory,
-        SnapshotPath = options.SnapshotPath,
-        PipeName = options.PipeName
-    });
-    await controller.StartAsync();
+    await StartNewControllerAsync(CancellationToken.None);
     var policy = new BackendRestartPolicy();
 
     if (options.CommandLine is not null)
     {
-        await ExecuteLineAsync(controller, options.CommandLine, policy, false);
+        await ExecuteLineAsync(options.CommandLine, policy, false);
         return 0;
     }
 
-    return await RunInteractiveAsync(controller, policy);
+    return await RunInteractiveAsync(policy);
 }
 catch (Exception ex)
 {
     Console.Error.WriteLine($"error: {ex.Message}");
     return 1;
 }
+finally
+{
+    if (controller is not null)
+    {
+        await controller.DisposeAsync();
+    }
+}
 
-async Task<bool> ExecuteLineAsync(BackendController controller, string line,
+async Task<BackendStatus> StartNewControllerAsync(CancellationToken cancellationToken)
+{
+    var previous = controller;
+    controller = null;
+    if (previous is not null)
+    {
+        await previous.DisposeAsync();
+    }
+
+    controller = new BackendController(new BackendControllerOptions
+    {
+        BackendExecutablePath = options.BackendExecutablePath,
+        WorkingDirectory = options.WorkingDirectory,
+        SnapshotPath = options.SnapshotPath,
+        PipeName = options.PipeName
+    });
+    return await controller.StartAsync(cancellationToken);
+}
+
+async Task<bool> ExecuteLineAsync(string line,
     BackendRestartPolicy policy, bool restartAfterExit)
 {
     var tokens = BashCommandLine.Parse(line);
@@ -60,25 +81,24 @@ async Task<bool> ExecuteLineAsync(BackendController controller, string line,
             PrintHelp();
             return true;
         case ":restart":
-            WriteJson(await controller.RestartAsync());
+            WriteJson(await StartNewControllerAsync(CancellationToken.None));
             return true;
         default:
-            if (!controller.IsRunning)
+            if (controller is null || !controller.IsRunning)
             {
-                await controller.RestartAsync();
+                await StartNewControllerAsync(CancellationToken.None);
             }
-            WriteJson(await controller.SendAsync<object?>(tokens[0], tokens[1..]));
+            WriteJson(await controller!.SendAsync<object?>(tokens[0], tokens[1..]));
             if (restartAfterExit &&
                 tokens[0].Equals("Exit", StringComparison.OrdinalIgnoreCase))
             {
-                await RestartAfterUserExitAsync(controller, policy);
+                await RestartAfterUserExitAsync(policy);
             }
             return true;
     }
 }
 
-async Task<int> RunInteractiveAsync(BackendController controller,
-    BackendRestartPolicy policy)
+async Task<int> RunInteractiveAsync(BackendRestartPolicy policy)
 {
     var interactive = !Console.IsInputRedirected;
     if (interactive)
@@ -90,7 +110,7 @@ async Task<int> RunInteractiveAsync(BackendController controller,
     Task<string?>? readTask = null;
     while (true)
     {
-        if (controller.IsRunning)
+        if (controller?.IsRunning == true)
         {
             exitHandled = false;
         }
@@ -101,7 +121,7 @@ async Task<int> RunInteractiveAsync(BackendController controller,
             {
                 try
                 {
-                    await controller.RestartAsync();
+                    await StartNewControllerAsync(CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -138,7 +158,7 @@ async Task<int> RunInteractiveAsync(BackendController controller,
 
         try
         {
-            if (!await ExecuteLineAsync(controller, line, policy, true))
+            if (!await ExecuteLineAsync(line, policy, true))
             {
                 return 0;
             }
@@ -146,7 +166,7 @@ async Task<int> RunInteractiveAsync(BackendController controller,
         catch (BackendCommandException ex)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
-            await RestartAfterUserExitAsync(controller, policy);
+            await RestartAfterUserExitAsync(policy);
         }
         catch (Exception ex)
         {
@@ -155,8 +175,7 @@ async Task<int> RunInteractiveAsync(BackendController controller,
     }
 }
 
-async Task RestartAfterUserExitAsync(BackendController controller,
-    BackendRestartPolicy policy)
+async Task RestartAfterUserExitAsync(BackendRestartPolicy policy)
 {
     if (!policy.DecideRestart(DateTime.UtcNow))
     {
@@ -166,7 +185,7 @@ async Task RestartAfterUserExitAsync(BackendController controller,
 
     try
     {
-        await controller.RestartAsync();
+        await StartNewControllerAsync(CancellationToken.None);
     }
     catch (Exception ex)
     {
@@ -222,7 +241,7 @@ static void PrintHelp()
           --backend <path>   Backend apphost (default: matching build under Mochi.Backend/bin)
           --workdir <dir>    Backend working directory (default: current directory)
           --snapshot <file>  Backend config snapshot (default: <workdir>/mochi.backend.conf.json)
-          --pipe <name>      Use this named pipe instead of stdin/stdout pipes
+          --pipe <name>      Use this named pipe instead of anonymous pipes
           --                 Treat all following arguments as the command line
 
         With a command line, the CLI starts the backend, runs that command, prints the

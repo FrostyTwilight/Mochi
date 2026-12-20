@@ -92,16 +92,18 @@ command execution:
 using Mochi.Client;
 using Mochi.Protocol.Sessions;
 
-await using var controller = new BackendController(new BackendControllerOptions
+var options = new BackendControllerOptions
 {
     BackendExecutablePath = "path/to/Mochi.Backend.exe",
     WorkingDirectory = "path/to/backend-work-directory",
     SnapshotPath = "path/to/backend-config.json"
-});
+};
 
-var status = await controller.StartAsync();
-var sessions = await controller.SendAsync<SessionMetadata[]>("QuerySessions");
-await controller.RestartAsync();
+await using (var controller = new BackendController(options))
+{
+    var status = await controller.StartAsync();
+    var sessions = await controller.SendAsync<SessionMetadata[]>("QuerySessions");
+}
 ```
 
 `BackendExecutablePath` points to the backend apphost `Mochi.Backend.exe`, not
@@ -113,15 +115,19 @@ instead: the controller creates the pipe server and starts the backend with
 `MOCHI_BACKEND_PIPE`; the backend connects to that pipe for all protocol traffic.
 The CLI exposes this as `--pipe <name>`. Each side's `BackendChannelService` owns
 channel setup and protocol I/O, while the controller only owns process lifecycle,
-restart, and snapshot handling. A backend launched directly without either
-channel environment variable still uses stdin/stdout.
+and snapshot handling. A backend launched directly without either channel
+environment variable still uses stdin/stdout.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
 `SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and
-deserializes one response. `RestartAsync` stops the current backend if needed and
-starts it again, including after the previous backend has already exited.
-`StopAsync` and `DisposeAsync` release the process. Commands are serialized so
-only one command is in flight at a time.
+deserializes one response. `StopAsync` and `DisposeAsync` release the process.
+Commands are serialized so only one command is in flight at a time.
+
+A `BackendController` represents one backend run and cannot be reused:
+`StartAsync` succeeds only once, and calling it again after an exit, `StopAsync`,
+or `DisposeAsync` throws. To restart after an exit or stop, dispose the old
+controller and create a new `BackendController` with the same options. The CLI
+does this replacement automatically.
 
 If a command throws, the backend writes an error response before rethrowing and
 exiting. The response has `ok: 0` and an `error` object with the exception type,
@@ -198,9 +204,10 @@ when that variable is not set. The file shape is unchanged:
 This snapshot is the execution configuration (`data`, `base_url`, `api_key`,
 `model`, `thinking`, and `auto_flush_chunk_time`), not a saved backend session.
 It is read only at startup, so changing the file or the desired configuration
-requires restarting the backend. `BackendController.ApplySnapshotAsync(config)`
-writes a new snapshot and restarts the backend so it takes effect. The snapshot
-may contain an API key, so keep it outside version control.
+requires restarting the backend. `BackendSnapshotService.WriteAsync(config)` writes
+the snapshot; dispose the current controller and create a new controller to start
+the backend with it. The snapshot may contain an API key, so keep it outside
+version control.
 
 ## Backend status
 

@@ -1,31 +1,30 @@
 using Mochi.Protocol.Backend;
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace Mochi.Client
 {
     public sealed class BackendController : IAsyncDisposable
     {
         private static readonly TimeSpan GracefulExitTimeout = TimeSpan.FromSeconds(10);
-        private static readonly JsonSerializerOptions SnapshotJsonOptions = new()
-        {
-            WriteIndented = true
-        };
 
         private readonly string _backendExecutablePath;
         private readonly string _workingDirectory;
         private readonly string _snapshotPath;
+        private readonly BackendSnapshotService _snapshotService;
         private readonly string? _pipeName;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private Process? _process;
         private Task<string>? _stderrTask;
         private BackendChannelService? _channel;
+        private bool _started;
+        private bool _disposed;
 
         public BackendController(BackendControllerOptions options)
         {
             _backendExecutablePath = Path.GetFullPath(options.BackendExecutablePath);
             _workingDirectory = Path.GetFullPath(options.WorkingDirectory);
             _snapshotPath = Path.GetFullPath(options.SnapshotPath);
+            _snapshotService = new BackendSnapshotService(_snapshotPath);
             _pipeName = string.IsNullOrEmpty(options.PipeName) ? null : options.PipeName;
         }
 
@@ -36,36 +35,13 @@ namespace Mochi.Client
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                return await StartCoreAsync(cancellationToken);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        public async Task<BackendStatus> RestartAsync(CancellationToken cancellationToken = default)
-        {
-            await _gate.WaitAsync(cancellationToken);
-            try
-            {
-                await StopCoreAsync();
-                return await StartCoreAsync(cancellationToken);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        public async Task<BackendStatus> ApplySnapshotAsync(MochiConfig snapshot,
-            CancellationToken cancellationToken = default)
-        {
-            await _gate.WaitAsync(cancellationToken);
-            try
-            {
-                await WriteSnapshotAsync(snapshot, cancellationToken);
-                await StopCoreAsync();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_started)
+                {
+                    throw new InvalidOperationException(
+                        "A BackendController can only be started once.");
+                }
+                _started = true;
                 return await StartCoreAsync(cancellationToken);
             }
             finally
@@ -114,23 +90,27 @@ namespace Mochi.Client
 
         public async ValueTask DisposeAsync()
         {
-            await StopAsync();
+            await _gate.WaitAsync();
+            try
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+                await StopCoreAsync();
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
 
         private async Task<BackendStatus> StartCoreAsync(CancellationToken cancellationToken)
         {
-            if (IsRunning)
-            {
-                throw new InvalidOperationException(
-                    "The backend is already running. Use RestartAsync instead.");
-            }
-            if (_process is not null)
-            {
-                await StopCoreAsync();
-            }
             if (!File.Exists(_snapshotPath))
             {
-                await WriteSnapshotAsync(new MochiConfig(), cancellationToken);
+                await _snapshotService.WriteAsync(new MochiConfig(), cancellationToken);
             }
 
             var startInfo = new ProcessStartInfo(_backendExecutablePath)
@@ -209,12 +189,5 @@ namespace Mochi.Client
             }
         }
 
-        private async Task WriteSnapshotAsync(MochiConfig snapshot,
-            CancellationToken cancellationToken)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_snapshotPath)!);
-            var json = JsonSerializer.Serialize(new { app = snapshot }, SnapshotJsonOptions);
-            await File.WriteAllTextAsync(_snapshotPath, json, cancellationToken);
-        }
     }
 }

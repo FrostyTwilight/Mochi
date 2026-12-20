@@ -71,9 +71,33 @@ public sealed class BackendControllerIntegrationTests
             () => controller.SendAsync<bool>("NoSuchCommand", cancellationToken));
         Assert.Equal(typeof(KeyNotFoundException).FullName, error.Error.Type);
 
-        var status = await controller.RestartAsync(cancellationToken);
-        Assert.True(controller.IsRunning);
+        await controller.DisposeAsync();
+        await using var restarted = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+        var status = await restarted.StartAsync(cancellationToken);
+        Assert.True(restarted.IsRunning);
         Assert.True(status.IsIdle);
+    }
+
+    [Fact]
+    public async Task ControllerCannotBeStartedAgainAfterStopOrDispose()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+
+        await controller.StartAsync(cancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.StartAsync(cancellationToken));
+
+        await controller.StopAsync(cancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.StartAsync(cancellationToken));
+
+        await controller.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(
+            () => controller.StartAsync(cancellationToken));
     }
 
     [Fact]
@@ -112,13 +136,19 @@ public sealed class BackendControllerIntegrationTests
         Assert.Equal(sessionId, metadata.SessionId);
 
         await controller.SendAsync<object?>("Exit", cancellationToken);
-        var afterExit = await controller.RestartAsync(cancellationToken);
-        Assert.True(controller.IsRunning);
+        await controller.DisposeAsync();
+
+        await using var afterExitController = CreateController(workspace, snapshotPath);
+        var afterExit = await afterExitController.StartAsync(cancellationToken);
+        Assert.True(afterExitController.IsRunning);
         Assert.True(afterExit.IsIdle);
 
-        await controller.StopAsync(cancellationToken);
-        Assert.False(controller.IsRunning);
-        var afterStop = await controller.RestartAsync(cancellationToken);
+        await afterExitController.StopAsync(cancellationToken);
+        Assert.False(afterExitController.IsRunning);
+        await afterExitController.DisposeAsync();
+
+        await using var afterStopController = CreateController(workspace, snapshotPath);
+        var afterStop = await afterStopController.StartAsync(cancellationToken);
         Assert.True(afterStop.IsIdle);
     }
 
@@ -127,13 +157,9 @@ public sealed class BackendControllerIntegrationTests
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
-        await using var controller = new BackendController(new BackendControllerOptions
-        {
-            BackendExecutablePath = BackendProcess.ExecutablePath,
-            WorkingDirectory = workspace.Root,
-            SnapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json"),
-            PipeName = "Mochi.Backend.Tests." + Guid.NewGuid().ToString("N")
-        });
+        var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
+        var pipeName = "Mochi.Backend.Tests." + Guid.NewGuid().ToString("N");
+        await using var controller = CreateController(workspace, snapshotPath, pipeName);
 
         var started = await controller.StartAsync(cancellationToken);
         Assert.True(started.IsIdle);
@@ -145,13 +171,20 @@ public sealed class BackendControllerIntegrationTests
 
         await Assert.ThrowsAsync<BackendCommandException>(
             () => controller.SendAsync<bool>("NoSuchCommand", cancellationToken));
-        var afterFailure = await controller.RestartAsync(cancellationToken);
+
+        await controller.DisposeAsync();
+        await using var afterFailureController = CreateController(
+            workspace, snapshotPath, pipeName);
+        var afterFailure = await afterFailureController.StartAsync(cancellationToken);
         Assert.True(afterFailure.IsIdle);
 
-        await controller.StopAsync(cancellationToken);
-        var restarted = await controller.RestartAsync(cancellationToken);
-        Assert.True(restarted.IsIdle);
-        Assert.True(controller.IsRunning);
+        await afterFailureController.StopAsync(cancellationToken);
+        await afterFailureController.DisposeAsync();
+
+        await using var restarted = CreateController(workspace, snapshotPath, pipeName);
+        var restartedStatus = await restarted.StartAsync(cancellationToken);
+        Assert.True(restartedStatus.IsIdle);
+        Assert.True(restarted.IsRunning);
     }
 
     [Fact]
@@ -162,20 +195,17 @@ public sealed class BackendControllerIntegrationTests
         await using var firstModel = await FakeChatCompletionServer.StartAsync("First");
         await using var secondModel = await FakeChatCompletionServer.StartAsync("Second");
         var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
-        await using var controller = new BackendController(new BackendControllerOptions
-        {
-            BackendExecutablePath = BackendProcess.ExecutablePath,
-            WorkingDirectory = workspace.Root,
-            SnapshotPath = snapshotPath
-        });
+        await using var controller = CreateController(workspace, snapshotPath);
 
-        var firstStatus = await controller.ApplySnapshotAsync(new MochiConfig
+        var snapshotService = new BackendSnapshotService(snapshotPath);
+        await snapshotService.WriteAsync(new MochiConfig
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = firstModel.BaseUrl,
             OpenAIKey = "sk-test",
             OpenAIModel = "model-one"
         }, cancellationToken);
+        var firstStatus = await controller.StartAsync(cancellationToken);
         Assert.True(firstStatus.IsIdle);
 
         await controller.SendAsync<string>("CreateSession", cancellationToken);
@@ -184,18 +214,21 @@ public sealed class BackendControllerIntegrationTests
         Assert.Equal(1, firstModel.RequestCount);
         Assert.Contains("\"model\":\"model-one\"", firstModel.RequestBodies[0]);
 
-        var secondStatus = await controller.ApplySnapshotAsync(new MochiConfig
+        await controller.DisposeAsync();
+        await snapshotService.WriteAsync(new MochiConfig
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = secondModel.BaseUrl,
             OpenAIKey = "sk-test",
             OpenAIModel = "model-two"
         }, cancellationToken);
+        await using var secondController = CreateController(workspace, snapshotPath);
+        var secondStatus = await secondController.StartAsync(cancellationToken);
         Assert.True(secondStatus.IsIdle);
 
-        await controller.SendAsync<string>("CreateSession", cancellationToken);
-        await controller.SendAsync<object?>("UserAsk", ["again"], cancellationToken);
-        await WaitForFrameFinishedAsync(controller, cancellationToken);
+        await secondController.SendAsync<string>("CreateSession", cancellationToken);
+        await secondController.SendAsync<object?>("UserAsk", ["again"], cancellationToken);
+        await WaitForFrameFinishedAsync(secondController, cancellationToken);
         Assert.Equal(1, firstModel.RequestCount);
         Assert.Equal(1, secondModel.RequestCount);
         Assert.Contains("\"model\":\"model-two\"", secondModel.RequestBodies[0]);
@@ -222,6 +255,18 @@ public sealed class BackendControllerIntegrationTests
             }
             await Task.Delay(25, cancellationToken);
         }
+    }
+
+    private static BackendController CreateController(TestWorkspace workspace,
+        string snapshotPath, string? pipeName = null)
+    {
+        return new BackendController(new BackendControllerOptions
+        {
+            BackendExecutablePath = BackendProcess.ExecutablePath,
+            WorkingDirectory = workspace.Root,
+            SnapshotPath = snapshotPath,
+            PipeName = pipeName
+        });
     }
 
     private static Exception CaptureException()
