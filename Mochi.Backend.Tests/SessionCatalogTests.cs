@@ -205,6 +205,18 @@ public sealed class SessionCatalogTests : IDisposable
             [gardenNotes.SessionId, gardenPlanning.SessionId],
             matches.Select(x => x.SessionId));
 
+        var literalWildcard = new SessionMetadata
+        {
+            SessionId = Guid.NewGuid().ToString("N"),
+            SummaryName = "100%_complete",
+            CreatedAt = 4_000
+        };
+        await catalog.UpsertSessionAsync(literalWildcard, cancellationToken);
+        Assert.Equal(literalWildcard.SessionId,
+            Assert.Single(await manager.QuerySessionsAsync("%", cancellationToken)).SessionId);
+        Assert.Equal(literalWildcard.SessionId,
+            Assert.Single(await manager.QuerySessionsAsync("_", cancellationToken)).SessionId);
+
         var noMatches = await manager.QuerySessionsAsync("cooking", cancellationToken);
         Assert.Empty(noMatches);
 

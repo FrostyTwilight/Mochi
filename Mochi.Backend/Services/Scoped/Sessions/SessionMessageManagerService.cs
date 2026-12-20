@@ -103,12 +103,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 .ToList());
         }
 
-        public Task<List<Message>> GetMessagesAsync()
-        {
-            return _database.InvokeAsync(database =>
-                database.Messages.Where(x => !x.IsDeleted).ToList());
-        }
-
         public Task<Message?> GetToolcallAsync(string toolCallId)
         {
             return _database.InvokeAsync(database => database.Messages.SingleOrDefault(x =>

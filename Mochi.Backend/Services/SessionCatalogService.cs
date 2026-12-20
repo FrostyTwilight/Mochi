@@ -105,19 +105,28 @@ namespace Mochi.Backend.Services
             CancellationToken cancellationToken = default)
         {
             await ReconcileFromDiskAsync(cancellationToken);
-            var sessions = await ExecuteAsync(database => database.Sessions
-                .AsNoTracking()
-                .OrderByDescending(x => x.CreatedAt)
-                .ThenBy(x => x.SessionId)
-                .ToListAsync(cancellationToken), cancellationToken);
-
-            if (search is not null)
+            return await ExecuteAsync(async database =>
             {
-                sessions = sessions
-                    .Where(x => x.SummaryName.Contains(search, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-            }
-            return sessions;
+                var query = database.Sessions.AsNoTracking();
+                if (search is not null)
+                {
+                    var pattern = $"%{EscapeLike(search)}%";
+                    query = query.Where(x =>
+                        EF.Functions.Like(x.SummaryName, pattern, "\\"));
+                }
+                return await query
+                    .OrderByDescending(x => x.CreatedAt)
+                    .ThenBy(x => x.SessionId)
+                    .ToListAsync(cancellationToken);
+            }, cancellationToken);
+        }
+
+        private static string EscapeLike(string value)
+        {
+            return value
+                .Replace("\\", "\\\\")
+                .Replace("%", "\\%")
+                .Replace("_", "\\_");
         }
 
         private async Task ReconcileFromDiskAsync(CancellationToken cancellationToken)
