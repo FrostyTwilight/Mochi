@@ -49,6 +49,33 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
+        public async Task<SessionMetadata> SetAsync(SessionMetadata metadata,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                var current = await GetCoreAsync(cancellationToken);
+                if (metadata.SessionId != current.SessionId ||
+                    metadata.CreatedAt != current.CreatedAt)
+                {
+                    throw new InvalidOperationException(
+                        "SessionId and CreatedAt cannot be changed.");
+                }
+
+                current.SummaryName = metadata.SummaryName;
+                current.Workspace = metadata.Workspace;
+                await SessionMetadataFile.WriteAsync(GetMetadataPath(), current,
+                    cancellationToken);
+                await _catalog.UpsertSessionAsync(current, cancellationToken);
+                return current;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         private async Task<SessionMetadata> GetCoreAsync(CancellationToken cancellationToken)
         {
             if (_metadata is not null)

@@ -9,6 +9,8 @@ namespace Mochi.Protocol.Sessions
 
         public string SummaryName { get; set; } = "";
 
+        public string Workspace { get; set; } = "";
+
         /// <summary>
         /// UTC Unix time in milliseconds. Used to order sessions in query results.
         /// </summary>

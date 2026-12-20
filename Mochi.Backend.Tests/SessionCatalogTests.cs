@@ -51,12 +51,14 @@ public sealed class SessionCatalogTests : IDisposable
         var metadata = await ReadMetadataAsync(sessionId);
         Assert.Equal(sessionId, metadata.SessionId);
         Assert.Equal("", metadata.SummaryName);
+        Assert.Equal("", metadata.Workspace);
         Assert.True(metadata.CreatedAt > 0);
 
         var sessions = await manager.QuerySessionsAsync(cancellationToken: cancellationToken);
         var session = Assert.Single(sessions);
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("", session.SummaryName);
+        Assert.Equal("", session.Workspace);
     }
 
     [Fact]
@@ -79,6 +81,88 @@ public sealed class SessionCatalogTests : IDisposable
         var session = Assert.Single(
             await reopenedManager.QuerySessionsAsync(cancellationToken: cancellationToken));
         Assert.Equal("Existing title", session.SummaryName);
+    }
+
+    [Fact]
+    public async Task WorkspaceIsWritableForTheOpenSessionAndReadableWithoutOpening()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var ownerProvider = CreateProvider();
+        await using var readerProvider = CreateProvider();
+        var owner = ownerProvider.GetRequiredService<SessionManagerService>();
+        var reader = readerProvider.GetRequiredService<SessionManagerService>();
+        var sessionId = await owner.CreateSessionAsync(cancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => reader.GetMetadataAsync(cancellationToken));
+
+        var metadata = await owner.GetMetadataAsync(cancellationToken);
+        metadata.SummaryName = "Garden planning";
+        metadata.Workspace = "/workspaces/garden";
+        var updated = await owner.SetMetadataAsync(metadata, cancellationToken);
+        Assert.Equal(sessionId, updated.SessionId);
+        Assert.Equal("Garden planning", updated.SummaryName);
+        Assert.Equal("/workspaces/garden", updated.Workspace);
+        var persisted = await ReadMetadataAsync(sessionId);
+        Assert.Equal("Garden planning", persisted.SummaryName);
+        Assert.Equal("/workspaces/garden", persisted.Workspace);
+        var queried = Assert.Single(await owner.QuerySessionsAsync(
+            "garden", cancellationToken));
+        Assert.Equal("Garden planning", queried.SummaryName);
+        Assert.Equal("/workspaces/garden", queried.Workspace);
+
+        var read = await reader.GetSessionMetadataAsync(sessionId, cancellationToken);
+        Assert.Equal(sessionId, read.SessionId);
+        Assert.Equal("/workspaces/garden", read.Workspace);
+
+        // Reading another session's metadata neither opens it nor takes its lock.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => reader.GetMetadataAsync(cancellationToken));
+        await Assert.ThrowsAnyAsync<IOException>(
+            () => reader.OpenSessionAsync(sessionId, cancellationToken));
+    }
+
+    [Fact]
+    public async Task CatalogReconciliationFillsAMissingWorkspace()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provider = CreateProvider();
+        var sessionId = await provider.GetRequiredService<SessionManagerService>()
+            .CreateSessionAsync(cancellationToken);
+        await provider.DisposeAsync();
+
+        var metadata = await ReadMetadataAsync(sessionId);
+        metadata.Workspace = "/workspaces/garden";
+        await File.WriteAllTextAsync(GetMetadataPath(sessionId),
+            JsonSerializer.Serialize(metadata), cancellationToken);
+
+        await using var reopenedProvider = CreateProvider();
+        var sessions = await reopenedProvider.GetRequiredService<SessionManagerService>()
+            .QuerySessionsAsync(cancellationToken: cancellationToken);
+        Assert.Equal("/workspaces/garden", Assert.Single(sessions).Workspace);
+    }
+
+    [Fact]
+    public async Task OutdatedCatalogSchemaIsRebuiltFromMetadataFiles()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provider = CreateProvider();
+        var manager = provider.GetRequiredService<SessionManagerService>();
+        var sessionId = await manager.CreateSessionAsync(cancellationToken);
+        var metadata = await manager.GetMetadataAsync(cancellationToken);
+        metadata.Workspace = "/workspaces/garden";
+        await manager.SetMetadataAsync(metadata, cancellationToken);
+        await provider.DisposeAsync();
+
+        await File.WriteAllTextAsync(
+            Path.Combine(_workspace.DataRoot, "sessions.db.schema"), "1", cancellationToken);
+
+        await using var rebuiltProvider = CreateProvider();
+        var sessions = await rebuiltProvider.GetRequiredService<SessionManagerService>()
+            .QuerySessionsAsync(cancellationToken: cancellationToken);
+        var session = Assert.Single(sessions);
+        Assert.Equal(sessionId, session.SessionId);
+        Assert.Equal("/workspaces/garden", session.Workspace);
     }
 
     [Fact]

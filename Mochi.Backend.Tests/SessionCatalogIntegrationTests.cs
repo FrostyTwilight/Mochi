@@ -121,6 +121,61 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Empty(GetSessions(noMatches));
     }
 
+    [Fact]
+    public async Task MetadataCommandsReadAndWriteWorkspaceWithoutOpeningAnotherSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var ownerBackend = BackendProcess.Start(workspace);
+        var ownerSession = GetSessionId(await ownerBackend.SendAsync("CreateSession"));
+        const string workspacePath = @"C:\workspaces\garden project";
+
+        var initial = await ownerBackend.SendAsync("GetMetadata");
+        var metadata = JsonSerializer.Deserialize<SessionMetadata>(
+            initial.GetProperty("result").GetRawText())!;
+        metadata.SummaryName = "Garden planning";
+        metadata.Workspace = workspacePath;
+        var setResponse = await ownerBackend.SendAsync(
+            "SetMetadata", JsonSerializer.Serialize(metadata));
+        Assert.Equal(1, setResponse.GetProperty("ok").GetInt32());
+        var updated = setResponse.GetProperty("result");
+        Assert.Equal(ownerSession, updated.GetProperty("SessionId").GetString());
+        Assert.Equal("Garden planning", updated.GetProperty("SummaryName").GetString());
+        Assert.Equal(workspacePath, updated.GetProperty("Workspace").GetString());
+
+        var current = await ownerBackend.SendAsync("GetMetadata");
+        Assert.Equal(1, current.GetProperty("ok").GetInt32());
+        Assert.Equal("Garden planning",
+            current.GetProperty("result").GetProperty("SummaryName").GetString());
+        Assert.Equal(workspacePath,
+            current.GetProperty("result").GetProperty("Workspace").GetString());
+
+        var queried = Assert.Single(GetSessions(await ownerBackend.SendAsync("QuerySessions")));
+        Assert.Equal("Garden planning", queried.GetProperty("SummaryName").GetString());
+        Assert.Equal(workspacePath, queried.GetProperty("Workspace").GetString());
+        var persisted = JsonSerializer.Deserialize<SessionMetadata>(
+            await File.ReadAllTextAsync(Path.Combine(workspace.DataRoot, "sessions",
+                ownerSession, "metadata.json"), cancellationToken))!;
+        Assert.Equal("Garden planning", persisted.SummaryName);
+        Assert.Equal(workspacePath, persisted.Workspace);
+
+        await using var readerBackend = BackendProcess.Start(workspace);
+        var readResponse = await readerBackend.SendAsync(
+            "GetSessionMetadata", ownerSession);
+        Assert.Equal(1, readResponse.GetProperty("ok").GetInt32());
+        Assert.Equal("Garden planning",
+            readResponse.GetProperty("result").GetProperty("SummaryName").GetString());
+        Assert.Equal(workspacePath,
+            readResponse.GetProperty("result").GetProperty("Workspace").GetString());
+        Assert.Equal("",
+            (await readerBackend.SendAsync("GetSessionId")).GetProperty("result").GetString());
+
+        var readerSession = GetSessionId(await readerBackend.SendAsync("CreateSession"));
+        await readerBackend.SendAsync("GetSessionMetadata", ownerSession);
+        Assert.Equal(readerSession,
+            (await readerBackend.SendAsync("GetSessionId")).GetProperty("result").GetString());
+    }
+
     private static JsonElement[] GetSessions(JsonElement response)
     {
         Assert.Equal(1, response.GetProperty("ok").GetInt32());

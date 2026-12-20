@@ -22,6 +22,7 @@ Every opened or created session has a `<data>/sessions/<session-id>/metadata.jso
 {
   "SessionId": "32-character-guid",
   "SummaryName": "Garden planning",
+  "Workspace": "D:\\projects\\garden",
   "CreatedAt": 1766230000000
 }
 ```
@@ -33,10 +34,16 @@ stores the title returned in the final streaming chunk (`delta.title`; see the
 Later chat completion requests do not ask for another title and do not replace it.
 If the completion does not return a title, `SummaryName` remains empty.
 
+`Workspace` is the workspace assigned to the session. It starts empty and is
+changed through `SetMetadata`; the backend does not infer it from the process
+working directory.
+
 The session table is stored in `<data>/sessions.db` (SQLite, table `Sessions`)
-and contains every session's `SessionId`, `SummaryName`, and `CreatedAt`. Entries
-are added when sessions are opened or created, and missing entries or summaries
-are rebuilt from `metadata.json` files during queries.
+and contains every session's `SessionId`, `SummaryName`, `Workspace`, and
+`CreatedAt`. Entries are added when sessions are opened or created, and missing
+entries or fields are rebuilt from `metadata.json` files during queries. The
+table is a cache of those files; when its schema changes, it is discarded and
+rebuilt.
 
 Use the `QuerySessions` command to query the table. With no arguments it lists
 all sessions, newest first. With a name argument it returns sessions whose
@@ -47,5 +54,25 @@ QuerySessions
 <blank line>
 QuerySessions
 garden
+<blank line>
+```
+
+Use `GetMetadata` to read the metadata of the currently open session, and
+`SetMetadata` to write a metadata object returned by `GetMetadata` after changing
+its `SummaryName` or `Workspace`. `SessionId` and `CreatedAt` are immutable. Both
+commands return the resulting metadata.
+
+Use `GetSessionMetadata` with a session ID to read another session's metadata
+without opening or locking it. This leaves the currently open session unchanged
+and also works when no session is open.
+
+```text
+GetMetadata
+<blank line>
+SetMetadata
+{"SessionId":"32-character-guid","SummaryName":"Garden planning","Workspace":"D:\\projects\\garden","CreatedAt":1766230000000}
+<blank line>
+GetSessionMetadata
+32-character-guid
 <blank line>
 ```

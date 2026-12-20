@@ -14,6 +14,10 @@ namespace Mochi.Backend.Services
     /// </summary>
     internal sealed class SessionCatalogService
     {
+        // The catalog is derived from metadata.json, so a schema change discards it
+        // and lets the next query rebuild it from the metadata files.
+        private const string CatalogSchemaVersion = "2";
+
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
         private readonly DbContextOptions<SessionCatalogContext> _databaseOptions;
@@ -53,9 +57,21 @@ namespace Mochi.Backend.Services
                 else
                 {
                     entry.SummaryName = metadata.SummaryName;
+                    entry.Workspace = metadata.Workspace;
                     entry.CreatedAt = metadata.CreatedAt;
                 }
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Reads a session's metadata directly from disk without opening or locking
+        /// the session.
+        /// </summary>
+        public Task<SessionMetadata> GetSessionMetadataAsync(string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            var path = Path.Combine(_sessionsRoot, sessionId, SessionMetadataFile.FileName);
+            return SessionMetadataFile.ReadAsync(path, sessionId, cancellationToken);
         }
 
         public Task UpdateSummaryAsync(string sessionId, string summaryName,
@@ -148,10 +164,17 @@ namespace Mochi.Backend.Services
                         database.Sessions.Add(metadata);
                     }
                     // Fill gaps only. A stale directory scan must never replace a
-                    // newer summary already committed by the session's owner.
-                    else if (entry.SummaryName.Length == 0 && metadata.SummaryName.Length > 0)
+                    // newer value already committed by the session's owner.
+                    else
                     {
-                        entry.SummaryName = metadata.SummaryName;
+                        if (entry.SummaryName.Length == 0 && metadata.SummaryName.Length > 0)
+                        {
+                            entry.SummaryName = metadata.SummaryName;
+                        }
+                        if (entry.Workspace.Length == 0 && metadata.Workspace.Length > 0)
+                        {
+                            entry.Workspace = metadata.Workspace;
+                        }
                     }
                 }
             }, cancellationToken);
@@ -187,6 +210,10 @@ namespace Mochi.Backend.Services
             try
             {
                 Directory.CreateDirectory(_dataRoot);
+                if (!_schemaReady)
+                {
+                    RebuildCatalogIfSchemaChanged();
+                }
                 await using var database = new SessionCatalogContext(_databaseOptions);
                 if (!_schemaReady)
                 {
@@ -199,6 +226,23 @@ namespace Mochi.Backend.Services
             {
                 _gate.Release();
             }
+        }
+
+        private void RebuildCatalogIfSchemaChanged()
+        {
+            var databasePath = Path.Combine(_dataRoot, "sessions.db");
+            var versionPath = databasePath + ".schema";
+            if (File.Exists(versionPath) &&
+                File.ReadAllText(versionPath) == CatalogSchemaVersion)
+            {
+                return;
+            }
+
+            File.Delete(databasePath);
+            File.Delete(databasePath + "-journal");
+            File.Delete(databasePath + "-wal");
+            File.Delete(databasePath + "-shm");
+            File.WriteAllText(versionPath, CatalogSchemaVersion);
         }
     }
 }

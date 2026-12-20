@@ -85,6 +85,34 @@ namespace Mochi.Backend.Services
             return _catalog.QuerySessionsAsync(search, cancellationToken);
         }
 
+        public Task<SessionMetadata> GetMetadataAsync(CancellationToken cancellationToken = default)
+        {
+            return GetCurrentMetadataService().GetAsync(cancellationToken);
+        }
+
+        public Task<SessionMetadata> SetMetadataAsync(SessionMetadata metadata,
+            CancellationToken cancellationToken = default)
+        {
+            return GetCurrentMetadataService().SetAsync(metadata, cancellationToken);
+        }
+
+        public Task<SessionMetadata> GetSessionMetadataAsync(string guid,
+            CancellationToken cancellationToken = default)
+        {
+            var sessionId = Guid.Parse(guid).ToString("N");
+            return _catalog.GetSessionMetadataAsync(sessionId, cancellationToken);
+        }
+
+        private SessionMetadataService GetCurrentMetadataService()
+        {
+            if (_sessionScope is null)
+            {
+                throw new InvalidOperationException(
+                    "A session must be open before accessing its metadata.");
+            }
+            return _sessionScope.ServiceProvider.GetRequiredService<SessionMetadataService>();
+        }
+
         private async Task ExitSessionCoreAsync()
         {
             _context.SetCommandProvider(null);
