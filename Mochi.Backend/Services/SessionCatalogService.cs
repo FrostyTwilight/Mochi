@@ -14,14 +14,6 @@ namespace Mochi.Backend.Services
     /// </summary>
     internal sealed class SessionCatalogService
     {
-        private const string CreateTableSql = """
-            CREATE TABLE IF NOT EXISTS "Sessions" (
-                "SessionId" TEXT NOT NULL CONSTRAINT "PK_Sessions" PRIMARY KEY,
-                "SummaryName" TEXT NOT NULL,
-                "CreatedAt" INTEGER NOT NULL
-            );
-            """;
-
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
         private readonly DbContextOptions<SessionCatalogContext> _databaseOptions;
@@ -53,13 +45,20 @@ namespace Mochi.Backend.Services
         {
             return ExecuteAsync(async database =>
             {
-                await database.Database.ExecuteSqlAsync($"""
-                    INSERT INTO "Sessions" ("SessionId", "SummaryName", "CreatedAt")
-                    VALUES ({metadata.SessionId}, {metadata.SummaryName}, {metadata.CreatedAt})
-                    ON CONFLICT("SessionId") DO UPDATE SET
-                        "SummaryName" = excluded."SummaryName",
-                        "CreatedAt" = excluded."CreatedAt";
-                    """, cancellationToken);
+                await using var transaction =
+                    await database.Database.BeginTransactionAsync(cancellationToken);
+                var entry = await database.Sessions.FindAsync([metadata.SessionId], cancellationToken);
+                if (entry is null)
+                {
+                    database.Sessions.Add(metadata);
+                }
+                else
+                {
+                    entry.SummaryName = metadata.SummaryName;
+                    entry.CreatedAt = metadata.CreatedAt;
+                }
+                await database.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);
         }
 
@@ -68,13 +67,25 @@ namespace Mochi.Backend.Services
         {
             return ExecuteAsync(async database =>
             {
+                await using var transaction =
+                    await database.Database.BeginTransactionAsync(cancellationToken);
                 var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                await database.Database.ExecuteSqlAsync($"""
-                    INSERT INTO "Sessions" ("SessionId", "SummaryName", "CreatedAt")
-                    VALUES ({sessionId}, {summaryName}, {createdAt})
-                    ON CONFLICT("SessionId") DO UPDATE SET
-                        "SummaryName" = excluded."SummaryName";
-                    """, cancellationToken);
+                var entry = await database.Sessions.FindAsync([sessionId], cancellationToken);
+                if (entry is null)
+                {
+                    database.Sessions.Add(new SessionMetadata
+                    {
+                        SessionId = sessionId,
+                        SummaryName = summaryName,
+                        CreatedAt = createdAt
+                    });
+                }
+                else
+                {
+                    entry.SummaryName = summaryName;
+                }
+                await database.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);
         }
 
@@ -142,17 +153,19 @@ namespace Mochi.Backend.Services
                     await database.Database.BeginTransactionAsync(cancellationToken);
                 foreach (var metadata in metadataOnDisk)
                 {
-                    await database.Database.ExecuteSqlAsync($"""
-                        INSERT INTO "Sessions" ("SessionId", "SummaryName", "CreatedAt")
-                        VALUES ({metadata.SessionId}, {metadata.SummaryName}, {metadata.CreatedAt})
-                        ON CONFLICT("SessionId") DO UPDATE SET
-                            "SummaryName" = CASE
-                                WHEN "SummaryName" = '' AND excluded."SummaryName" <> ''
-                                THEN excluded."SummaryName"
-                                ELSE "SummaryName"
-                            END;
-                        """, cancellationToken);
+                    var entry = await database.Sessions.FindAsync([metadata.SessionId], cancellationToken);
+                    if (entry is null)
+                    {
+                        database.Sessions.Add(metadata);
+                    }
+                    // Fill gaps only. A stale directory scan must never replace a
+                    // newer summary already committed by the session's owner.
+                    else if (entry.SummaryName.Length == 0 && metadata.SummaryName.Length > 0)
+                    {
+                        entry.SummaryName = metadata.SummaryName;
+                    }
                 }
+                await database.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }, cancellationToken);
         }
@@ -177,11 +190,7 @@ namespace Mochi.Backend.Services
                 await using var database = new SessionCatalogContext(_databaseOptions);
                 if (!_schemaReady)
                 {
-                    await database.Database.ExecuteSqlRawAsync(CreateTableSql, cancellationToken);
-                    // The table is shared by every backend process. WAL lets a query
-                    // proceed while another backend updates a session summary.
-                    await database.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;",
-                        cancellationToken);
+                    await database.Database.EnsureCreatedAsync(cancellationToken);
                     _schemaReady = true;
                 }
                 return await action(database);

@@ -41,9 +41,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _database = new AsyncMessageContext<MessageContext>(() => new MessageContext(options),
                 database =>
                 {
-                    //database.Database.EnsureDeleted();
                     database.Database.EnsureCreated();
-                    database.Database.ExecuteSqlRaw("PRAGMA journal_mode = DELETE;");
                 });
 
             _autoRefresh.Start();
