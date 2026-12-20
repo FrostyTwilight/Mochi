@@ -23,11 +23,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         }
 
         /// <summary>
-        /// Stores the summary only if this session does not have one yet. This is
-        /// what makes the summary belong to the first user ask even when multiple
-        /// messages are appended concurrently.
+        /// Stores the conversation title only if this session does not have one yet.
         /// </summary>
-        public async Task<bool> TrySetSummaryAsync(string summaryName,
+        public async Task SetSummaryIfEmptyAsync(string summaryName,
             CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);
@@ -36,7 +34,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var metadata = await GetCoreAsync(cancellationToken);
                 if (!string.IsNullOrWhiteSpace(metadata.SummaryName))
                 {
-                    return false;
+                    return;
                 }
 
                 metadata.SummaryName = summaryName;
@@ -44,7 +42,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     cancellationToken);
                 await _catalog.UpdateSummaryAsync(metadata.SessionId, summaryName,
                     cancellationToken);
-                return true;
             }
             finally
             {

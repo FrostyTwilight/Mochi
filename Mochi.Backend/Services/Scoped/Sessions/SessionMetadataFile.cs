@@ -9,8 +9,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
-            WriteIndented = true,
-            PropertyNameCaseInsensitive = true
+            WriteIndented = true
         };
 
         public static async Task<SessionMetadata> ReadAsync(string path, string sessionId,

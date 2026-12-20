@@ -251,10 +251,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     {
                         stopToken.ThrowIfCancellationRequested();
                         var title = delta.Title.Trim();
-                        if (title.Length > 0)
-                        {
-                            await _metadata.TrySetSummaryAsync(title, stopToken);
-                        }
+                        await _metadata.SetSummaryIfEmptyAsync(title, stopToken);
                     }
 
                     if (!string.IsNullOrEmpty(delta.Content?.Text) || !string.IsNullOrEmpty(delta.ReasoningContent))

@@ -115,8 +115,7 @@ public sealed class SessionCatalogTests : IDisposable
             [travelPlans.SessionId, gardenNotes.SessionId, gardenPlanning.SessionId],
             all.Select(x => x.SessionId));
 
-        var matches = await manager.QuerySessionsAsync("  GARDEN ",
-            cancellationToken);
+        var matches = await manager.QuerySessionsAsync("GARDEN", cancellationToken);
         Assert.Equal(
             [gardenNotes.SessionId, gardenPlanning.SessionId],
             matches.Select(x => x.SessionId));

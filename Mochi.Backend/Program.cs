@@ -1,7 +1,6 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mochi.Backend;
@@ -21,7 +20,6 @@ builder.Logging.AddDebug();
 
 builder.Configuration.AddJsonFile("mochi.backend.conf.json", false, false);
 
-var appConfig = builder.Configuration.GetSection("app");
 builder.Services.AddOptions<MochiConfig>()
     .BindConfiguration("app")
     .ValidateOnStart();
