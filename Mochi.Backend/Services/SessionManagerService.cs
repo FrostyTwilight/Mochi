@@ -16,7 +16,6 @@ namespace Mochi.Backend.Services
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
         private IServiceScope? _sessionScope;
-        private bool _disposed;
 
         public async Task ExitSessionAsync()
         {
@@ -45,8 +44,6 @@ namespace Mochi.Backend.Services
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-
                 // A backend has at most one loaded session. Release the current one
                 // before opening another, and leave the manager detached if the new
                 // session's lock is already owned by someone else.
@@ -106,11 +103,6 @@ namespace Mochi.Backend.Services
             await _gate.WaitAsync();
             try
             {
-                if (_disposed)
-                {
-                    return;
-                }
-                _disposed = true;
                 await ExitSessionCoreAsync();
             }
             finally

@@ -13,29 +13,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private string _root = "";
         private readonly List<WeakReference<Stream>> _streams = [];
         private SessionLock? _sessionLock;
-        private bool _disposed;
 
         public void SetId(string id)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
             var normalizedId = Guid.Parse(id).ToString("N");
-            if (_sessionLock != null)
-            {
-                if (SessionId == normalizedId)
-                {
-                    return;
-                }
-                throw new InvalidOperationException(
-                    "A session has already been loaded by this session scope.");
-            }
-
             var root = Path.GetFullPath(Path.Combine(_config.Value.DataRoot, "sessions", normalizedId));
-
-            if(!Directory.Exists(root))
-            {
-                Directory.CreateDirectory(root);
-            }
+            Directory.CreateDirectory(root);
 
             var sessionLock = SessionLock.Acquire(root);
             SessionId = normalizedId;
@@ -63,12 +46,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public void Dispose()
         {
-            if (_disposed)
-            {
-                return;
-            }
-            _disposed = true;
-
             try
             {
                 foreach (var v in _streams)

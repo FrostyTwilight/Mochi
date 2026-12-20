@@ -25,16 +25,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 json = await reader.ReadToEndAsync(cancellationToken);
             }
 
-            var metadata = JsonSerializer.Deserialize<SessionMetadata>(json, JsonOptions)
-                ?? throw new InvalidDataException($"The metadata file '{path}' is empty.");
+            var metadata = JsonSerializer.Deserialize<SessionMetadata>(json, JsonOptions)!;
             metadata.SessionId = sessionId;
-            metadata.SummaryName ??= "";
-            if (metadata.CreatedAt <= 0)
-            {
-                metadata.CreatedAt = new DateTimeOffset(
-                    Directory.GetCreationTimeUtc(Path.GetDirectoryName(path)!))
-                    .ToUnixTimeMilliseconds();
-            }
             return metadata;
         }
 

@@ -55,7 +55,7 @@ namespace Mochi.Backend.Services
             {
                 await using var transaction =
                     await database.Database.BeginTransactionAsync(cancellationToken);
-                var summaryName = metadata.SummaryName ?? "";
+                var summaryName = metadata.SummaryName;
                 await database.Database.ExecuteSqlAsync($"""
                     INSERT OR IGNORE INTO "Sessions" ("SessionId", "SummaryName", "CreatedAt")
                     VALUES ({metadata.SessionId}, '', {metadata.CreatedAt});
@@ -127,11 +127,6 @@ namespace Mochi.Backend.Services
             foreach (var directory in Directory.EnumerateDirectories(_sessionsRoot))
             {
                 var sessionId = Path.GetFileName(directory);
-                if (!Guid.TryParseExact(sessionId, "N", out _))
-                {
-                    continue;
-                }
-
                 var path = Path.Combine(directory, SessionMetadataFile.FileName);
                 SessionMetadata? metadata = null;
                 if (File.Exists(path))
@@ -149,11 +144,6 @@ namespace Mochi.Backend.Services
                             Directory.GetCreationTimeUtc(directory)).ToUnixTimeMilliseconds()
                     };
                 }
-                if (metadata.CreatedAt <= 0)
-                {
-                    metadata.CreatedAt = new DateTimeOffset(
-                        Directory.GetCreationTimeUtc(directory)).ToUnixTimeMilliseconds();
-                }
                 metadataOnDisk.Add(metadata);
             }
 
@@ -168,7 +158,7 @@ namespace Mochi.Backend.Services
                     await database.Database.BeginTransactionAsync(cancellationToken);
                 foreach (var metadata in metadataOnDisk)
                 {
-                    var summaryName = metadata.SummaryName ?? "";
+                    var summaryName = metadata.SummaryName;
                     await database.Database.ExecuteSqlAsync($"""
                         INSERT OR IGNORE INTO "Sessions" ("SessionId", "SummaryName", "CreatedAt")
                         VALUES ({metadata.SessionId}, '', {metadata.CreatedAt});

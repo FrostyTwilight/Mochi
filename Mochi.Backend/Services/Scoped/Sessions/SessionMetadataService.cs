@@ -60,11 +60,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
 
             var sessionId = _file.SessionId;
-            if (!Guid.TryParseExact(sessionId, "N", out _))
-            {
-                throw new InvalidOperationException("The session must be opened before loading metadata.");
-            }
-
             var path = GetMetadataPath();
             SessionMetadata metadata;
             if (File.Exists(path))

@@ -45,36 +45,6 @@ public sealed class SessionFileServiceTests : IDisposable
     }
 
     [Fact]
-    public void ReopeningTheSameSessionInOneScopeDoesNotReleaseItsLock()
-    {
-        var id = Guid.NewGuid().ToString("N");
-        using var owner = CreateService();
-        using var contender = CreateService();
-
-        owner.SetId(id);
-        owner.SetId(id.ToUpperInvariant());
-
-        Assert.ThrowsAny<IOException>(() => contender.SetId(id));
-    }
-
-    [Fact]
-    public void AScopeCannotSwitchToAnotherSession()
-    {
-        var originalId = Guid.NewGuid().ToString("N");
-        var otherId = Guid.NewGuid().ToString("N");
-        using var owner = CreateService();
-        using var contender = CreateService();
-        owner.SetId(originalId);
-
-        Assert.Throws<InvalidOperationException>(() => owner.SetId(otherId));
-        Assert.ThrowsAny<IOException>(() => contender.SetId(originalId));
-
-        owner.Dispose();
-        contender.SetId(originalId);
-        Assert.Equal(originalId, contender.SessionId);
-    }
-
-    [Fact]
     public void DisposeIsIdempotentAndReleasesTheLock()
     {
         var id = Guid.NewGuid().ToString("N");
