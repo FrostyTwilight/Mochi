@@ -31,15 +31,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         private async Task<Message> GetUnresolvedToolcallAsync(string toolCallId)
         {
-            var messages = await _messages.GetMessagesAsync();
-            var toolcall = messages.SingleOrDefault(x =>
-                    x.Kind == Message.MessageKind.Toolcall &&
-                    x.ToolCallId == toolCallId)
+            var toolcall = await _messages.GetToolcallAsync(toolCallId)
                 ?? throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' was not found.");
-            if (messages.Any(x =>
-                    x.Kind == Message.MessageKind.ToolcallResult &&
-                    x.ToolCallId == toolCallId))
+            if (await _messages.HasToolcallResultAsync(toolCallId))
             {
                 throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' already has a result.");

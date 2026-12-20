@@ -43,6 +43,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 database =>
                 {
                     database.Database.EnsureCreated();
+                    // EnsureCreated does not add new indexes to existing session databases.
+                    database.Database.ExecuteSqlRaw(
+                        "CREATE INDEX IF NOT EXISTS IX_Messages_ToolCallId_Kind " +
+                        "ON Messages (ToolCallId, Kind)");
                 });
 
             _autoRefresh.Start();
@@ -103,6 +107,22 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database =>
                 database.Messages.Where(x => !x.IsDeleted).ToList());
+        }
+
+        public Task<Message?> GetToolcallAsync(string toolCallId)
+        {
+            return _database.InvokeAsync(database => database.Messages.SingleOrDefault(x =>
+                !x.IsDeleted &&
+                x.Kind == Message.MessageKind.Toolcall &&
+                x.ToolCallId == toolCallId));
+        }
+
+        public Task<bool> HasToolcallResultAsync(string toolCallId)
+        {
+            return _database.InvokeAsync(database => database.Messages.Any(x =>
+                !x.IsDeleted &&
+                x.Kind == Message.MessageKind.ToolcallResult &&
+                x.ToolCallId == toolCallId));
         }
 
         public Task<int> GetMessagesCountAsync()
