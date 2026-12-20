@@ -11,7 +11,7 @@ public sealed class SessionCatalogIntegrationTests
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
-        await using var model = new FakeChatCompletionServer("Garden planning");
+        await using var model = await FakeChatCompletionServer.StartAsync("Garden planning");
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
 
         var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));
@@ -56,7 +56,7 @@ public sealed class SessionCatalogIntegrationTests
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
-        await using var model = new FakeChatCompletionServer("");
+        await using var model = await FakeChatCompletionServer.StartAsync("");
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
 
         var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using Mochi.Backend.Services.Scoped.Sessions;
 
 namespace Mochi.Backend.Tests;
 
@@ -50,7 +49,12 @@ internal sealed class BackendProcess : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add(typeof(SessionFileService).Assembly.Location);
+        var testOutput = Path.GetDirectoryName(typeof(BackendProcess).Assembly.Location)!;
+        var targetFramework = new DirectoryInfo(testOutput).Name;
+        var configuration = new DirectoryInfo(testOutput).Parent!.Name;
+        var repositoryRoot = Path.GetFullPath(Path.Combine(testOutput, "..", "..", "..", ".."));
+        startInfo.ArgumentList.Add(Path.Combine(repositoryRoot, "Mochi.Backend", "bin",
+            configuration, targetFramework, "Mochi.Backend.dll"));
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Could not start the Mochi backend process.");
