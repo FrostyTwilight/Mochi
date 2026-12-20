@@ -123,6 +123,38 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
+    public async Task ControllerCommunicatesOverANamedPipe()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = new BackendController(new BackendControllerOptions
+        {
+            BackendExecutablePath = BackendProcess.ExecutablePath,
+            WorkingDirectory = workspace.Root,
+            SnapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json"),
+            PipeName = "Mochi.Backend.Tests." + Guid.NewGuid().ToString("N")
+        });
+
+        var started = await controller.StartAsync(cancellationToken);
+        Assert.True(started.IsIdle);
+
+        var sessionId = await controller.SendAsync<string>(
+            "CreateSession", cancellationToken);
+        var loaded = await controller.GetStatusAsync(cancellationToken);
+        Assert.Equal(sessionId, loaded.SessionId);
+
+        await Assert.ThrowsAsync<BackendCommandException>(
+            () => controller.SendAsync<bool>("NoSuchCommand", cancellationToken));
+        var afterFailure = await controller.RestartAsync(cancellationToken);
+        Assert.True(afterFailure.IsIdle);
+
+        await controller.StopAsync(cancellationToken);
+        var restarted = await controller.RestartAsync(cancellationToken);
+        Assert.True(restarted.IsIdle);
+        Assert.True(controller.IsRunning);
+    }
+
+    [Fact]
     public async Task ControllerAppliesModelAndBaseUrlSnapshotOnRestart()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

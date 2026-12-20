@@ -15,15 +15,18 @@ namespace Mochi.Client
         private readonly string _backendExecutablePath;
         private readonly string _workingDirectory;
         private readonly string _snapshotPath;
+        private readonly string? _pipeName;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private Process? _process;
         private Task<string>? _stderrTask;
+        private BackendChannelService? _channel;
 
         public BackendController(BackendControllerOptions options)
         {
             _backendExecutablePath = Path.GetFullPath(options.BackendExecutablePath);
             _workingDirectory = Path.GetFullPath(options.WorkingDirectory);
             _snapshotPath = Path.GetFullPath(options.SnapshotPath);
+            _pipeName = string.IsNullOrEmpty(options.PipeName) ? null : options.PipeName;
         }
 
         public bool IsRunning => _process is { HasExited: false };
@@ -133,18 +136,20 @@ namespace Mochi.Client
             var startInfo = new ProcessStartInfo(_backendExecutablePath)
             {
                 WorkingDirectory = _workingDirectory,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
             startInfo.Environment[BackendProtocol.ConfigEnvironmentVariable] = _snapshotPath;
+            var channel = new BackendChannelService(_pipeName);
+            channel.Configure(startInfo);
+            _channel = channel;
 
             var process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("Could not start the Mochi backend.");
             _process = process;
             _stderrTask = process.StandardError.ReadToEndAsync();
+            await channel.ConnectAsync(process, cancellationToken);
             await SendCoreAsync<bool>("SetHunmanOutput", ["false"], cancellationToken);
             return await SendCoreAsync<BackendStatus>(
                 "GetBackendStatus", [], cancellationToken);
@@ -159,53 +164,49 @@ namespace Mochi.Client
                 throw new InvalidOperationException("The backend is not running.");
             }
 
-            await process.StandardInput.WriteAsync(
-                BackendProtocol.CreateCommand(command, args).AsMemory(), cancellationToken);
-            await process.StandardInput.FlushAsync(cancellationToken);
-            return await BackendProtocol.ReadResultAsync<T>(
-                process.StandardOutput, cancellationToken);
+            return await _channel!.SendAsync<T>(command, args, cancellationToken);
         }
 
         private async Task StopCoreAsync()
         {
+            var channel = _channel;
             var process = _process;
             var stderrTask = _stderrTask;
+            _channel = null;
             _process = null;
             _stderrTask = null;
-            if (process is null)
-            {
-                return;
-            }
-
             try
             {
-                process.StandardInput.Close();
-            }
-            catch (IOException)
-            {
-                // The backend may have exited before its input was closed.
-            }
+                channel?.CloseInput();
 
-            if (!process.HasExited)
-            {
-                using var timeout = new CancellationTokenSource(GracefulExitTimeout);
-                try
+                if (process is not null)
                 {
-                    await process.WaitForExitAsync(timeout.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    process.Kill(entireProcessTree: true);
+                    if (!process.HasExited)
+                    {
+                        using var timeout = new CancellationTokenSource(GracefulExitTimeout);
+                        try
+                        {
+                            await process.WaitForExitAsync(timeout.Token);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            process.Kill(entireProcessTree: true);
+                            await process.WaitForExitAsync();
+                        }
+                    }
+
                     await process.WaitForExitAsync();
+                    if (stderrTask is not null)
+                    {
+                        await stderrTask;
+                    }
                 }
             }
-
-            await process.WaitForExitAsync();
-            if (stderrTask is not null)
+            finally
             {
-                await stderrTask;
+                channel?.Dispose();
+                process?.Dispose();
             }
-            process.Dispose();
         }
 
         private async Task WriteSnapshotAsync(MochiConfig snapshot,

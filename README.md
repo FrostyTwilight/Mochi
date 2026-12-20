@@ -106,6 +106,12 @@ await controller.RestartAsync();
 
 `BackendExecutablePath` points to the backend apphost `Mochi.Backend.exe`, not
 `Mochi.Backend.dll`.
+By default the controller uses the process's redirected stdin/stdout as anonymous
+pipes. Set `PipeName` to use a named pipe instead: the controller creates the
+pipe server and starts the backend with `MOCHI_BACKEND_PIPE`; the backend connects
+to that pipe for all protocol traffic. The CLI exposes this as `--pipe <name>`.
+Each side's `BackendChannelService` owns channel setup and protocol I/O, while
+the controller only owns process lifecycle, restart, and snapshot handling.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
 `SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and
@@ -144,13 +150,17 @@ runs one command line and exits; without them, it reads stdin until EOF or `:qui
 Unclosed quotes and a trailing backslash continue from the next input line, as in
 bash. Use the backend command `GetCommands` to list every registered command.
 
+In interactive mode, if the backend exits, the CLI restarts it automatically.
+If the backend exits 3 times within 10 seconds without any user command, automatic
+restart pauses and prints a notice; sending a command or `:restart` resumes it.
+
 ```powershell
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend "QuerySessions 'garden notes'"
 ```
 
-Options are `--backend <apphost>`, `--workdir <dir>`, and `--snapshot <file>`; use
-`--` to end CLI options. The default backend apphost is found in
+Options are `--backend <apphost>`, `--workdir <dir>`, `--snapshot <file>`, and
+`--pipe <name>`; use `--` to end CLI options. The default backend apphost is found in
 `Mochi.Backend/bin/<configuration>/<tfm>/Mochi.Backend.exe` beside the CLI build
 output, the default working directory is the current directory, and the default
 snapshot is `<workdir>/mochi.backend.conf.json`. Built-ins are `:restart`, `:help`,

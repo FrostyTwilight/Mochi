@@ -5,15 +5,20 @@ namespace Mochi.Backend.Services
 {
     internal class MochiWorker(
         IHostApplicationLifetime _lifetime,
-        CommandExecutorService _commandExecutor
+        CommandExecutorService _commandExecutor,
+        BackendChannelService _channels
         ) : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            TextReader reader = Console.In;
-            TextWriter writer = Console.Out;
-            TextWriter err = Console.Error;
+            await using var channel = await _channels.OpenAsync(stoppingToken);
+            await RunAsync(channel.Reader, channel.Writer, stoppingToken);
+        }
 
+        private async Task RunAsync(TextReader reader, TextWriter writer,
+            CancellationToken stoppingToken)
+        {
+            TextWriter err = Console.Error;
             while (true)
             {
                 stoppingToken.ThrowIfCancellationRequested();

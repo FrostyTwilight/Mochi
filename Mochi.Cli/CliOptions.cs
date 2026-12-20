@@ -5,6 +5,7 @@ namespace Mochi.Cli
         public string BackendExecutablePath { get; init; } = "";
         public string WorkingDirectory { get; init; } = "";
         public string SnapshotPath { get; init; } = "";
+        public string? PipeName { get; init; }
         public string? CommandLine { get; init; }
         public bool ShowHelp { get; init; }
 
@@ -13,6 +14,7 @@ namespace Mochi.Cli
             string? backendPath = null;
             string? workingDirectory = null;
             string? snapshotPath = null;
+            string? pipeName = null;
             var commandParts = new List<string>();
             var optionsEnded = false;
 
@@ -42,6 +44,9 @@ namespace Mochi.Cli
                     case "--snapshot":
                         snapshotPath = ReadValue(args, ref i, arg);
                         break;
+                    case "--pipe":
+                        pipeName = ReadValue(args, ref i, arg);
+                        break;
                     default:
                         optionsEnded = true;
                         commandParts.Add(arg);
@@ -64,6 +69,7 @@ namespace Mochi.Cli
                 BackendExecutablePath = resolvedBackendPath,
                 WorkingDirectory = resolvedWorkingDirectory,
                 SnapshotPath = resolvedSnapshotPath,
+                PipeName = pipeName,
                 CommandLine = commandParts.Count == 0
                     ? null
                     : string.Join(' ', commandParts)

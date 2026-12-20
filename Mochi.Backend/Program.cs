@@ -39,6 +39,7 @@ builder.Services.AddSingleton<AppGlobalContext>();
 builder.Services.AddSingleton<CommandExecutorService>();
 builder.Services.AddSingleton<SessionCatalogService>();
 builder.Services.AddSingleton<SessionManagerService>();
+builder.Services.AddSingleton<BackendChannelService>();
 
 builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();

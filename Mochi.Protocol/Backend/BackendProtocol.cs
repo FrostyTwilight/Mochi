@@ -6,6 +6,7 @@ namespace Mochi.Protocol.Backend
     public static class BackendProtocol
     {
         public const string ConfigEnvironmentVariable = "MOCHI_BACKEND_CONFIG";
+        public const string PipeEnvironmentVariable = "MOCHI_BACKEND_PIPE";
 
         private const string Base64Prefix = "base64:";
 
@@ -78,6 +79,7 @@ namespace Mochi.Protocol.Backend
             await writer.WriteLineAsync(
                 JsonSerializer.Serialize(response, jsonOptions).AsMemory(), cancellationToken);
             await writer.WriteLineAsync(cancellationToken);
+            await writer.FlushAsync(cancellationToken);
         }
 
         public static async Task<T> ReadResultAsync<T>(TextReader reader,
