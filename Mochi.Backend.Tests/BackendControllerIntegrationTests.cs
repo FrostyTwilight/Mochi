@@ -43,7 +43,7 @@ public sealed class BackendControllerIntegrationTests
         var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
         await using var controller = new BackendController(new BackendControllerOptions
         {
-            BackendAssemblyPath = BackendProcess.AssemblyPath,
+            BackendExecutablePath = BackendProcess.ExecutablePath,
             WorkingDirectory = workspace.Root,
             SnapshotPath = snapshotPath
         });
@@ -85,7 +85,7 @@ public sealed class BackendControllerIntegrationTests
         var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
         await using var controller = new BackendController(new BackendControllerOptions
         {
-            BackendAssemblyPath = BackendProcess.AssemblyPath,
+            BackendExecutablePath = BackendProcess.ExecutablePath,
             WorkingDirectory = workspace.Root,
             SnapshotPath = snapshotPath
         });

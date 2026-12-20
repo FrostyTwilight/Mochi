@@ -94,7 +94,7 @@ using Mochi.Protocol.Sessions;
 
 await using var controller = new BackendController(new BackendControllerOptions
 {
-    BackendAssemblyPath = "path/to/Mochi.Backend.dll",
+    BackendExecutablePath = "path/to/Mochi.Backend.exe",
     WorkingDirectory = "path/to/backend-work-directory",
     SnapshotPath = "path/to/backend-config.json"
 });
@@ -104,6 +104,8 @@ var sessions = await controller.SendAsync<SessionMetadata[]>("QuerySessions");
 await controller.RestartAsync();
 ```
 
+`BackendExecutablePath` points to the backend apphost `Mochi.Backend.exe`, not
+`Mochi.Backend.dll`.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
 `SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and

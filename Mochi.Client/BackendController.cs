@@ -12,7 +12,7 @@ namespace Mochi.Client
             WriteIndented = true
         };
 
-        private readonly string _backendAssemblyPath;
+        private readonly string _backendExecutablePath;
         private readonly string _workingDirectory;
         private readonly string _snapshotPath;
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -21,7 +21,7 @@ namespace Mochi.Client
 
         public BackendController(BackendControllerOptions options)
         {
-            _backendAssemblyPath = Path.GetFullPath(options.BackendAssemblyPath);
+            _backendExecutablePath = Path.GetFullPath(options.BackendExecutablePath);
             _workingDirectory = Path.GetFullPath(options.WorkingDirectory);
             _snapshotPath = Path.GetFullPath(options.SnapshotPath);
         }
@@ -130,7 +130,7 @@ namespace Mochi.Client
                 await WriteSnapshotAsync(new MochiConfig(), cancellationToken);
             }
 
-            var startInfo = new ProcessStartInfo("dotnet")
+            var startInfo = new ProcessStartInfo(_backendExecutablePath)
             {
                 WorkingDirectory = _workingDirectory,
                 RedirectStandardInput = true,
@@ -139,7 +139,6 @@ namespace Mochi.Client
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            startInfo.ArgumentList.Add(_backendAssemblyPath);
             startInfo.Environment[BackendProtocol.ConfigEnvironmentVariable] = _snapshotPath;
 
             var process = Process.Start(startInfo)
