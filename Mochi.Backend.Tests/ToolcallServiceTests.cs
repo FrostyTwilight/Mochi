@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Commands.Sessions;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
@@ -39,7 +40,8 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.True(messages.DequeueEvent(out var toolcallEvent));
         var toolcallId = toolcallEvent.Message!.ToolCallId!;
 
-        var result = await tools.RunAsync(toolcallId, cancellationToken);
+        var result = (Message)(await new RunToolcallCommand(tools).Execute(
+            [toolcallId], TextWriter.Null, cancellationToken))!;
         Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
         Assert.Equal(toolcallId, result.ToolCallId);
         Assert.Equal(ToolcallService.PlaceholderResult, result.Content);
@@ -54,7 +56,8 @@ public sealed class ToolcallServiceTests : IDisposable
             ToolCallFuncArgs = "{}"
         });
         Assert.True(messages.DequeueEvent(out _));
-        var denied = await tools.DenyAsync("call-deny", cancellationToken);
+        var denied = (Message)(await new DenyToolcallCommand(tools).Execute(
+            ["call-deny"], TextWriter.Null, cancellationToken))!;
         Assert.Equal(Message.MessageKind.ToolcallResult, denied.Kind);
         Assert.Equal("call-deny", denied.ToolCallId);
         Assert.Equal(ToolcallService.DeniedResult, denied.Content);

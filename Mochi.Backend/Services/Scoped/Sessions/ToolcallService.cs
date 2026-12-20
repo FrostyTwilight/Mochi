@@ -10,8 +10,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public async Task<Message> RunAsync(string toolCallId,
             CancellationToken cancellationToken = default)
         {
-            var toolcall = await GetToolcallAsync(toolCallId);
-            await EnsureNotResolvedAsync(toolCallId);
+            var toolcall = await GetUnresolvedToolcallAsync(toolCallId);
             var content = await ExecuteAsync(toolcall, cancellationToken);
             return await AppendResultAsync(toolcall, content);
         }
@@ -19,8 +18,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public async Task<Message> DenyAsync(string toolCallId,
             CancellationToken cancellationToken = default)
         {
-            var toolcall = await GetToolcallAsync(toolCallId);
-            await EnsureNotResolvedAsync(toolCallId);
+            cancellationToken.ThrowIfCancellationRequested();
+            var toolcall = await GetUnresolvedToolcallAsync(toolCallId);
             return await AppendResultAsync(toolcall, DeniedResult);
         }
 
@@ -30,19 +29,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             return Task.FromResult(PlaceholderResult);
         }
 
-        private async Task<Message> GetToolcallAsync(string toolCallId)
+        private async Task<Message> GetUnresolvedToolcallAsync(string toolCallId)
         {
             var messages = await _messages.GetMessagesAsync();
-            return messages.SingleOrDefault(x =>
+            var toolcall = messages.SingleOrDefault(x =>
                     x.Kind == Message.MessageKind.Toolcall &&
                     x.ToolCallId == toolCallId)
                 ?? throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' was not found.");
-        }
-
-        private async Task EnsureNotResolvedAsync(string toolCallId)
-        {
-            var messages = await _messages.GetMessagesAsync();
             if (messages.Any(x =>
                     x.Kind == Message.MessageKind.ToolcallResult &&
                     x.ToolCallId == toolCallId))
@@ -50,6 +44,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' already has a result.");
             }
+            return toolcall;
         }
 
         private async Task<Message> AppendResultAsync(Message toolcall, string content)
