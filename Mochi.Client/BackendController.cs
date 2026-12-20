@@ -146,8 +146,9 @@ namespace Mochi.Client
                 ?? throw new InvalidOperationException("Could not start the Mochi backend.");
             _process = process;
             _stderrTask = process.StandardError.ReadToEndAsync();
-            return await SendCoreAsync<BackendStatus>("GetBackendStatus", [],
-                cancellationToken);
+            await SendCoreAsync<bool>("SetHunmanOutput", ["false"], cancellationToken);
+            return await SendCoreAsync<BackendStatus>(
+                "GetBackendStatus", [], cancellationToken);
         }
 
         private async Task<T> SendCoreAsync<T>(string command, string[] args,

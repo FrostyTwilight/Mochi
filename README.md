@@ -105,7 +105,8 @@ await controller.RestartAsync();
 ```
 
 `StartAsync` writes a default config snapshot when the snapshot file does not
-exist, starts the backend, and returns its status. `SendAsync<T>` waits for and
+exist, starts the backend, disables human-readable backend output with
+`SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and
 deserializes one response. `RestartAsync` stops the current backend if needed and
 starts it again, including after the previous backend has already exited.
 `StopAsync` and `DisposeAsync` release the process. Commands are serialized so
