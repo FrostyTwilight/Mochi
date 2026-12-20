@@ -1,18 +1,19 @@
 using Mochi.Cli;
 using Mochi.Client;
+using System.Text;
 using System.Text.Json;
-
-var options = CliOptions.Parse(args);
-if (options.ShowHelp)
-{
-    PrintHelp();
-    return 0;
-}
 
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
 try
 {
+    var options = CliOptions.Parse(args);
+    if (options.ShowHelp)
+    {
+        PrintHelp();
+        return 0;
+    }
+
     await using var controller = new BackendController(new BackendControllerOptions
     {
         BackendExecutablePath = options.BackendExecutablePath,
@@ -70,12 +71,7 @@ async Task<int> RunInteractiveAsync(BackendController controller)
 
     while (true)
     {
-        if (interactive)
-        {
-            Console.Write("> ");
-        }
-
-        var line = Console.ReadLine();
+        var line = ReadLogicalLine(interactive);
         if (line is null)
         {
             return 0;
@@ -99,6 +95,40 @@ async Task<int> RunInteractiveAsync(BackendController controller)
     }
 }
 
+string? ReadLogicalLine(bool interactive)
+{
+    var builder = new StringBuilder();
+    while (true)
+    {
+        if (interactive)
+        {
+            Console.Write(builder.Length == 0 ? "> " : "... ");
+        }
+
+        var line = Console.ReadLine();
+        if (line is null)
+        {
+            return builder.Length == 0 ? null : builder.ToString();
+        }
+
+        if (builder.Length > 0)
+        {
+            builder.Append('\n');
+        }
+        builder.Append(line);
+
+        try
+        {
+            BashCommandLine.Parse(builder.ToString());
+            return builder.ToString();
+        }
+        catch (FormatException)
+        {
+            // Unclosed quotes and a trailing backslash continue on the next line.
+        }
+    }
+}
+
 void WriteJson(object? value)
 {
     Console.WriteLine(JsonSerializer.Serialize(value, jsonOptions));
@@ -116,7 +146,8 @@ static void PrintHelp()
           --                 Treat all following arguments as the command line
 
         With a command line, the CLI starts the backend, runs that command, prints the
-        result, and stops. Without one, it reads one command per line from stdin.
+        result, and stops. Without one, it reads commands from stdin; unclosed quotes
+        and a trailing backslash continue on the next line.
         Backend commands are case-insensitive. Arguments use shell-style quoting:
 
           QuerySessions garden notes

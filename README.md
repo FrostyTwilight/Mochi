@@ -135,7 +135,8 @@ inside double quotes:
 
 The command result is printed as indented JSON. With remaining arguments, the CLI
 runs one command line and exits; without them, it reads stdin until EOF or `:quit`.
-Use the backend command `GetCommands` to list every registered command.
+Unclosed quotes and a trailing backslash continue from the next input line, as in
+bash. Use the backend command `GetCommands` to list every registered command.
 
 ```powershell
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus
