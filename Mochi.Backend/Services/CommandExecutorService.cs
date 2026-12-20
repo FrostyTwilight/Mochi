@@ -1,11 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Commands;
 using Mochi.Backend.Data;
+using Mochi.Protocol.Backend;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
 
 namespace Mochi.Backend.Services
 {
@@ -28,16 +28,15 @@ namespace Mochi.Backend.Services
             }
         }
 
-        public async Task Execute(string[] args, TextWriter output, TextWriter err, CancellationToken cancellationToken)
+        public async Task Execute(BackendCommand command, TextWriter output, TextWriter err,
+            CancellationToken cancellationToken)
         {
-            var command = args[0].ToLowerOrdinal();
-            var commandType = commands[command];
+            var commandType = commands[command.Name.ToLowerOrdinal()];
             var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
-            var result = await inst.Execute(args[1..], err, cancellationToken);
+            var result = await inst.Execute(command.Args, err, cancellationToken);
 
-            await output.WriteLineAsync(JsonSerializer.Serialize(new { ok = 1, result },
-                _context.JsonSerializerOptions), cancellationToken);
-            await output.WriteLineAsync(cancellationToken);
+            await BackendProtocol.WriteResultAsync(output, result,
+                _context.JsonSerializerOptions, cancellationToken);
         }
     }
 }

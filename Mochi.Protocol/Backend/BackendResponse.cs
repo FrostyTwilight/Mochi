@@ -1,0 +1,13 @@
+using System.Text.Json.Serialization;
+
+namespace Mochi.Protocol.Backend
+{
+    public sealed class BackendResponse<T>
+    {
+        [JsonPropertyName("ok")]
+        public int Ok { get; init; }
+
+        [JsonPropertyName("result")]
+        public T Result { get; init; } = default!;
+    }
+}

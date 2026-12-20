@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Models.Databases;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
 using Mochi.Protocol.Sessions;
 
 namespace Mochi.Backend.Services

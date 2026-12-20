@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
 using Mochi.Protocol.Sessions;
 using System;
 using System.Collections.Generic;
@@ -83,6 +84,19 @@ namespace Mochi.Backend.Services
             CancellationToken cancellationToken = default)
         {
             return _catalog.QuerySessionsAsync(search, cancellationToken);
+        }
+
+        public BackendStatus GetStatus()
+        {
+            var sessionId = _sessionScope is null
+                ? ""
+                : _sessionScope.ServiceProvider
+                    .GetRequiredService<SessionInstanceService>().CurrentSessionId;
+            return new BackendStatus
+            {
+                IsIdle = sessionId.Length == 0,
+                SessionId = sessionId
+            };
         }
 
         public Task<SessionMetadata> GetMetadataAsync(CancellationToken cancellationToken = default)

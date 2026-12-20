@@ -76,3 +76,84 @@ GetSessionMetadata
 32-character-guid
 <blank line>
 ```
+
+## Backend protocol and controller
+
+Commands are sent to the backend over stdin: one command line, one line per
+argument, then a blank line. Responses are JSON objects with an `ok` field and
+a `result` field, followed by a blank line. `Mochi.Protocol.Backend.BackendProtocol`
+implements this framing for both sides, including base64-encoding arguments that
+contain newlines or would otherwise be read as protocol lines.
+
+`Mochi.Client.BackendController` owns a backend process and exposes typed
+command execution:
+
+```csharp
+using Mochi.Client;
+using Mochi.Protocol.Sessions;
+
+await using var controller = new BackendController(new BackendControllerOptions
+{
+    BackendAssemblyPath = "path/to/Mochi.Backend.dll",
+    WorkingDirectory = "path/to/backend-work-directory",
+    SnapshotPath = "path/to/backend-config.json"
+});
+
+var status = await controller.StartAsync();
+var sessions = await controller.SendAsync<SessionMetadata[]>("QuerySessions");
+await controller.RestartAsync();
+```
+
+`StartAsync` writes a default config snapshot when the snapshot file does not
+exist, starts the backend, and returns its status. `SendAsync<T>` waits for and
+deserializes one response. `RestartAsync` stops the current backend if needed and
+starts it again, including after the previous backend has already exited.
+`StopAsync` and `DisposeAsync` release the process. Commands are serialized so
+only one command is in flight at a time.
+
+## Backend configuration snapshot
+
+The backend and controller share the `MochiConfig` model. The backend reads its
+configuration once from the JSON file named by the `MOCHI_BACKEND_CONFIG`
+environment variable, or from `mochi.backend.conf.json` in its working directory
+when that variable is not set. The file shape is unchanged:
+
+```json
+{
+  "app": {
+    "data": "./data",
+    "base_url": "https://api.deepseek.com",
+    "api_key": "sk-...",
+    "model": "deepseek-flash",
+    "thinking": null,
+    "auto_flush_chunk_time": 1
+  }
+}
+```
+
+This snapshot is the execution configuration (`data`, `base_url`, `api_key`,
+`model`, `thinking`, and `auto_flush_chunk_time`), not a saved backend session.
+It is read only at startup, so changing the file or the desired configuration
+requires restarting the backend. `BackendController.ApplySnapshotAsync(config)`
+writes a new snapshot and restarts the backend so it takes effect. The snapshot
+may contain an API key, so keep it outside version control.
+
+## Backend status
+
+Use `GetBackendStatus` to ask whether the backend is idle and which session is
+loaded. `SessionId` is empty when `IsIdle` is true.
+
+```text
+GetBackendStatus
+<blank line>
+```
+
+```json
+{
+  "ok": 1,
+  "result": {
+    "IsIdle": false,
+    "SessionId": "32-character-guid"
+  }
+}
+```

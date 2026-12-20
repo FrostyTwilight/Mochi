@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
 using Mochi.Protocol.Sessions;
 using System.Text.Json;
 

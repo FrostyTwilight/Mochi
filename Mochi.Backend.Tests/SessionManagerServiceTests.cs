@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
 
 namespace Mochi.Backend.Tests;
 

@@ -1,6 +1,7 @@
 using DeepSeek;
 using DeepSeek.Chat;
 using Microsoft.Extensions.Options;
+using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
 using System;
 using System.ClientModel;

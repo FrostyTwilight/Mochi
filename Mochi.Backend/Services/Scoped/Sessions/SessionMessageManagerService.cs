@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Models.Databases;
+using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
 using System;
 using System.Collections.Concurrent;

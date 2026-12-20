@@ -1,12 +1,14 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mochi.Backend;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -18,7 +20,16 @@ builder.Logging.AddConsole(c =>
 });
 builder.Logging.AddDebug();
 
-builder.Configuration.AddJsonFile("mochi.backend.conf.json", false, false);
+var configPath = Environment.GetEnvironmentVariable(
+    BackendProtocol.ConfigEnvironmentVariable);
+if (string.IsNullOrEmpty(configPath))
+{
+    configPath = "mochi.backend.conf.json";
+}
+configPath = Path.GetFullPath(configPath);
+builder.Configuration.AddJsonFile(
+    new PhysicalFileProvider(Path.GetDirectoryName(configPath)!),
+    Path.GetFileName(configPath), false, false);
 
 builder.Services.AddOptions<MochiConfig>()
     .BindConfiguration("app")

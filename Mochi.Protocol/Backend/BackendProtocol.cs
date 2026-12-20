@@ -1,0 +1,134 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Mochi.Protocol.Backend
+{
+    public static class BackendProtocol
+    {
+        public const string ConfigEnvironmentVariable = "MOCHI_BACKEND_CONFIG";
+
+        private const string Base64Prefix = "base64:";
+
+        public static string CreateCommand(string command, params string[] args)
+        {
+            var builder = new StringBuilder();
+            AppendCommandLine(builder, command);
+            foreach (var arg in args)
+            {
+                AppendCommandLine(builder, arg);
+            }
+            builder.Append('\n');
+            return builder.ToString();
+        }
+
+        public static async Task<BackendCommand?> ReadCommandAsync(TextReader reader,
+            CancellationToken cancellationToken = default)
+        {
+            var lines = new List<string>();
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken);
+                if (line is null)
+                {
+                    if (lines.Count == 0)
+                    {
+                        return null;
+                    }
+                    throw new EndOfStreamException(
+                        "The command frame ended before its terminating blank line.");
+                }
+
+                if (line.Length == 0)
+                {
+                    if (lines.Count > 0)
+                    {
+                        return new BackendCommand(lines[0], lines.Skip(1).ToArray());
+                    }
+                    continue;
+                }
+
+                lines.Add(DecodeCommandLine(line));
+            }
+        }
+
+        public static async Task WriteResultAsync<T>(TextWriter writer, T result,
+            JsonSerializerOptions jsonOptions, CancellationToken cancellationToken = default)
+        {
+            var response = new BackendResponse<T> { Ok = 1, Result = result };
+            await writer.WriteLineAsync(
+                JsonSerializer.Serialize(response, jsonOptions).AsMemory(), cancellationToken);
+            await writer.WriteLineAsync(cancellationToken);
+        }
+
+        public static async Task<T> ReadResultAsync<T>(TextReader reader,
+            CancellationToken cancellationToken = default)
+        {
+            var json = await ReadResponseJsonAsync(reader, cancellationToken);
+            var response = JsonSerializer.Deserialize<BackendResponse<T>>(json)!;
+            if (response.Ok != 1)
+            {
+                throw new InvalidOperationException($"Backend command failed: {json}");
+            }
+            return response.Result;
+        }
+
+        private static void AppendCommandLine(StringBuilder builder, string line)
+        {
+            if (line.Length == 0 ||
+                line.StartsWith(Base64Prefix, StringComparison.Ordinal) ||
+                line.Contains('\r') ||
+                line.Contains('\n'))
+            {
+                builder.Append(Base64Prefix)
+                    .Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(line)));
+            }
+            else
+            {
+                builder.Append(line);
+            }
+            builder.Append('\n');
+        }
+
+        private static string DecodeCommandLine(string line)
+        {
+            if (!line.StartsWith(Base64Prefix, StringComparison.Ordinal))
+            {
+                return line;
+            }
+            return Encoding.UTF8.GetString(
+                Convert.FromBase64String(line[Base64Prefix.Length..]));
+        }
+
+        private static async Task<string> ReadResponseJsonAsync(TextReader reader,
+            CancellationToken cancellationToken)
+        {
+            var builder = new StringBuilder();
+            var started = false;
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken);
+                if (line is null)
+                {
+                    throw new EndOfStreamException(
+                        "The backend exited before sending a complete response.");
+                }
+
+                if (line.Length == 0)
+                {
+                    if (started)
+                    {
+                        return builder.ToString();
+                    }
+                    continue;
+                }
+
+                if (started)
+                {
+                    builder.Append('\n');
+                }
+                builder.Append(line);
+                started = true;
+            }
+        }
+    }
+}

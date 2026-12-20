@@ -1,10 +1,5 @@
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
-using System;
-using System.Buffers.Text;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Text;
+using Mochi.Protocol.Backend;
 
 namespace Mochi.Backend.Services
 {
@@ -19,31 +14,17 @@ namespace Mochi.Backend.Services
             TextWriter writer = Console.Out;
             TextWriter err = Console.Error;
 
-            List<string> commandBuffer = [];
             while (true)
             {
                 stoppingToken.ThrowIfCancellationRequested();
 
-                var line = await reader.ReadLineAsync(stoppingToken);
-
-                stoppingToken.ThrowIfCancellationRequested();
-
-                if (line == null)
+                var command = await BackendProtocol.ReadCommandAsync(reader, stoppingToken);
+                if (command is null)
                 {
                     _lifetime.StopApplication();
                     return;
                 }
-                if (string.IsNullOrEmpty(line))
-                {
-                    await _commandExecutor.Execute([.. commandBuffer], writer, err, stoppingToken);
-                    commandBuffer.Clear();
-                    continue;
-                }
-                if (line.StartsWith("base64:"))
-                {
-                    line = Encoding.UTF8.GetString(Base64.DecodeFromChars(line.AsSpan()["base64:".Length..]));
-                }
-                commandBuffer.Add(line);
+                await _commandExecutor.Execute(command, writer, err, stoppingToken);
             }
         }
     }

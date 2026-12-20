@@ -13,6 +13,20 @@ internal sealed class BackendProcess : IAsyncDisposable
     private readonly Task<string> _stderr;
     private bool _closed;
 
+    public static string AssemblyPath
+    {
+        get
+        {
+            var testOutput = Path.GetDirectoryName(typeof(BackendProcess).Assembly.Location)!;
+            var targetFramework = new DirectoryInfo(testOutput).Name;
+            var configuration = new DirectoryInfo(testOutput).Parent!.Name;
+            var repositoryRoot = Path.GetFullPath(
+                Path.Combine(testOutput, "..", "..", "..", ".."));
+            return Path.Combine(repositoryRoot, "Mochi.Backend", "bin",
+                configuration, targetFramework, "Mochi.Backend.dll");
+        }
+    }
+
     private BackendProcess(Process process)
     {
         _process = process;
@@ -49,12 +63,7 @@ internal sealed class BackendProcess : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        var testOutput = Path.GetDirectoryName(typeof(BackendProcess).Assembly.Location)!;
-        var targetFramework = new DirectoryInfo(testOutput).Name;
-        var configuration = new DirectoryInfo(testOutput).Parent!.Name;
-        var repositoryRoot = Path.GetFullPath(Path.Combine(testOutput, "..", "..", "..", ".."));
-        startInfo.ArgumentList.Add(Path.Combine(repositoryRoot, "Mochi.Backend", "bin",
-            configuration, targetFramework, "Mochi.Backend.dll"));
+        startInfo.ArgumentList.Add(AssemblyPath);
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Could not start the Mochi backend process.");
