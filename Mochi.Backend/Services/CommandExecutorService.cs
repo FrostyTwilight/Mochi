@@ -28,6 +28,14 @@ namespace Mochi.Backend.Services
             }
         }
 
+        public string[] GetCommandNames()
+        {
+            return commands.Values
+                .Select(type => type.GetCustomAttribute<CommandAttribute>()!.Name)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
         public async Task Execute(BackendCommand command, TextWriter output, TextWriter err,
             CancellationToken cancellationToken)
         {

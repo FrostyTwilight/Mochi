@@ -114,6 +114,47 @@ starts it again, including after the previous backend has already exited.
 `StopAsync` and `DisposeAsync` release the process. Commands are serialized so
 only one command is in flight at a time.
 
+## Manual CLI
+
+`Mochi.Cli` is a manual-testing client on top of the controller. From the
+repository root, run it interactively with the backend working directory:
+
+```powershell
+dotnet run --project Mochi.Cli -- --workdir Mochi.Backend
+```
+
+Enter one backend command per line. Arguments use shell-style quotes, so a JSON
+argument can be passed with single quotes, and a text argument can contain spaces
+inside double quotes:
+
+```text
+> QuerySessions garden notes
+> AddUserText "hello world"
+> SetMetadata '{"SessionId":"...","SummaryName":"...","Workspace":"...","CreatedAt":1}'
+```
+
+The command result is printed as indented JSON. With remaining arguments, the CLI
+runs one command line and exits; without them, it reads stdin until EOF or `:quit`.
+Use the backend command `GetCommands` to list every registered command.
+
+```powershell
+dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus
+dotnet run --project Mochi.Cli -- --workdir Mochi.Backend "QuerySessions 'garden notes'"
+```
+
+Options are `--backend <apphost>`, `--workdir <dir>`, and `--snapshot <file>`; use
+`--` to end CLI options. The default backend apphost is found in
+`Mochi.Backend/bin/<configuration>/<tfm>/Mochi.Backend.exe` beside the CLI build
+output, the default working directory is the current directory, and the default
+snapshot is `<workdir>/mochi.backend.conf.json`. Built-ins are `:restart`, `:help`,
+and `:quit`.
+
+The command-line splitter supports single quotes, double quotes (including the
+shell rules for backslash before `$`, `` ` ``, `"`, `\`, and newline), backslash
+escapes outside quotes, adjacent quoted segments, empty quoted arguments, and `#`
+comments at the start of a word. It does not expand variables, globs, or command
+substitutions, and does not implement shell operators such as pipes or `;`.
+
 ## Backend configuration snapshot
 
 The backend and controller share the `MochiConfig` model. The backend reads its
@@ -160,3 +201,5 @@ GetBackendStatus
   }
 }
 ```
+
+Use `GetCommands` with no arguments to get all available backend command names.

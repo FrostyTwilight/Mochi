@@ -60,6 +60,12 @@ public sealed class BackendControllerIntegrationTests
         Assert.False(loaded.IsIdle);
         Assert.Equal(sessionId, loaded.SessionId);
 
+        var commands = await controller.SendAsync<string[]>(
+            "GetCommands", cancellationToken);
+        Assert.Contains("GetCommands", commands);
+        Assert.Contains("GetBackendStatus", commands);
+        Assert.Contains("SetMetadata", commands);
+
         var metadata = await controller.SendAsync<SessionMetadata>(
             "GetMetadata", cancellationToken);
         Assert.Equal(sessionId, metadata.SessionId);

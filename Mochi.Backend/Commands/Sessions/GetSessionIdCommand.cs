@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
-    [Command("getsessionid")]
+    [Command("GetSessionId")]
     internal class GetSessionIdCommand(
         SessionInstanceService _session
         ) : CommandBase
