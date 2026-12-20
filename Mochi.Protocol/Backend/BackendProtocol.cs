@@ -7,6 +7,8 @@ namespace Mochi.Protocol.Backend
     {
         public const string ConfigEnvironmentVariable = "MOCHI_BACKEND_CONFIG";
         public const string PipeEnvironmentVariable = "MOCHI_BACKEND_PIPE";
+        public const string InputHandleEnvironmentVariable = "MOCHI_BACKEND_INPUT_HANDLE";
+        public const string OutputHandleEnvironmentVariable = "MOCHI_BACKEND_OUTPUT_HANDLE";
 
         private const string Base64Prefix = "base64:";
 

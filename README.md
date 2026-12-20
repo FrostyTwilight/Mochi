@@ -106,12 +106,15 @@ await controller.RestartAsync();
 
 `BackendExecutablePath` points to the backend apphost `Mochi.Backend.exe`, not
 `Mochi.Backend.dll`.
-By default the controller uses the process's redirected stdin/stdout as anonymous
-pipes. Set `PipeName` to use a named pipe instead: the controller creates the
-pipe server and starts the backend with `MOCHI_BACKEND_PIPE`; the backend connects
-to that pipe for all protocol traffic. The CLI exposes this as `--pipe <name>`.
-Each side's `BackendChannelService` owns channel setup and protocol I/O, while
-the controller only owns process lifecycle, restart, and snapshot handling.
+By default the controller creates two anonymous pipes and passes their client
+handles and endpoints to the backend through `MOCHI_BACKEND_INPUT_HANDLE` and
+`MOCHI_BACKEND_OUTPUT_HANDLE`. Set `PipeName` to use one duplex named pipe
+instead: the controller creates the pipe server and starts the backend with
+`MOCHI_BACKEND_PIPE`; the backend connects to that pipe for all protocol traffic.
+The CLI exposes this as `--pipe <name>`. Each side's `BackendChannelService` owns
+channel setup and protocol I/O, while the controller only owns process lifecycle,
+restart, and snapshot handling. A backend launched directly without either
+channel environment variable still uses stdin/stdout.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
 `SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and

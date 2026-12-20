@@ -9,6 +9,8 @@ namespace Mochi.Client
     {
         private readonly string? _pipeName;
         private NamedPipeServerStream? _pipe;
+        private AnonymousPipeServerStream? _anonymousInput;
+        private AnonymousPipeServerStream? _anonymousOutput;
         private TextReader? _reader;
         private TextWriter? _writer;
 
@@ -30,16 +32,35 @@ namespace Mochi.Client
                 return;
             }
 
-            startInfo.RedirectStandardInput = true;
-            startInfo.RedirectStandardOutput = true;
+            _anonymousInput = new AnonymousPipeServerStream(
+                PipeDirection.Out, HandleInheritability.Inheritable);
+            _anonymousOutput = new AnonymousPipeServerStream(
+                PipeDirection.In, HandleInheritability.Inheritable);
+            startInfo.Environment[BackendProtocol.InputHandleEnvironmentVariable] =
+                _anonymousInput.GetClientHandleAsString();
+            startInfo.Environment[BackendProtocol.OutputHandleEnvironmentVariable] =
+                _anonymousOutput.GetClientHandleAsString();
+            startInfo.RedirectStandardInput = false;
+            startInfo.RedirectStandardOutput = false;
         }
 
         public async Task ConnectAsync(Process process, CancellationToken cancellationToken)
         {
             if (_pipe is null)
             {
-                _reader = process.StandardOutput;
-                _writer = process.StandardInput;
+                var input = _anonymousInput!;
+                var output = _anonymousOutput!;
+                input.DisposeLocalCopyOfClientHandle();
+                output.DisposeLocalCopyOfClientHandle();
+                _reader = new StreamReader(output, Encoding.UTF8,
+                    detectEncodingFromByteOrderMarks: false, bufferSize: 4096,
+                    leaveOpen: true);
+                _writer = new StreamWriter(input,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                    bufferSize: 4096, leaveOpen: true)
+                {
+                    AutoFlush = true
+                };
                 return;
             }
 
@@ -76,12 +97,15 @@ namespace Mochi.Client
 
             try
             {
-                _writer?.Close();
+                _writer?.Dispose();
             }
             catch (IOException)
             {
                 // The backend may have exited before its input was closed.
             }
+            _writer = null;
+            _anonymousInput?.Dispose();
+            _anonymousInput = null;
         }
 
         public void Dispose()
@@ -89,6 +113,8 @@ namespace Mochi.Client
             _writer?.Dispose();
             _reader?.Dispose();
             _pipe?.Dispose();
+            _anonymousInput?.Dispose();
+            _anonymousOutput?.Dispose();
         }
 
         private async Task WaitForPipeConnectionAsync(Process process,
