@@ -72,8 +72,15 @@ namespace Mochi.Cli
                 PipeName = pipeName,
                 CommandLine = commandParts.Count == 0
                     ? null
-                    : string.Join(' ', commandParts)
+                    : commandParts.Count == 1
+                        ? commandParts[0]
+                        : string.Join(' ', commandParts.Select(QuoteArgument))
             };
+        }
+
+        private static string QuoteArgument(string value)
+        {
+            return "'" + value.Replace("'", "'\\''") + "'";
         }
 
         private static string ReadValue(string[] args, ref int index, string option)

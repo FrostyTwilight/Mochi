@@ -7,8 +7,17 @@ namespace Mochi.Backend.Models.Databases
     {
         public DbSet<SessionMetadata> Sessions => Set<SessionMetadata>();
 
+        public static bool ContainsIgnoreCase(string value, string search)
+        {
+            return value.Contains(search, StringComparison.OrdinalIgnoreCase);
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            modelBuilder.HasDbFunction(typeof(SessionCatalogContext)
+                    .GetMethod(nameof(ContainsIgnoreCase))!)
+                .HasName("mochi_contains_ignore_case");
+
             modelBuilder.Entity<SessionMetadata>(entity =>
             {
                 entity.ToTable("Sessions");

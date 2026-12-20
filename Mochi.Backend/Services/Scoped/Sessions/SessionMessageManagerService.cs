@@ -105,18 +105,22 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public Task<Message?> GetToolcallAsync(string toolCallId)
         {
-            return _database.InvokeAsync(database => database.Messages.SingleOrDefault(x =>
-                !x.IsDeleted &&
-                x.Kind == Message.MessageKind.Toolcall &&
-                x.ToolCallId == toolCallId));
+            return _database.InvokeAsync(database => database.Messages
+                .Where(x =>
+                    !x.IsDeleted &&
+                    x.Kind == Message.MessageKind.Toolcall &&
+                    x.ToolCallId == toolCallId)
+                .OrderByDescending(x => x.Id)
+                .FirstOrDefault());
         }
 
-        public Task<bool> HasToolcallResultAsync(string toolCallId)
+        public Task<bool> HasToolcallResultAsync(string toolCallId, long afterId)
         {
             return _database.InvokeAsync(database => database.Messages.Any(x =>
                 !x.IsDeleted &&
                 x.Kind == Message.MessageKind.ToolcallResult &&
-                x.ToolCallId == toolCallId));
+                x.ToolCallId == toolCallId &&
+                x.Id > afterId));
         }
 
         public Task<int> GetMessagesCountAsync()
@@ -144,7 +148,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         private void FlushMessageChunks(MessageContext database)
         {
-            var chunks = database.Chunks.ToList();
+            var chunks = database.Chunks.OrderBy(x => x.Id).ToList();
             Dictionary<long, (Message parent, 
                 StringBuilder content, 
                 StringBuilder reasoning,

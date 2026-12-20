@@ -69,6 +69,39 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.Equal(4, await messages.GetMessagesCountAsync());
     }
 
+    [Fact]
+    public async Task ReusedToolcallIdsResolveTheLatestUnresolvedCall()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-reused",
+            ToolCallFuncName = "first"
+        });
+        var first = await tools.RunAsync("call-reused", cancellationToken);
+
+        messages.ClearEvents();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-reused",
+            ToolCallFuncName = "second"
+        });
+        Assert.True(messages.DequeueEvent(out var secondEvent));
+        var secondResult = await tools.RunAsync("call-reused", cancellationToken);
+
+        Assert.True(secondResult.Id > secondEvent.Message!.Id);
+        Assert.True(first.Id < secondEvent.Message.Id);
+        Assert.NotEqual(first.Id, secondResult.Id);
+    }
+
     public void Dispose()
     {
         _workspace.Dispose();

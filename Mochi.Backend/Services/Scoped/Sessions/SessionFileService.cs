@@ -28,6 +28,11 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         }
         public string GetFullPath(string name)
         {
+            if (_root.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    "A session must be open before accessing session files.");
+            }
             return Path.GetFullPath(Path.Combine(_root, name));
         }
 

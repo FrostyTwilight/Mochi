@@ -144,6 +144,37 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task CatalogReconciliationReplacesChangedNonEmptyMetadata()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provider = CreateProvider();
+        var sessionId = await provider.GetRequiredService<SessionManagerService>()
+            .CreateSessionAsync(cancellationToken);
+        await provider.DisposeAsync();
+
+        var metadata = await ReadMetadataAsync(sessionId);
+        metadata.SummaryName = "First title";
+        metadata.Workspace = "/workspaces/first";
+        await File.WriteAllTextAsync(GetMetadataPath(sessionId),
+            JsonSerializer.Serialize(metadata), cancellationToken);
+
+        await using var reopenedProvider = CreateProvider();
+        var manager = reopenedProvider.GetRequiredService<SessionManagerService>();
+        Assert.Equal("First title",
+            Assert.Single(await manager.QuerySessionsAsync("First", cancellationToken)).SummaryName);
+
+        metadata.SummaryName = "Second title";
+        metadata.Workspace = "/workspaces/second";
+        await File.WriteAllTextAsync(GetMetadataPath(sessionId),
+            JsonSerializer.Serialize(metadata), cancellationToken);
+
+        var session = Assert.Single(
+            await manager.QuerySessionsAsync("Second", cancellationToken));
+        Assert.Equal("Second title", session.SummaryName);
+        Assert.Equal("/workspaces/second", session.Workspace);
+    }
+
+    [Fact]
     public async Task OutdatedCatalogSchemaIsRebuiltFromMetadataFiles()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -216,6 +247,16 @@ public sealed class SessionCatalogTests : IDisposable
             Assert.Single(await manager.QuerySessionsAsync("%", cancellationToken)).SessionId);
         Assert.Equal(literalWildcard.SessionId,
             Assert.Single(await manager.QuerySessionsAsync("_", cancellationToken)).SessionId);
+
+        var unicodeSummary = new SessionMetadata
+        {
+            SessionId = Guid.NewGuid().ToString("N"),
+            SummaryName = "Café planning",
+            CreatedAt = 5_000
+        };
+        await catalog.UpsertSessionAsync(unicodeSummary, cancellationToken);
+        Assert.Equal(unicodeSummary.SessionId,
+            Assert.Single(await manager.QuerySessionsAsync("CAFÉ", cancellationToken)).SessionId);
 
         var noMatches = await manager.QuerySessionsAsync("cooking", cancellationToken);
         Assert.Empty(noMatches);

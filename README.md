@@ -111,11 +111,12 @@ fail if the toolcall is missing or already has a result.
 
 ## Backend protocol and controller
 
-Commands are sent to the backend over stdin: one command line, one line per
-argument, then a blank line. Responses are JSON objects with an `ok` field and
-a `result` field, followed by a blank line. `Mochi.Protocol.Backend.BackendProtocol`
-implements this framing for both sides, including base64-encoding arguments that
-contain newlines or would otherwise be read as protocol lines.
+The backend command protocol has one command line, one line per argument, then a
+blank line. Responses are JSON objects with an `ok` field and a `result` field,
+followed by a blank line. This framing travels over stdin/stdout, anonymous
+pipes, or a named pipe. `Mochi.Protocol.Backend.BackendProtocol` implements it
+for both sides, including base64-encoding arguments that contain newlines or
+would otherwise be read as protocol lines.
 
 `Mochi.Client.BackendController` owns a backend process and exposes typed
 command execution:
@@ -146,12 +147,12 @@ handles and endpoints to the backend through `MOCHI_BACKEND_INPUT_HANDLE` and
 instead: the controller creates the pipe server and starts the backend with
 `MOCHI_BACKEND_PIPE`; the backend connects to that pipe for all protocol traffic.
 The CLI exposes this as `--pipe <name>`. Each side's `BackendChannelService` owns
-channel setup and protocol I/O, while the controller only owns process lifecycle,
+channel setup and protocol I/O, while the controller only owns process lifecycle
 and snapshot handling. A backend launched directly without either channel
 environment variable still uses stdin/stdout.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
-`SetHunmanOutput`, and returns its status. `SendAsync<T>` waits for and
+`SetHumanOutput`, and returns its status. `SendAsync<T>` waits for and
 deserializes one response. `StopAsync` and `DisposeAsync` release the process.
 Commands are serialized so only one command is in flight at a time.
 
@@ -187,7 +188,9 @@ inside double quotes:
 ```
 
 The command result is printed as indented JSON. With remaining arguments, the CLI
-runs one command line and exits; without them, it reads stdin until EOF or `:quit`.
+runs one command and exits; without them, it reads stdin until EOF or `:quit`.
+Arguments already split by the invoking shell are passed through unchanged; pass
+one quoted command-line string to run it through the CLI's shell parser.
 Unclosed quotes and a trailing backslash continue from the next input line, as in
 bash. Use the backend command `GetCommands` to list every registered command.
 

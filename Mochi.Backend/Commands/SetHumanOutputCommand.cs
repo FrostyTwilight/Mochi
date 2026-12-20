@@ -5,6 +5,7 @@ using System.Text;
 
 namespace Mochi.Backend.Commands
 {
+    [Command("SetHumanOutput")]
     [Command("SetHunmanOutput")]
     internal class SetHumanOutputCommand(
         AppGlobalContext _context

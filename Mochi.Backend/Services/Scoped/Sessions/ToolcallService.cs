@@ -34,7 +34,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var toolcall = await _messages.GetToolcallAsync(toolCallId)
                 ?? throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' was not found.");
-            if (await _messages.HasToolcallResultAsync(toolCallId))
+            if (await _messages.HasToolcallResultAsync(toolCallId, toolcall.Id))
             {
                 throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' already has a result.");

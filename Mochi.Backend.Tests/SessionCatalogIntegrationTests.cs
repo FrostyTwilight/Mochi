@@ -143,6 +143,30 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
+    public async Task ConcurrentFirstQueriesShareAFreshCatalog()
+    {
+        using var workspace = new TestWorkspace();
+        const int backendCount = 6;
+        var backends = Enumerable.Range(0, backendCount)
+            .Select(_ => BackendProcess.Start(workspace))
+            .ToArray();
+        try
+        {
+            var responses = await Task.WhenAll(
+                backends.Select(backend => backend.SendAsync("QuerySessions")));
+            Assert.All(responses,
+                response => Assert.Equal(1, response.GetProperty("ok").GetInt32()));
+        }
+        finally
+        {
+            foreach (var backend in backends)
+            {
+                await backend.StopAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task MetadataCommandsReadAndWriteWorkspaceWithoutOpeningAnotherSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

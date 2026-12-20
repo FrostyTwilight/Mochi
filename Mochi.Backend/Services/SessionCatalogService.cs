@@ -110,23 +110,14 @@ namespace Mochi.Backend.Services
                 var query = database.Sessions.AsNoTracking();
                 if (search is not null)
                 {
-                    var pattern = $"%{EscapeLike(search)}%";
-                    query = query.Where(x =>
-                        EF.Functions.Like(x.SummaryName, pattern, "\\"));
+                    query = query.Where(x => SessionCatalogContext.ContainsIgnoreCase(
+                        x.SummaryName, search));
                 }
                 return await query
                     .OrderByDescending(x => x.CreatedAt)
                     .ThenBy(x => x.SessionId)
                     .ToListAsync(cancellationToken);
             }, cancellationToken);
-        }
-
-        private static string EscapeLike(string value)
-        {
-            return value
-                .Replace("\\", "\\\\")
-                .Replace("%", "\\%")
-                .Replace("_", "\\_");
         }
 
         private async Task ReconcileFromDiskAsync(CancellationToken cancellationToken)
@@ -173,18 +164,13 @@ namespace Mochi.Backend.Services
                     {
                         database.Sessions.Add(metadata);
                     }
-                    // Fill gaps only. A stale directory scan must never replace a
-                    // newer value already committed by the session's owner.
                     else
                     {
-                        if (entry.SummaryName.Length == 0 && metadata.SummaryName.Length > 0)
-                        {
-                            entry.SummaryName = metadata.SummaryName;
-                        }
-                        if (entry.Workspace.Length == 0 && metadata.Workspace.Length > 0)
-                        {
-                            entry.Workspace = metadata.Workspace;
-                        }
+                        // metadata.json is written before the catalog, so it is
+                        // authoritative and also recovers a failed catalog update.
+                        entry.SummaryName = metadata.SummaryName;
+                        entry.Workspace = metadata.Workspace;
+                        entry.CreatedAt = metadata.CreatedAt;
                     }
                 }
             }, cancellationToken);
@@ -222,19 +208,47 @@ namespace Mochi.Backend.Services
                 Directory.CreateDirectory(_dataRoot);
                 if (!_schemaReady)
                 {
-                    RebuildCatalogIfSchemaChanged();
+                    await using var schemaLock = await AcquireSchemaLockAsync(cancellationToken);
+                    if (!_schemaReady)
+                    {
+                        RebuildCatalogIfSchemaChanged();
+                        await using var initDatabase = new SessionCatalogContext(_databaseOptions);
+                        await initDatabase.Database.EnsureCreatedAsync(cancellationToken);
+                        _schemaReady = true;
+                    }
                 }
                 await using var database = new SessionCatalogContext(_databaseOptions);
-                if (!_schemaReady)
+                if (database.Database.GetDbConnection() is SqliteConnection connection)
                 {
-                    await database.Database.EnsureCreatedAsync(cancellationToken);
-                    _schemaReady = true;
+                    connection.CreateFunction("mochi_contains_ignore_case",
+                        (string? value, string? search) =>
+                            value is not null && search is not null &&
+                            value.Contains(search, StringComparison.OrdinalIgnoreCase),
+                        isDeterministic: true);
                 }
                 return await action(database);
             }
             finally
             {
                 _gate.Release();
+            }
+        }
+
+        private async Task<FileStream> AcquireSchemaLockAsync(
+            CancellationToken cancellationToken)
+        {
+            var path = Path.Combine(_dataRoot, "sessions.db.init.lock");
+            while (true)
+            {
+                try
+                {
+                    return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                        FileShare.None, bufferSize: 1, FileOptions.None);
+                }
+                catch (IOException)
+                {
+                    await Task.Delay(50, cancellationToken);
+                }
             }
         }
 

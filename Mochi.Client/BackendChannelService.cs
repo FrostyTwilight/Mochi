@@ -27,6 +27,8 @@ namespace Mochi.Client
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 startInfo.Environment[BackendProtocol.PipeEnvironmentVariable] = _pipeName;
+                startInfo.Environment.Remove(BackendProtocol.InputHandleEnvironmentVariable);
+                startInfo.Environment.Remove(BackendProtocol.OutputHandleEnvironmentVariable);
                 startInfo.RedirectStandardInput = false;
                 startInfo.RedirectStandardOutput = false;
                 return;
@@ -40,6 +42,7 @@ namespace Mochi.Client
                 _anonymousInput.GetClientHandleAsString();
             startInfo.Environment[BackendProtocol.OutputHandleEnvironmentVariable] =
                 _anonymousOutput.GetClientHandleAsString();
+            startInfo.Environment.Remove(BackendProtocol.PipeEnvironmentVariable);
             startInfo.RedirectStandardInput = false;
             startInfo.RedirectStandardOutput = false;
         }

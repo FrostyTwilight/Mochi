@@ -182,17 +182,29 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public async Task StopFrameAsync()
         {
-            chatStopSource?.Cancel();
-            if (_curTask != null)
+            var stopSource = chatStopSource;
+            var task = _curTask;
+            chatStopSource = null;
+            _curTask = null;
+            stopSource?.Cancel();
+            try
             {
-                try
+                if (task is not null)
                 {
-                    await _curTask;
-                }catch(OperationCanceledException)
-                { }
+                    try
+                    {
+                        await task;
+                    }
+                    catch (OperationCanceledException)
+                        when (stopSource?.IsCancellationRequested == true)
+                    {
+                    }
+                }
             }
-            chatStopSource?.Dispose();
-            chatStopSource = null; ;
+            finally
+            {
+                stopSource?.Dispose();
+            }
         }
 
         public async Task RunFrameAsync(CancellationToken cancellationToken)
@@ -322,7 +334,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     }
                 }
                 stopToken.ThrowIfCancellationRequested();
-                await _messages.FlushMessageChunksAsync();
             }
 
             _curTask = Task.Run(async () =>
@@ -337,7 +348,17 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 finally
                 {
-                    _messages.SendEvent(new() { Kind = MessageEvent.EventKind.FrameFinished });
+                    try
+                    {
+                        await _messages.FlushMessageChunksAsync();
+                    }
+                    finally
+                    {
+                        _messages.SendEvent(new()
+                        {
+                            Kind = MessageEvent.EventKind.FrameFinished
+                        });
+                    }
                 }
             }, cancellationToken);
 

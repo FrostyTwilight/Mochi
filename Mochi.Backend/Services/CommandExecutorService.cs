@@ -20,18 +20,19 @@ namespace Mochi.Backend.Services
 
             foreach(var v in typeof(CommandExecutorService).Assembly.GetTypes())
             {
-                if(v.GetCustomAttribute<CommandAttribute>() is not { } attr)
+                foreach (var attr in v.GetCustomAttributes<CommandAttribute>())
                 {
-                    continue;
+                    commands.Add(attr.Name.ToLowerOrdinal(), v);
                 }
-                commands.Add(attr.Name.ToLowerOrdinal(), v);
             }
         }
 
         public string[] GetCommandNames()
         {
             return commands.Values
-                .Select(type => type.GetCustomAttribute<CommandAttribute>()!.Name)
+                .Distinct()
+                .SelectMany(type => type.GetCustomAttributes<CommandAttribute>())
+                .Select(attribute => attribute.Name)
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         }

@@ -55,7 +55,7 @@ namespace Mochi.Client
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                await StopCoreAsync();
+                await StopCoreAsync(cancellationToken);
             }
             finally
             {
@@ -98,7 +98,7 @@ namespace Mochi.Client
                     return;
                 }
                 _disposed = true;
-                await StopCoreAsync();
+                await StopCoreAsync(CancellationToken.None);
             }
             finally
             {
@@ -130,7 +130,7 @@ namespace Mochi.Client
             _process = process;
             _stderrTask = process.StandardError.ReadToEndAsync();
             await channel.ConnectAsync(process, cancellationToken);
-            await SendCoreAsync<bool>("SetHunmanOutput", ["false"], cancellationToken);
+            await SendCoreAsync<bool>("SetHumanOutput", ["false"], cancellationToken);
             return await SendCoreAsync<BackendStatus>(
                 "GetBackendStatus", [], cancellationToken);
         }
@@ -147,7 +147,7 @@ namespace Mochi.Client
             return await _channel!.SendAsync<T>(command, args, cancellationToken);
         }
 
-        private async Task StopCoreAsync()
+        private async Task StopCoreAsync(CancellationToken cancellationToken = default)
         {
             var channel = _channel;
             var process = _process;
@@ -163,7 +163,9 @@ namespace Mochi.Client
                 {
                     if (!process.HasExited)
                     {
-                        using var timeout = new CancellationTokenSource(GracefulExitTimeout);
+                        using var timeout =
+                            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        timeout.CancelAfter(GracefulExitTimeout);
                         try
                         {
                             await process.WaitForExitAsync(timeout.Token);

@@ -101,6 +101,23 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
+    public async Task SessionScopedCommandFailsWhileIdleWithoutCreatingSessionFiles()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+        await controller.StartAsync(cancellationToken);
+
+        var error = await Assert.ThrowsAsync<BackendCommandException>(
+            () => controller.SendAsync<long>("AddUserText", ["hello"], cancellationToken));
+        Assert.Contains("session must be open", error.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(workspace.Root, "messages.db")));
+        Assert.False(File.Exists(Path.Combine(workspace.Root, "metadata.json")));
+    }
+
+    [Fact]
     public async Task ControllerStartsSendsCommandsAndRestartsAfterExit()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

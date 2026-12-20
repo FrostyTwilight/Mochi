@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Mochi.Backend.Commands
 {
-    [AttributeUsage(AttributeTargets.Class)]
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
     internal class CommandAttribute(string name) : Attribute
     {
         public string Name => name;

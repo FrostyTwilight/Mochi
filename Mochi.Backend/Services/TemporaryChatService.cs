@@ -35,7 +35,7 @@ namespace Mochi.Backend.Services
             var completion = result.Value
                 ?? throw new InvalidOperationException(
                     "The temporary chat completion returned no result.");
-            var choice = completion.Choices?[0]
+            var choice = completion.Choices?.FirstOrDefault()
                 ?? throw new InvalidOperationException(
                     "The temporary chat completion returned no choices.");
             return choice.Message?.Content?.Text ?? "";
