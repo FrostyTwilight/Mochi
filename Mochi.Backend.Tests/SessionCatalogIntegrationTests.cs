@@ -192,7 +192,6 @@ public sealed class SessionCatalogIntegrationTests
     [Fact]
     public async Task QuerySessionsListsAndSearchesSessionsAcrossBackendProcesses()
     {
-        var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
         await using var first = BackendProcess.Start(workspace);
         await using var second = BackendProcess.Start(workspace);
@@ -210,15 +209,13 @@ public sealed class SessionCatalogIntegrationTests
         Assert.All(GetSessions(all), session =>
             Assert.Equal("", session.GetProperty("SummaryName").GetString()));
 
-        await first.StopAsync();
-
-        // Seed a summary on disk so the search path can be exercised without
-        // making a real model request from this process-level test.
         var metadata = JsonSerializer.Deserialize<SessionMetadata>(
-            await File.ReadAllTextAsync(metadataPath, cancellationToken))!;
+            (await first.SendAsync("GetMetadata")).GetProperty("result").GetRawText())!;
         metadata.SummaryName = "Garden notes";
-        await File.WriteAllTextAsync(metadataPath, JsonSerializer.Serialize(metadata),
-            cancellationToken);
+        var updated = await first.SendAsync(
+            "SetMetadata", JsonSerializer.Serialize(metadata));
+        Assert.Equal(1, updated.GetProperty("ok").GetInt32());
+        await first.StopAsync();
 
         await using var third = BackendProcess.Start(workspace);
         var matches = await third.SendAsync("QuerySessions", "GARDEN");

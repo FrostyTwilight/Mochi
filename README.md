@@ -41,14 +41,14 @@ working directory.
 
 The session table is stored in `<data>/sessions.db` (SQLite, table `Sessions`)
 and contains every session's `SessionId`, `SummaryName`, `Workspace`, and
-`CreatedAt`. Entries are added when sessions are opened or created, and missing
-entries or fields are rebuilt from `metadata.json` files during queries. The
-table is a cache of those files; when its schema changes, it is discarded and
-rebuilt.
+`CreatedAt`. Entries are added or updated when sessions are created, opened, or
+their metadata is changed through the backend. When the table's schema changes,
+it is discarded and entries are repopulated as sessions are opened.
 
-Use the `QuerySessions` command to query the table. With no arguments it lists
-all sessions, newest first. With a name argument it returns sessions whose
-summary contains that text, ignoring case.
+Use the `QuerySessions` command to query the table. It reads only the database
+and does not scan or reconcile `metadata.json` files on disk. With no arguments
+it lists all sessions, newest first. With a name argument it returns sessions
+whose summary contains that text, ignoring case.
 
 ```text
 QuerySessions

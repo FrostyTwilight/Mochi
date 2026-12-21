@@ -125,7 +125,7 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task CatalogReconciliationFillsAMissingWorkspace()
+    public async Task QuerySessionsReadsCatalogInsteadOfChangedMetadataOnDisk()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provider = CreateProvider();
@@ -134,49 +134,27 @@ public sealed class SessionCatalogTests : IDisposable
         await provider.DisposeAsync();
 
         var metadata = await ReadMetadataAsync(sessionId);
+        metadata.SummaryName = "Garden planning";
         metadata.Workspace = "/workspaces/garden";
         await File.WriteAllTextAsync(GetMetadataPath(sessionId),
             JsonSerializer.Serialize(metadata), cancellationToken);
 
         await using var reopenedProvider = CreateProvider();
-        var sessions = await reopenedProvider.GetRequiredService<SessionManagerService>()
-            .QuerySessionsAsync(cancellationToken: cancellationToken);
-        Assert.Equal("/workspaces/garden", Assert.Single(sessions).Workspace);
-    }
-
-    [Fact]
-    public async Task CatalogReconciliationReplacesChangedNonEmptyMetadata()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var provider = CreateProvider();
-        var sessionId = await provider.GetRequiredService<SessionManagerService>()
-            .CreateSessionAsync(cancellationToken);
-        await provider.DisposeAsync();
-
-        var metadata = await ReadMetadataAsync(sessionId);
-        metadata.SummaryName = "First title";
-        metadata.Workspace = "/workspaces/first";
-        await File.WriteAllTextAsync(GetMetadataPath(sessionId),
-            JsonSerializer.Serialize(metadata), cancellationToken);
-
-        await using var reopenedProvider = CreateProvider();
         var manager = reopenedProvider.GetRequiredService<SessionManagerService>();
-        Assert.Equal("First title",
-            Assert.Single(await manager.QuerySessionsAsync("First", cancellationToken)).SummaryName);
-
-        metadata.SummaryName = "Second title";
-        metadata.Workspace = "/workspaces/second";
-        await File.WriteAllTextAsync(GetMetadataPath(sessionId),
-            JsonSerializer.Serialize(metadata), cancellationToken);
-
         var session = Assert.Single(
-            await manager.QuerySessionsAsync("Second", cancellationToken));
-        Assert.Equal("Second title", session.SummaryName);
-        Assert.Equal("/workspaces/second", session.Workspace);
+            await manager.QuerySessionsAsync(cancellationToken: cancellationToken));
+        Assert.Equal("", session.SummaryName);
+        Assert.Equal("", session.Workspace);
+
+        await manager.OpenSessionAsync(sessionId, cancellationToken);
+        var refreshed = Assert.Single(await manager.QuerySessionsAsync(
+            cancellationToken: cancellationToken));
+        Assert.Equal("Garden planning", refreshed.SummaryName);
+        Assert.Equal("/workspaces/garden", refreshed.Workspace);
     }
 
     [Fact]
-    public async Task OutdatedCatalogSchemaIsRebuiltFromMetadataFiles()
+    public async Task OutdatedCatalogSchemaIsRecreatedEmptyUntilSessionIsReopened()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provider = CreateProvider();
@@ -191,9 +169,13 @@ public sealed class SessionCatalogTests : IDisposable
             Path.Combine(_workspace.DataRoot, "sessions.db.schema"), "1", cancellationToken);
 
         await using var rebuiltProvider = CreateProvider();
-        var sessions = await rebuiltProvider.GetRequiredService<SessionManagerService>()
-            .QuerySessionsAsync(cancellationToken: cancellationToken);
-        var session = Assert.Single(sessions);
+        var reopenedManager = rebuiltProvider.GetRequiredService<SessionManagerService>();
+        Assert.Empty(await reopenedManager.QuerySessionsAsync(
+            cancellationToken: cancellationToken));
+
+        await reopenedManager.OpenSessionAsync(sessionId, cancellationToken);
+        var session = Assert.Single(
+            await reopenedManager.QuerySessionsAsync(cancellationToken: cancellationToken));
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("/workspaces/garden", session.Workspace);
     }
@@ -269,7 +251,7 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingCatalogIsRebuiltFromMetadataFiles()
+    public async Task MissingCatalogIsRecreatedEmptyUntilSessionIsOpened()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provider = CreateProvider();
@@ -285,8 +267,12 @@ public sealed class SessionCatalogTests : IDisposable
 
         await using var rebuiltProvider = CreateProvider();
         var rebuiltManager = rebuiltProvider.GetRequiredService<SessionManagerService>();
-        var sessions = await rebuiltManager.QuerySessionsAsync("garden", cancellationToken);
-        var session = Assert.Single(sessions);
+        Assert.Empty(await rebuiltManager.QuerySessionsAsync(
+            cancellationToken: cancellationToken));
+
+        await rebuiltManager.OpenSessionAsync(sessionId, cancellationToken);
+        var session = Assert.Single(
+            await rebuiltManager.QuerySessionsAsync("garden", cancellationToken));
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("Garden planning", session.SummaryName);
     }

@@ -10,13 +10,12 @@ namespace Mochi.Backend.Services
 {
     /// <summary>
     /// Persists the session table in &lt;data&gt;/sessions.db. The table is populated
-    /// by session owners and lazily repaired from session metadata files when entries
-    /// or summaries are missing.
+    /// when sessions are created, opened, or their metadata is updated.
     /// </summary>
     internal sealed class SessionCatalogService
     {
-        // The catalog is derived from metadata.json, so a schema change discards it
-        // and lets the next query rebuild it from the metadata files.
+        // The catalog is derived from metadata.json, so a schema change discards it.
+        // Sessions repopulate their entries when they are opened or their metadata is updated.
         private const string CatalogSchemaVersion = "2";
 
         private readonly string _dataRoot;
@@ -104,7 +103,6 @@ namespace Mochi.Backend.Services
         public async Task<List<SessionMetadata>> QuerySessionsAsync(string? search = null,
             CancellationToken cancellationToken = default)
         {
-            await ReconcileFromDiskAsync(cancellationToken);
             return await ExecuteAsync(async database =>
             {
                 var query = database.Sessions.AsNoTracking();
@@ -117,62 +115,6 @@ namespace Mochi.Backend.Services
                     .OrderByDescending(x => x.CreatedAt)
                     .ThenBy(x => x.SessionId)
                     .ToListAsync(cancellationToken);
-            }, cancellationToken);
-        }
-
-        private async Task ReconcileFromDiskAsync(CancellationToken cancellationToken)
-        {
-            if (!Directory.Exists(_sessionsRoot))
-            {
-                return;
-            }
-
-            var metadataOnDisk = new List<SessionMetadata>();
-            foreach (var directory in Directory.EnumerateDirectories(_sessionsRoot))
-            {
-                var sessionId = Path.GetFileName(directory);
-                var path = Path.Combine(directory, SessionMetadataFile.FileName);
-                SessionMetadata metadata;
-                if (File.Exists(path))
-                {
-                    metadata = await SessionMetadataFile.ReadAsync(path, sessionId, cancellationToken);
-                }
-                else
-                {
-                    metadata = new SessionMetadata
-                    {
-                        SessionId = sessionId,
-                        SummaryName = "",
-                        CreatedAt = new DateTimeOffset(
-                            Directory.GetCreationTimeUtc(directory)).ToUnixTimeMilliseconds()
-                    };
-                }
-                metadataOnDisk.Add(metadata);
-            }
-
-            if (metadataOnDisk.Count == 0)
-            {
-                return;
-            }
-
-            await ExecuteInTransactionAsync(async database =>
-            {
-                foreach (var metadata in metadataOnDisk)
-                {
-                    var entry = await database.Sessions.FindAsync([metadata.SessionId], cancellationToken);
-                    if (entry is null)
-                    {
-                        database.Sessions.Add(metadata);
-                    }
-                    else
-                    {
-                        // metadata.json is written before the catalog, so it is
-                        // authoritative and also recovers a failed catalog update.
-                        entry.SummaryName = metadata.SummaryName;
-                        entry.Workspace = metadata.Workspace;
-                        entry.CreatedAt = metadata.CreatedAt;
-                    }
-                }
             }, cancellationToken);
         }
 
