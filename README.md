@@ -263,6 +263,9 @@ shell 解析器处理，请传入一个带引号的整段命令行字符串。�
 3 次且期间没有用户命令，自动重启会暂停并打印提示；发送命令或输入 `:restart` 可
 恢复重启。
 
+每次替换 Backend 时（包括手动 `:restart` 和自动重启），CLI 会先向 stderr 输出
+`Restarting backend...`。
+
 ```powershell
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend "QuerySessions 'garden notes'"

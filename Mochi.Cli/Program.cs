@@ -50,6 +50,7 @@ async Task<BackendStatus> StartNewControllerAsync(CancellationToken cancellation
     controller = null;
     if (previous is not null)
     {
+        Console.Error.WriteLine("Restarting backend...");
         await previous.DisposeAsync();
     }
 
