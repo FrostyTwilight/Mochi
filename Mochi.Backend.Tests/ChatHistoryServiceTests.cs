@@ -49,6 +49,7 @@ public sealed class ChatHistoryServiceTests : IDisposable
         await messages.AppendMessageAsync(toolcall);
 
         Assert.Null(await history.SyncAsync());
+        Assert.Null(await history.SyncAsync());
 
         await messages.AppendMessageAsync(new Message
         {
@@ -64,6 +65,63 @@ public sealed class ChatHistoryServiceTests : IDisposable
         var call = Assert.Single(chatMessages[1].ToolCalls!);
         Assert.Equal(ToolcallIds.GetProviderId(toolcall.ToolCallId!), call.Id);
         Assert.Equal(call.Id, chatMessages[2].ToolCallId);
+    }
+
+    [Fact]
+    public async Task PendingToolcallsAreTrackedAcrossSyncs()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "Let me check both."
+        });
+        var first = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-weather",
+            ToolCallType = "function",
+            ToolCallFuncName = "get_weather",
+            ToolCallFuncArgs = "{}"
+        };
+        var second = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-time",
+            ToolCallType = "function",
+            ToolCallFuncName = "get_time",
+            ToolCallFuncArgs = "{}"
+        };
+        await messages.AppendMessageAsync(first);
+        await messages.AppendMessageAsync(second);
+        Assert.Null(await history.SyncAsync());
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = first.ToolCallId,
+            Content = "Sunny"
+        });
+        Assert.Null(await history.SyncAsync());
+        Assert.Null(await history.SyncAsync());
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = second.ToolCallId,
+            Content = "Noon"
+        });
+        var chatMessages = await history.SyncAsync();
+
+        Assert.NotNull(chatMessages);
+        Assert.Equal(["assistant", "tool", "tool"],
+            chatMessages.Select(x => x.Role));
+        Assert.Equal(ToolcallIds.GetProviderId(first.ToolCallId!),
+            chatMessages[1].ToolCallId);
+        Assert.Equal(ToolcallIds.GetProviderId(second.ToolCallId!),
+            chatMessages[2].ToolCallId);
     }
 
     [Fact]
@@ -84,6 +142,7 @@ public sealed class ChatHistoryServiceTests : IDisposable
             Content = "Sunny"
         });
 
+        Assert.Null(await history.SyncAsync());
         Assert.Null(await history.SyncAsync());
     }
 
@@ -118,6 +177,7 @@ public sealed class ChatHistoryServiceTests : IDisposable
         }
 
         Assert.Null(await history.SyncAsync());
+        Assert.Null(await history.SyncAsync());
     }
 
     [Fact]
@@ -139,6 +199,7 @@ public sealed class ChatHistoryServiceTests : IDisposable
             ToolCallFuncName = "get_weather",
             ToolCallFuncArgs = "{}"
         });
+        Assert.Null(await history.SyncAsync());
         await messages.AppendMessageAsync(new Message
         {
             Kind = Message.MessageKind.Compact,

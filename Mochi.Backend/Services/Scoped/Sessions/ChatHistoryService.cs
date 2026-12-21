@@ -7,6 +7,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
     internal class ChatHistoryService(SessionMessageManagerService _messages)
     {
         private List<ChatMessage> _chatMessages = [];
+        private Dictionary<string, long> _unmatchedToolcalls = [];
+        private bool _hasInvalidToolcallPairing;
         private long _lastSyncId = -1;
 
         public async Task<List<ChatMessage>?> SyncAsync()
@@ -27,23 +29,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                             .OrderBy(x => x.Id)
                             .ToList();
 
-            var lastCompactIndex = messages.FindLastIndex(x =>
-                x.Kind == Message.MessageKind.Compact);
-            if (lastCompactIndex >= 0)
-            {
-                messages = messages.Skip(lastCompactIndex).ToList();
-            }
-
-            if (!AreToolcallsPaired(messages))
-            {
-                return null;
-            }
-
             var chatMessages = new List<ChatMessage>(_chatMessages);
-            if (lastCompactIndex >= 0)
-            {
-                chatMessages.Clear();
-            }
+            var unmatchedToolcalls = new Dictionary<string, long>(_unmatchedToolcalls);
+            var hasInvalidToolcallPairing = _hasInvalidToolcallPairing;
 
             List<ChatContentPart> parts = [];
             List<ToolCall> toolCalls = [];
@@ -68,6 +56,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                         if (v.Kind == Message.MessageKind.Toolcall)
                         {
+                            if (string.IsNullOrEmpty(v.ToolCallId) ||
+                                !unmatchedToolcalls.TryAdd(v.ToolCallId, v.Id))
+                            {
+                                hasInvalidToolcallPairing = true;
+                            }
+
                             var tc = new ToolCall()
                             {
                                 Id = v.ToolCallId is null
@@ -145,6 +139,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.ToolcallResult)
                 {
+                    if (string.IsNullOrEmpty(msg.ToolCallId) ||
+                        !unmatchedToolcalls.Remove(msg.ToolCallId))
+                    {
+                        hasInvalidToolcallPairing = true;
+                    }
+
                     chatMessages.Add(new()
                     {
                         Role = "tool",
@@ -165,6 +165,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 else if (msg.Kind == Message.MessageKind.Compact)
                 {
                     chatMessages.Clear();
+                    unmatchedToolcalls.Clear();
+                    hasInvalidToolcallPairing = false;
                     chatMessages.Add(new()
                     {
                         Role = "system",
@@ -180,33 +182,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
 
             _chatMessages = chatMessages;
+            _unmatchedToolcalls = unmatchedToolcalls;
+            _hasInvalidToolcallPairing = hasInvalidToolcallPairing;
             _lastSyncId = lastSyncId;
-            return _chatMessages;
-        }
-
-        private static bool AreToolcallsPaired(List<Message> messages)
-        {
-            HashSet<string> pendingToolcallIds = [];
-            foreach (var message in messages)
+            if (hasInvalidToolcallPairing || unmatchedToolcalls.Count > 0)
             {
-                if (message.Kind == Message.MessageKind.Toolcall)
-                {
-                    if (string.IsNullOrEmpty(message.ToolCallId) ||
-                        !pendingToolcallIds.Add(message.ToolCallId))
-                    {
-                        return false;
-                    }
-                }
-                else if (message.Kind == Message.MessageKind.ToolcallResult)
-                {
-                    if (string.IsNullOrEmpty(message.ToolCallId) ||
-                        !pendingToolcallIds.Remove(message.ToolCallId))
-                    {
-                        return false;
-                    }
-                }
+                return null;
             }
-            return pendingToolcallIds.Count == 0;
+            return _chatMessages;
         }
     }
 }

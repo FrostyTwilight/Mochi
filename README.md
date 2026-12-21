@@ -120,15 +120,20 @@ appending results.
 Before calling the model, `RunFrame` requires every `Toolcall` in the active
 chat history to have one matching `ToolcallResult`, and every result to match
 an earlier call. A missing result, an unmatched or duplicate result, or a
-missing stored toolcall ID fails the history sync. `RunFrame` then throws
-`InvalidOperationException` without sending a request or advancing the history
-cursor, so it can be retried after the missing result is appended. Messages
-before the latest compact message do not participate in this check.
+missing stored toolcall ID makes the history sync return no usable history.
+`RunFrame` then throws `InvalidOperationException` without sending a request.
+
+The sync still commits the messages it has read and advances its cursor.
+Unmatched calls are retained in the history state, so later syncs with no new
+messages remain incomplete; when the missing results are appended, the next
+sync consumes only those results and completes the pairing. An unmatched or
+duplicate result remains invalid until a compact message resets the active
+history. Messages before the latest compact message do not participate.
 
 The stored `ToolCallId` is an owned identifier in the form
 `guid:providerToolCallId`. A new N-format GUID is generated for each stored
-`Toolcall` message. Events and commands use this stored identifier; when AIChat
-builds the request history, it removes the GUID prefix and restores
+`Toolcall` message. Events and commands use this stored identifier; when the
+backend builds the request history, it removes the GUID prefix and restores
 `providerToolCallId` for both assistant tool calls and tool results.
 
 ## Compact messages
