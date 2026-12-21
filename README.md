@@ -136,11 +136,19 @@ full error details.
 
 ## Global events
 
-The backend has one FIFO event queue shared by all sessions. Use
-`QueryGlobalEvents` with a count to dequeue up to that many events, and
-`ClearGlobalEvents` to discard everything still queued. Both commands work while
-the backend is idle and are unaffected by switching sessions. Events already
-queued for a closed session remain available and keep that session's ID.
+The backend has one event stream shared by all sessions. In the default
+human-readable mode (`SetHumanOutput true`), events are queued for manual
+inspection. Use `QueryGlobalEvents` with a count to dequeue up to that many
+events, and `ClearGlobalEvents` to discard everything still queued. Both commands
+work while the backend is idle and are unaffected by switching sessions. Events
+already queued for a closed session remain available and keep that session's ID.
+
+In non-human-readable mode (`SetHumanOutput false`, set by `BackendController`
+during `StartAsync`), the backend pushes each event as a separate JSON message
+on the output channel instead of queueing it. Switching from human-readable to
+non-human-readable mode flushes any already queued events first.
+`BackendController.GlobalEvents` exposes pushed events as a
+`ChannelReader<GlobalEvent>`; read it after `StartAsync` returns.
 
 Every event has a numeric `Kind`, a `SessionId`, and `CreatedAt`, plus the
 payload fields relevant to its kind. Error events carry an `Error` object using
@@ -162,11 +170,14 @@ the same shape as command errors. Event kinds are:
 ## Backend protocol and controller
 
 The backend command protocol has one command line, one line per argument, then a
-blank line. Responses are JSON objects with an `ok` field and a `result` field,
-followed by a blank line. This framing travels over stdin/stdout, anonymous
-pipes, or a named pipe. `Mochi.Protocol.Backend.BackendProtocol` implements it
-for both sides, including base64-encoding arguments that contain newlines or
-would otherwise be read as protocol lines.
+blank line. Every JSON message has a `type` field: `result` for command
+responses and `event` for pushed events. A result message has the usual `ok`,
+`result`, and `error` fields. An event message has an `event` field containing
+the `GlobalEvent`. Each message is followed by a blank line. This framing travels
+over stdin/stdout, anonymous pipes, or a named pipe.
+`Mochi.Protocol.Backend.BackendProtocol` implements both sides, including
+base64-encoding arguments that contain newlines or would otherwise be read as
+protocol lines.
 
 `Mochi.Client.BackendController` owns a backend process and exposes typed
 command execution:
@@ -203,8 +214,9 @@ environment variable still uses stdin/stdout.
 `StartAsync` writes a default config snapshot when the snapshot file does not
 exist, starts the backend, disables human-readable backend output with
 `SetHumanOutput`, and returns its status. `SendAsync<T>` waits for and
-deserializes one response. `StopAsync` and `DisposeAsync` release the process.
-Commands are serialized so only one command is in flight at a time.
+deserializes the response to its command while pushed events are delivered to
+`GlobalEvents`. `StopAsync` and `DisposeAsync` release the process. Commands are
+serialized so only one command is in flight at a time.
 
 A `BackendController` represents one backend run and cannot be reused:
 `StartAsync` succeeds only once, and calling it again after an exit, `StopAsync`,
@@ -212,11 +224,11 @@ or `DisposeAsync` throws. To restart after an exit or stop, dispose the old
 controller and create a new `BackendController` with the same options. The CLI
 does this replacement automatically.
 
-If a command throws, the backend writes an error response and keeps serving
-later commands. The response has `ok: 0` and an `error` object with the exception
-type, message, and stack trace. `BackendProtocol.ReadResultAsync` throws a
-`BackendCommandException` carrying that `BackendError`; the controller and CLI
-surface its message.
+If a command throws, the backend writes an error result and keeps serving later
+commands. The response has `type: "result"`, `ok: 0`, and an `error` object with
+the exception type, message, and stack trace. `BackendProtocol.ReadResultAsync`
+throws a `BackendCommandException` carrying that `BackendError`; the controller
+and CLI surface its message.
 
 ## Manual CLI
 
@@ -237,8 +249,10 @@ inside double quotes:
 > SetMetadata '{"SessionId":"...","SummaryName":"...","Workspace":"...","CreatedAt":1}'
 ```
 
-The command result is printed as indented JSON. With remaining arguments, the CLI
-runs one command and exits; without them, it reads stdin until EOF or `:quit`.
+The command result is printed as indented JSON, and pushed backend events are
+printed automatically as indented `type: event` messages. With remaining
+arguments, the CLI runs one command and exits; without them, it reads stdin
+until EOF or `:quit`.
 Arguments already split by the invoking shell are passed through unchanged; pass
 one quoted command-line string to run it through the CLI's shell parser.
 Unclosed quotes and a trailing backslash continue from the next input line, as in
@@ -313,6 +327,7 @@ GetBackendStatus
 
 ```json
 {
+  "type": "result",
   "ok": 1,
   "result": {
     "IsIdle": false,

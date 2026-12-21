@@ -13,10 +13,14 @@ namespace Mochi.Backend.Services
     {
         private readonly Dictionary<string, Type> commands = [];
         private readonly AppGlobalContext _context;
+        private readonly BackendOutputService _output;
 
-        public CommandExecutorService(AppGlobalContext context)
+        public CommandExecutorService(
+            AppGlobalContext context,
+            BackendOutputService output)
         {
             _context = context;
+            _output = output;
 
             foreach(var v in typeof(CommandExecutorService).Assembly.GetTypes())
             {
@@ -37,7 +41,7 @@ namespace Mochi.Backend.Services
                 .ToArray();
         }
 
-        public async Task Execute(BackendCommand command, TextWriter output, TextWriter err,
+        public async Task Execute(BackendCommand command, TextWriter err,
             CancellationToken cancellationToken)
         {
             object? result;
@@ -49,14 +53,12 @@ namespace Mochi.Backend.Services
             }
             catch (Exception ex)
             {
-                await BackendProtocol.WriteErrorAsync(output, ex,
-                    _context.JsonSerializerOptions);
+                _output.WriteError(ex);
                 // The error response is the command result; keep serving later commands.
                 return;
             }
 
-            await BackendProtocol.WriteResultAsync(output, result,
-                _context.JsonSerializerOptions, cancellationToken);
+            _output.WriteResult(result);
         }
     }
 }

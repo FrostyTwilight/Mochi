@@ -1,3 +1,4 @@
+using Mochi.Protocol.Events;
 using System.Text;
 using System.Text.Json;
 
@@ -83,8 +84,15 @@ namespace Mochi.Protocol.Backend
         public static async Task<T> ReadResultAsync<T>(TextReader reader,
             CancellationToken cancellationToken = default)
         {
-            var json = await ReadResponseJsonAsync(reader, cancellationToken);
+            var json = await ReadMessageJsonAsync(reader, cancellationToken)
+                ?? throw new EndOfStreamException(
+                    "The backend exited before sending a complete response.");
             var envelope = JsonSerializer.Deserialize<BackendResponse<JsonElement>>(json)!;
+            if (envelope.Type != BackendMessageTypes.Result)
+            {
+                throw new InvalidOperationException(
+                    $"Expected a result message but received '{envelope.Type}'.");
+            }
             if (envelope.Ok != 1)
             {
                 var error = envelope.Error
@@ -92,6 +100,30 @@ namespace Mochi.Protocol.Backend
                 throw new BackendCommandException(error);
             }
             return envelope.Result.Deserialize<T>()!;
+        }
+
+        public static void WriteResult(TextWriter writer, object? result,
+            JsonSerializerOptions jsonOptions)
+        {
+            var response = new BackendResponse<object?> { Ok = 1, Result = result };
+            WriteFrame(writer, response, jsonOptions);
+        }
+
+        public static void WriteError(TextWriter writer, Exception exception,
+            JsonSerializerOptions jsonOptions)
+        {
+            var response = new BackendResponse<object?>
+            {
+                Ok = 0,
+                Error = BackendError.FromException(exception)
+            };
+            WriteFrame(writer, response, jsonOptions);
+        }
+
+        public static void WriteEvent(TextWriter writer, GlobalEvent ev,
+            JsonSerializerOptions jsonOptions)
+        {
+            WriteFrame(writer, new BackendEventMessage { Event = ev }, jsonOptions);
         }
 
         private static void AppendCommandLine(StringBuilder builder, string line)
@@ -121,8 +153,8 @@ namespace Mochi.Protocol.Backend
                 Convert.FromBase64String(line[Base64Prefix.Length..]));
         }
 
-        private static async Task<string> ReadResponseJsonAsync(TextReader reader,
-            CancellationToken cancellationToken)
+        public static async Task<string?> ReadMessageJsonAsync(TextReader reader,
+            CancellationToken cancellationToken = default)
         {
             var builder = new StringBuilder();
             var started = false;
@@ -131,6 +163,10 @@ namespace Mochi.Protocol.Backend
                 var line = await reader.ReadLineAsync(cancellationToken);
                 if (line is null)
                 {
+                    if (!started)
+                    {
+                        return null;
+                    }
                     throw new EndOfStreamException(
                         "The backend exited before sending a complete response.");
                 }
@@ -151,6 +187,14 @@ namespace Mochi.Protocol.Backend
                 builder.Append(line);
                 started = true;
             }
+        }
+
+        private static void WriteFrame<T>(TextWriter writer, T message,
+            JsonSerializerOptions jsonOptions)
+        {
+            writer.WriteLine(JsonSerializer.Serialize(message, jsonOptions));
+            writer.WriteLine();
+            writer.Flush();
         }
     }
 }

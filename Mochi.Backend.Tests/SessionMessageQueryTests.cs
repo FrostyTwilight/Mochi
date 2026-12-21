@@ -15,6 +15,7 @@ public sealed class SessionMessageQueryTests : IDisposable
     {
         var services = new ServiceCollection();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMessageManagerService>();

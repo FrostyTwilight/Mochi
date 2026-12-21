@@ -34,6 +34,9 @@ public sealed class BackendControllerIntegrationTests
         await BackendProtocol.WriteResultAsync(responseWriter,
             new BackendStatus { IsIdle = false, SessionId = "session-id" },
             new JsonSerializerOptions { WriteIndented = true }, cancellationToken);
+        using var responseDocument = JsonDocument.Parse(responseWriter.ToString());
+        Assert.Equal(BackendMessageTypes.Result,
+            responseDocument.RootElement.GetProperty("type").GetString());
         using var responseReader = new StringReader(responseWriter.ToString());
         var result = await BackendProtocol.ReadResultAsync<BackendStatus>(
             responseReader, cancellationToken);
@@ -59,6 +62,25 @@ public sealed class BackendControllerIntegrationTests
         Assert.Equal(typeof(InvalidOperationException).FullName, error.Error.Type);
         Assert.Equal("boom", error.Error.Message);
         Assert.NotNull(error.Error.StackTrace);
+    }
+
+    [Fact]
+    public void ProtocolWritesTypedEventMessages()
+    {
+        var ev = new GlobalEvent
+        {
+            Kind = GlobalEvent.EventKind.SessionLoaded,
+            SessionId = "session-id"
+        };
+        using var writer = new StringWriter();
+        BackendProtocol.WriteEvent(writer, ev,
+            new JsonSerializerOptions { WriteIndented = true });
+        using var document = JsonDocument.Parse(writer.ToString());
+
+        Assert.Equal(BackendMessageTypes.Event,
+            document.RootElement.GetProperty("type").GetString());
+        Assert.Equal("session-id",
+            document.RootElement.GetProperty("event").GetProperty("SessionId").GetString());
     }
 
     [Fact]
@@ -291,26 +313,79 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("\"model\":\"model-two\"", secondModel.RequestBodies[0]);
     }
 
+    [Fact]
+    public async Task ControllerReceivesPushedEventsWithoutManualQuery()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+        await controller.StartAsync(cancellationToken);
+
+        var sessionId = await controller.SendAsync<string>(
+            "CreateSession", cancellationToken);
+        var loaded = await WaitForEventAsync(controller,
+            GlobalEvent.EventKind.SessionLoaded, cancellationToken);
+        Assert.Equal(sessionId, loaded.SessionId);
+
+        var queued = await controller.SendAsync<GlobalEvent[]>(
+            "QueryGlobalEvents", ["100"], cancellationToken);
+        Assert.Empty(queued);
+    }
+
+    [Fact]
+    public async Task SwitchingToPushedOutputFlushesQueuedEvents()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var controller = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+        await controller.StartAsync(cancellationToken);
+        Assert.True(await controller.SendAsync<bool>(
+            "SetHumanOutput", ["true"], cancellationToken));
+
+        var sessionId = await controller.SendAsync<string>(
+            "CreateSession", cancellationToken);
+        Assert.False(controller.GlobalEvents.TryRead(out _));
+
+        await controller.SendAsync<bool>(
+            "SetHumanOutput", ["false"], cancellationToken);
+        var loaded = await WaitForEventAsync(controller,
+            GlobalEvent.EventKind.SessionLoaded, cancellationToken);
+        Assert.Equal(sessionId, loaded.SessionId);
+        Assert.Empty(await controller.SendAsync<GlobalEvent[]>(
+            "QueryGlobalEvents", ["100"], cancellationToken));
+    }
+
     private static async Task WaitForFrameFinishedAsync(BackendController controller,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (true)
+        await WaitForEventAsync(controller,
+            GlobalEvent.EventKind.ChatFrameFinished, cancellationToken);
+    }
+
+    private static async Task<GlobalEvent> WaitForEventAsync(
+        BackendController controller, GlobalEvent.EventKind kind,
+        CancellationToken cancellationToken)
+    {
+        using var timeout =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
         {
-            var events = await controller.SendAsync<JsonElement>(
-                "QueryGlobalEvents", ["100"], cancellationToken);
-            if (events.EnumerateArray().Any(x =>
-                    x.GetProperty("Kind").GetInt32() ==
-                        (int)GlobalEvent.EventKind.ChatFrameFinished))
+            while (true)
             {
-                return;
+                var ev = await controller.GlobalEvents.ReadAsync(timeout.Token);
+                if (ev.Kind == kind)
+                {
+                    return ev;
+                }
             }
-            if (DateTime.UtcNow >= deadline)
-            {
-                throw new TimeoutException(
-                    "The expected backend state was not reached in time.");
-            }
-            await Task.Delay(25, cancellationToken);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "The expected backend event was not received in time.");
         }
     }
 

@@ -1,23 +1,39 @@
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
 
 namespace Mochi.Client
 {
     internal sealed class BackendChannelService
     {
         private readonly string? _pipeName;
+        private readonly SemaphoreSlim _sendGate = new(1, 1);
+        private readonly Channel<GlobalEvent> _events = Channel.CreateUnbounded<GlobalEvent>(
+            new UnboundedChannelOptions
+            {
+                SingleWriter = true,
+                AllowSynchronousContinuations = false
+            });
         private NamedPipeServerStream? _pipe;
         private AnonymousPipeServerStream? _anonymousInput;
         private AnonymousPipeServerStream? _anonymousOutput;
         private TextReader? _reader;
         private TextWriter? _writer;
+        private TaskCompletionSource<BackendResponse<JsonElement>>? _pendingResponse;
+        private volatile Exception? _readerError;
+        private Task _readerTask = Task.CompletedTask;
 
         public BackendChannelService(string? pipeName)
         {
             _pipeName = pipeName;
         }
+
+        public ChannelReader<GlobalEvent> Events => _events.Reader;
+        public Task Completion => _readerTask;
 
         public void Configure(ProcessStartInfo startInfo)
         {
@@ -64,6 +80,7 @@ namespace Mochi.Client
                 {
                     AutoFlush = true
                 };
+                _readerTask = ReadLoopAsync();
                 return;
             }
 
@@ -77,15 +94,112 @@ namespace Mochi.Client
             {
                 AutoFlush = true
             };
+            _readerTask = ReadLoopAsync();
         }
 
         public async Task<T> SendAsync<T>(string command, string[] args,
             CancellationToken cancellationToken)
         {
-            await _writer!.WriteAsync(
-                BackendProtocol.CreateCommand(command, args).AsMemory(), cancellationToken);
-            await _writer.FlushAsync(cancellationToken);
-            return await BackendProtocol.ReadResultAsync<T>(_reader!, cancellationToken);
+            await _sendGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_readerError is not null)
+                {
+                    throw new InvalidOperationException(
+                        "The backend connection failed.", _readerError);
+                }
+
+                var pending = new TaskCompletionSource<BackendResponse<JsonElement>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                if (Interlocked.CompareExchange(ref _pendingResponse, pending, null) is not null)
+                {
+                    throw new InvalidOperationException(
+                        "A backend command is already waiting for a response.");
+                }
+
+                try
+                {
+                    await _writer!.WriteAsync(
+                        BackendProtocol.CreateCommand(command, args).AsMemory(),
+                        cancellationToken);
+                    await _writer.FlushAsync(cancellationToken);
+
+                    var response = await pending.Task.WaitAsync(cancellationToken);
+                    if (response.Ok != 1)
+                    {
+                        var error = response.Error
+                            ?? throw new InvalidOperationException(
+                                "The backend command failed without error details.");
+                        throw new BackendCommandException(error);
+                    }
+                    return response.Result.Deserialize<T>()!;
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref _pendingResponse, null, pending);
+                }
+            }
+            finally
+            {
+                _sendGate.Release();
+            }
+        }
+
+        private async Task ReadLoopAsync()
+        {
+            Exception? failure = null;
+            try
+            {
+                while (true)
+                {
+                    var json = await BackendProtocol.ReadMessageJsonAsync(
+                        _reader!, CancellationToken.None);
+                    if (json is null)
+                    {
+                        break;
+                    }
+
+                    using var document = JsonDocument.Parse(json);
+                    var root = document.RootElement;
+                    var type = root.GetProperty("type").GetString();
+                    if (type == BackendMessageTypes.Event)
+                    {
+                        var ev = root.GetProperty("event").Deserialize<GlobalEvent>()
+                            ?? throw new InvalidOperationException(
+                                "The backend event payload was empty.");
+                        _events.Writer.TryWrite(ev);
+                    }
+                    else if (type == BackendMessageTypes.Result)
+                    {
+                        var response =
+                            root.Deserialize<BackendResponse<JsonElement>>()!;
+                        var pending = Interlocked.Exchange(ref _pendingResponse, null)
+                            ?? throw new InvalidOperationException(
+                                "The backend sent a result with no pending command.");
+                        pending.TrySetResult(response);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException(
+                            $"Unknown backend message type '{type}'.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                _readerError = failure;
+                var pending = Interlocked.Exchange(ref _pendingResponse, null);
+                if (pending is not null)
+                {
+                    pending.TrySetException(failure ?? new EndOfStreamException(
+                        "The backend exited before sending a complete response."));
+                }
+                _events.Writer.TryComplete(failure);
+            }
         }
 
         public void CloseInput()
@@ -113,6 +227,8 @@ namespace Mochi.Client
 
         public void Dispose()
         {
+            _events.Writer.TryComplete();
+            _sendGate.Dispose();
             _writer?.Dispose();
             _reader?.Dispose();
             _pipe?.Dispose();

@@ -1,5 +1,7 @@
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using System.Diagnostics;
+using System.Threading.Channels;
 
 namespace Mochi.Client
 {
@@ -29,6 +31,9 @@ namespace Mochi.Client
         }
 
         public bool IsRunning => _process is { HasExited: false };
+        public ChannelReader<GlobalEvent> GlobalEvents =>
+            _channel?.Events ?? throw new InvalidOperationException(
+                "The backend must be started before reading global events.");
 
         public async Task<BackendStatus> StartAsync(CancellationToken cancellationToken = default)
         {
@@ -186,7 +191,11 @@ namespace Mochi.Client
             }
             finally
             {
-                channel?.Dispose();
+                if (channel is not null)
+                {
+                    await channel.Completion;
+                    channel.Dispose();
+                }
                 process?.Dispose();
             }
         }

@@ -18,6 +18,7 @@ public sealed class SessionManagerServiceTests : IDisposable
         services.AddLogging();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<AppGlobalContext>();
+        services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddSingleton<SessionManagerService>();

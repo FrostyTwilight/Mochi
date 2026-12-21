@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+var outputLock = new object();
 const string AutoRestartStoppedNotice =
     "Backend keeps exiting without any command; automatic restart stopped. Send a command or use :restart.";
 CliOptions options = null!;
@@ -59,7 +60,9 @@ async Task<BackendStatus> StartNewControllerAsync(CancellationToken cancellation
         SnapshotPath = options.SnapshotPath,
         PipeName = options.PipeName
     });
-    return await controller.StartAsync(cancellationToken);
+    var status = await controller.StartAsync(cancellationToken);
+    _ = PrintEventsAsync(controller);
+    return status;
 }
 
 async Task<bool> ExecuteLineAsync(string line,
@@ -229,7 +232,28 @@ async Task<string?> ReadLogicalLineAsync(bool interactive)
 
 void WriteJson(object? value)
 {
-    Console.WriteLine(JsonSerializer.Serialize(value, jsonOptions));
+    lock (outputLock)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(value, jsonOptions));
+    }
+}
+
+async Task PrintEventsAsync(BackendController backend)
+{
+    try
+    {
+        await foreach (var ev in backend.GlobalEvents.ReadAllAsync())
+        {
+            WriteJson(new BackendEventMessage { Event = ev });
+        }
+    }
+    catch (Exception ex)
+    {
+        lock (outputLock)
+        {
+            Console.Error.WriteLine($"event stream error: {ex.Message}");
+        }
+    }
 }
 
 static void PrintHelp()

@@ -4,6 +4,9 @@ namespace Mochi.Protocol.Backend
 {
     public sealed class BackendResponse<T>
     {
+        [JsonPropertyName("type")]
+        public string Type { get; init; } = BackendMessageTypes.Result;
+
         [JsonPropertyName("ok")]
         public int Ok { get; init; }
 
