@@ -95,7 +95,26 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 FlushMessageChunks(database);
 
                 database.Messages.Add(msg);
-                database.SaveChanges();
+                if (msg.Kind == Message.MessageKind.Toolcall)
+                {
+                    var rawToolCallId = msg.ToolCallId;
+                    if (string.IsNullOrEmpty(rawToolCallId))
+                    {
+                        throw new InvalidOperationException(
+                            "A Toolcall message requires a non-empty ToolCallId.");
+                    }
+                    // The stored message ID is only available after the first save.
+                    using var transaction = database.Database.BeginTransaction();
+                    database.SaveChanges();
+                    msg.ToolCallId = ToolcallIds.Create(
+                        _file.SessionId, msg.Id, rawToolCallId);
+                    database.SaveChanges();
+                    transaction.Commit();
+                }
+                else
+                {
+                    database.SaveChanges();
+                }
 
                 _events.Publish(new()
                 {

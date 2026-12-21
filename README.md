@@ -115,6 +115,11 @@ results. All IDs are validated before any result is appended: a missing,
 duplicated, or already resolved toolcall fails the whole command without
 appending results.
 
+The stored `ToolCallId` is an owned identifier in the form
+`sessionId:messageId:providerToolCallId`, where `messageId` is the stored
+`Toolcall` message's ID. Events, commands, and the chat history use this stored
+identifier.
+
 ## Compact messages
 
 `AddCompactText` appends a `Compact` message whose `Content` is the compacted

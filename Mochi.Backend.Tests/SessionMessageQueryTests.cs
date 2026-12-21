@@ -43,13 +43,15 @@ public sealed class SessionMessageQueryTests : IDisposable
         });
         var initial = await messages.GetLastMessagesAsync(0, 10);
         var userId = initial.Single(x => x.Kind == Message.MessageKind.User).Id;
-        var toolcallId = initial.Single(x => x.Kind == Message.MessageKind.Toolcall).Id;
+        var toolcallMessage = initial.Single(
+            x => x.Kind == Message.MessageKind.Toolcall);
+        var toolcallId = toolcallMessage.Id;
 
         var last = await messages.GetLastMessagesAsync(0, 10);
         last.Single(x => x.Kind == Message.MessageKind.Toolcall).Content = "changed by last";
         var byId = await messages.GetMessageByIdAsync(userId);
         byId.Content = "changed by id";
-        var toolcall = await messages.GetToolcallAsync("call-read");
+        var toolcall = await messages.GetToolcallAsync(toolcallMessage.ToolCallId!);
         Assert.NotNull(toolcall);
         toolcall.Content = "changed by toolcall";
         var after = await messages.GetMessagesAfterAsync(0);

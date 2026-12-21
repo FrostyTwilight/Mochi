@@ -35,17 +35,22 @@ public sealed class ToolcallServiceTests : IDisposable
         var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
 
-        await messages.AppendMessageAsync(new Message
+        var runMessage = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-run",
             ToolCallFuncName = "get_weather",
             ToolCallFuncArgs = "{}"
-        });
+        };
+        await messages.AppendMessageAsync(runMessage);
+        Assert.Equal(
+            ToolcallIds.Create(file.SessionId, runMessage.Id, "call-run"),
+            runMessage.ToolCallId);
         Assert.True(events.TryDequeue(out var toolcallEvent));
         Assert.Equal(GlobalEvent.EventKind.MessageAppended, toolcallEvent.Kind);
         Assert.Equal(file.SessionId, toolcallEvent.SessionId);
         var toolcallId = toolcallEvent.Message!.ToolCallId!;
+        Assert.Equal(runMessage.ToolCallId, toolcallId);
 
         var result = Assert.Single((Message[])(await new RunToolcallCommand(tools).Execute(
             [toolcallId], TextWriter.Null, cancellationToken))!);
@@ -55,21 +60,24 @@ public sealed class ToolcallServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => tools.RunAsync([toolcallId], cancellationToken));
 
-        await messages.AppendMessageAsync(new Message
+        events.Clear();
+        var denyMessage = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-deny",
             ToolCallFuncName = "delete_file",
             ToolCallFuncArgs = "{}"
-        });
-        Assert.True(events.TryDequeue(out _));
+        };
+        await messages.AppendMessageAsync(denyMessage);
+        Assert.True(events.TryDequeue(out var denyEvent));
+        var denyId = denyEvent.Message!.ToolCallId!;
         var denied = Assert.Single((Message[])(await new DenyToolcallCommand(tools).Execute(
-            ["call-deny"], TextWriter.Null, cancellationToken))!);
+            [denyId], TextWriter.Null, cancellationToken))!);
         Assert.Equal(Message.MessageKind.ToolcallResult, denied.Kind);
-        Assert.Equal("call-deny", denied.ToolCallId);
+        Assert.Equal(denyId, denied.ToolCallId);
         Assert.Equal(ToolcallService.DeniedResult, denied.Content);
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tools.DenyAsync(["call-deny"], cancellationToken));
+            () => tools.DenyAsync([denyId], cancellationToken));
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => tools.RunAsync(["missing"], cancellationToken));
 
@@ -77,7 +85,7 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ReusedToolcallIdsResolveTheLatestUnresolvedCall()
+    public async Task ReusedProviderToolcallIdsGetDistinctStoredIds()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var provider = CreateProvider();
@@ -87,25 +95,28 @@ public sealed class ToolcallServiceTests : IDisposable
         var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
 
-        await messages.AppendMessageAsync(new Message
+        var firstMessage = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-reused",
             ToolCallFuncName = "first"
-        });
+        };
+        await messages.AppendMessageAsync(firstMessage);
         var first = Assert.Single(await tools.RunAsync(
-            ["call-reused"], cancellationToken));
+            [firstMessage.ToolCallId!], cancellationToken));
 
         events.Clear();
-        await messages.AppendMessageAsync(new Message
+        var secondMessage = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-reused",
             ToolCallFuncName = "second"
-        });
+        };
+        await messages.AppendMessageAsync(secondMessage);
         Assert.True(events.TryDequeue(out var secondEvent));
+        Assert.NotEqual(firstMessage.ToolCallId, secondMessage.ToolCallId);
         var secondResult = Assert.Single(await tools.RunAsync(
-            ["call-reused"], cancellationToken));
+            [secondMessage.ToolCallId!], cancellationToken));
 
         Assert.True(secondResult.Id > secondEvent.Message!.Id);
         Assert.True(first.Id < secondEvent.Message.Id);
@@ -121,16 +132,21 @@ public sealed class ToolcallServiceTests : IDisposable
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
         var tools = provider.GetRequiredService<ToolcallService>();
-        string[] toolCallIds =
+        string[] rawToolCallIds =
             ["run-1", "run-2", "run-3", "deny-1", "deny-2", "deny-3"];
-        foreach (var toolCallId in toolCallIds)
+        var toolCallIds = new Dictionary<string, string>();
+        foreach (var rawToolCallId in rawToolCallIds)
         {
-            await AppendToolcallAsync(messages, toolCallId);
+            toolCallIds.Add(rawToolCallId,
+                await AppendToolcallAsync(messages, rawToolCallId));
         }
 
         var runResults = (Message[])(await new RunToolcallCommand(tools).Execute(
-            ["run-1", "run-2"], TextWriter.Null, cancellationToken))!;
-        Assert.Equal(["run-1", "run-2"], runResults.Select(x => x.ToolCallId));
+            [toolCallIds["run-1"], toolCallIds["run-2"]],
+            TextWriter.Null, cancellationToken))!;
+        Assert.Equal(
+            [toolCallIds["run-1"], toolCallIds["run-2"]],
+            runResults.Select(x => x.ToolCallId));
         Assert.All(runResults, result =>
         {
             Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
@@ -138,8 +154,11 @@ public sealed class ToolcallServiceTests : IDisposable
         });
 
         var denyResults = (Message[])(await new DenyToolcallCommand(tools).Execute(
-            ["deny-1", "deny-2"], TextWriter.Null, cancellationToken))!;
-        Assert.Equal(["deny-1", "deny-2"], denyResults.Select(x => x.ToolCallId));
+            [toolCallIds["deny-1"], toolCallIds["deny-2"]],
+            TextWriter.Null, cancellationToken))!;
+        Assert.Equal(
+            [toolCallIds["deny-1"], toolCallIds["deny-2"]],
+            denyResults.Select(x => x.ToolCallId));
         Assert.All(denyResults, result =>
         {
             Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
@@ -148,9 +167,11 @@ public sealed class ToolcallServiceTests : IDisposable
 
         var messageCount = await messages.GetMessagesCountAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tools.RunAsync(["run-3", "missing"], cancellationToken));
+            () => tools.RunAsync(
+                [toolCallIds["run-3"], "missing"], cancellationToken));
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tools.DenyAsync(["deny-3", "deny-3"], cancellationToken));
+            () => tools.DenyAsync(
+                [toolCallIds["deny-3"], toolCallIds["deny-3"]], cancellationToken));
         await Assert.ThrowsAsync<ArgumentException>(
             () => tools.RunAsync([], cancellationToken));
         Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
@@ -164,37 +185,41 @@ public sealed class ToolcallServiceTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
-        await AppendToolcallAsync(messages, "run-ok");
-        await AppendToolcallAsync(messages, "run-fail");
-        var tools = new FailingToolcallService(messages);
+        var okId = await AppendToolcallAsync(messages, "run-ok");
+        var failingId = await AppendToolcallAsync(messages, "run-fail");
+        var tools = new FailingToolcallService(messages, failingId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tools.RunAsync(["run-ok", "run-fail"], cancellationToken));
+            () => tools.RunAsync([okId, failingId], cancellationToken));
 
-        Assert.False(await messages.HasToolcallResultAsync("run-ok", 0));
-        Assert.False(await messages.HasToolcallResultAsync("run-fail", 0));
+        Assert.False(await messages.HasToolcallResultAsync(okId, 0));
+        Assert.False(await messages.HasToolcallResultAsync(failingId, 0));
         Assert.Equal(2, await messages.GetMessagesCountAsync());
     }
 
-    private static Task AppendToolcallAsync(SessionMessageManagerService messages,
+    private static async Task<string> AppendToolcallAsync(
+        SessionMessageManagerService messages,
         string toolCallId)
     {
-        return messages.AppendMessageAsync(new Message
+        var message = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = toolCallId,
             ToolCallFuncName = "test",
             ToolCallFuncArgs = "{}"
-        });
+        };
+        await messages.AppendMessageAsync(message);
+        return message.ToolCallId!;
     }
 
     private sealed class FailingToolcallService(
-        SessionMessageManagerService messages) : ToolcallService(messages)
+        SessionMessageManagerService messages,
+        string failingToolCallId) : ToolcallService(messages)
     {
         protected override Task<string> ExecuteAsync(Message toolcall,
             CancellationToken cancellationToken = default)
         {
-            if (toolcall.ToolCallId == "run-fail")
+            if (toolcall.ToolCallId == failingToolCallId)
             {
                 throw new InvalidOperationException("Tool execution failed.");
             }
