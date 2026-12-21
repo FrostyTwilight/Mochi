@@ -372,3 +372,7 @@ GetBackendStatus
 ```
 
 Use `GetCommands` with no arguments to get all available backend command names.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
