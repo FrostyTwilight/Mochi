@@ -11,7 +11,7 @@ namespace Mochi.Protocol.Backend
             return new()
             {
                 Type = exception.GetType().FullName ?? exception.GetType().Name,
-                Message = exception.Message,
+                Message = exception.ToString(),
                 StackTrace = exception.StackTrace
             };
         }

@@ -60,8 +60,29 @@ public sealed class BackendControllerIntegrationTests
                 responseReader, cancellationToken));
 
         Assert.Equal(typeof(InvalidOperationException).FullName, error.Error.Type);
-        Assert.Equal("boom", error.Error.Message);
+        Assert.Equal(exception.ToString(), error.Error.Message);
         Assert.NotNull(error.Error.StackTrace);
+    }
+
+    [Fact]
+    public async Task ProtocolErrorIncludesInnerExceptionAndStackTrace()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var exception = CaptureNestedException();
+        using var responseWriter = new StringWriter();
+        await BackendProtocol.WriteErrorAsync(responseWriter, exception,
+            new JsonSerializerOptions { WriteIndented = true }, cancellationToken);
+        using var responseReader = new StringReader(responseWriter.ToString());
+
+        var error = await Assert.ThrowsAsync<BackendCommandException>(
+            () => BackendProtocol.ReadResultAsync<int>(
+                responseReader, cancellationToken));
+
+        Assert.Equal(exception.ToString(), error.Error.Message);
+        Assert.Contains("outer boom", error.Error.Message);
+        Assert.Contains("inner boom", error.Error.Message);
+        Assert.Contains("--->", error.Error.Message);
+        Assert.Equal(exception.StackTrace, error.Error.StackTrace);
     }
 
     [Fact]
@@ -406,6 +427,25 @@ public sealed class BackendControllerIntegrationTests
         try
         {
             throw new InvalidOperationException("boom");
+        }
+        catch (Exception exception)
+        {
+            return exception;
+        }
+    }
+
+    private static Exception CaptureNestedException()
+    {
+        try
+        {
+            try
+            {
+                throw new ArgumentException("inner boom");
+            }
+            catch (Exception inner)
+            {
+                throw new InvalidOperationException("outer boom", inner);
+            }
         }
         catch (Exception exception)
         {

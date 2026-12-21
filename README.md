@@ -231,9 +231,10 @@ await using (var controller = new BackendController(options))
 
 如果命令抛出异常，Backend 会写入错误结果，并继续处理后续命令。响应包含
 `type: "result"`、`ok: 0`，以及带异常类型、消息和堆栈跟踪的 `error` 对象。
-`BackendProtocol.ReadResultAsync` 会抛出携带该 `BackendError` 的
-`BackendCommandException`；控制器和 CLI 会呈现它的消息，CLI 还会输出可用的
-堆栈跟踪。
+其中 `error.Message` 是 `exception.ToString()`，包含异常类型、消息、内部异常和
+堆栈跟踪；`error.Type` 和 `error.StackTrace` 仍单独提供。`BackendProtocol.ReadResultAsync`
+会抛出携带该 `BackendError` 的 `BackendCommandException`；控制器和 CLI 会呈现
+它的消息，CLI 还会在消息未包含堆栈时单独输出可用堆栈。
 
 ## 手动 CLI
 

@@ -262,7 +262,8 @@ void WriteError(Exception exception, string prefix = "error")
     var stackTrace = exception is BackendCommandException backendError
         ? backendError.Error.StackTrace
         : exception.StackTrace;
-    if (!string.IsNullOrWhiteSpace(stackTrace))
+    if (!string.IsNullOrWhiteSpace(stackTrace) &&
+        !exception.Message.Contains(stackTrace, StringComparison.Ordinal))
     {
         Console.Error.WriteLine(stackTrace);
     }
