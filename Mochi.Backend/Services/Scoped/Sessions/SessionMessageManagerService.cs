@@ -3,12 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Models.Databases;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Mochi.Backend.Services.Scoped.Sessions
@@ -17,15 +16,17 @@ namespace Mochi.Backend.Services.Scoped.Sessions
     {
         private readonly IOptions<MochiConfig> _options;
         private readonly SessionFileService _file;
+        private readonly GlobalEventService _events;
         private readonly AsyncMessageContext<MessageContext> _database;
-        private readonly ConcurrentQueue<MessageEvent> _msgEvents = [];
 
         private readonly Stopwatch _autoRefresh = new();
         public SessionMessageManagerService(SessionFileService file,
-            IOptions<MochiConfig> _options)
+            IOptions<MochiConfig> _options,
+            GlobalEventService events)
         {
             _file = file;
             this._options = _options;
+            _events = events;
 
             var dbPath = file.GetFullPath("messages.db");
             var connectionString = new SqliteConnectionStringBuilder
@@ -54,6 +55,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             FlushMessageChunksAsync().GetAwaiter().GetResult();
         }
 
+        public string SessionId => _file.SessionId;
+
         public Task AppendMessageAsync(Message msg)
         {
             return _database.InvokeAsync(database =>
@@ -63,9 +66,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 database.Messages.Add(msg);
                 database.SaveChanges();
 
-                SendEvent(new()
+                _events.Publish(new()
                 {
-                    Kind = MessageEvent.EventKind.ApeendMessage,
+                    Kind = GlobalEvent.EventKind.MessageAppended,
+                    SessionId = _file.SessionId,
                     Message = msg
                 });
             });
@@ -78,9 +82,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 database.Chunks.Add(chunk);
                 database.SaveChanges();
 
-                SendEvent(new()
+                _events.Publish(new()
                 {
-                    Kind = MessageEvent.EventKind.AppendMessageChunk,
+                    Kind = GlobalEvent.EventKind.MessageChunkAppended,
+                    SessionId = _file.SessionId,
                     Chunk = chunk
                 });
 
@@ -191,27 +196,13 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             database.SaveChanges();
             foreach((_, (var parent, _, _, _)) in contents)
             {
-                SendEvent(new()
+                _events.Publish(new()
                 {
-                    Kind = MessageEvent.EventKind.FlushMessageChunk,
+                    Kind = GlobalEvent.EventKind.MessageChunkFlushed,
+                    SessionId = _file.SessionId,
                     Message = parent
                 });
             }
-        }
-
-        public void ClearEvents()
-        {
-            _msgEvents.Clear();
-        }
-
-        public bool DequeueEvent([NotNullWhen(true)] out MessageEvent? ev)
-        {
-            return _msgEvents.TryDequeue(out ev);
-        }
-
-        public void SendEvent(MessageEvent ev)
-        {
-            _msgEvents.Enqueue(ev);
         }
 
         async ValueTask IAsyncDisposable.DisposeAsync()

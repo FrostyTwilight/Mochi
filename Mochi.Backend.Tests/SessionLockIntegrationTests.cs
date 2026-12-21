@@ -1,11 +1,12 @@
 using System.Text.Json;
+using Mochi.Protocol.Events;
 
 namespace Mochi.Backend.Tests;
 
 public sealed class SessionLockIntegrationTests
 {
     [Fact]
-    public async Task ConflictingOpenExitsTheSecondBackendAndKeepsTheOwnerAlive()
+    public async Task ConflictingOpenPublishesLoadFailureAndKeepsTheSecondBackendAvailable()
     {
         using var workspace = new TestWorkspace();
         await using var first = BackendProcess.Start(workspace);
@@ -17,6 +18,16 @@ public sealed class SessionLockIntegrationTests
         var error = failure.GetProperty("error");
         Assert.EndsWith("IOException", error.GetProperty("Type").GetString());
         Assert.NotEmpty(error.GetProperty("Message").GetString()!);
+        var events = await second.SendAsync("QueryGlobalEvents", "100");
+        var loadFailed = Assert.Single(events.GetProperty("result").EnumerateArray(),
+            ev => ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.SessionLoadFailed);
+        Assert.Equal(firstSession, loadFailed.GetProperty("SessionId").GetString());
+        Assert.Equal(typeof(IOException).FullName,
+            loadFailed.GetProperty("Error").GetProperty("Type").GetString());
+        var status = await second.SendAsync("GetBackendStatus");
+        Assert.Equal(1, status.GetProperty("ok").GetInt32());
+        Assert.True(status.GetProperty("result").GetProperty("IsIdle").GetBoolean());
         await second.StopAsync();
 
         Assert.Equal(firstSession, GetSessionId(await first.SendAsync("GetSessionId")));
@@ -86,7 +97,7 @@ public sealed class SessionLockIntegrationTests
         }
         catch (InvalidOperationException)
         {
-            // The backend that loses the lock exits with a fatal error.
+            // The backend process exited unexpectedly.
             return (false, default);
         }
     }

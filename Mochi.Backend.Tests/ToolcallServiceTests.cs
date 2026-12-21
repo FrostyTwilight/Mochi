@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Commands.Sessions;
+using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 
 namespace Mochi.Backend.Tests;
@@ -14,6 +16,7 @@ public sealed class ToolcallServiceTests : IDisposable
     {
         var services = new ServiceCollection();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddSingleton<GlobalEventService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMessageManagerService>();
         services.AddScoped<ToolcallService>();
@@ -28,6 +31,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
 
         await messages.AppendMessageAsync(new Message
@@ -37,7 +41,9 @@ public sealed class ToolcallServiceTests : IDisposable
             ToolCallFuncName = "get_weather",
             ToolCallFuncArgs = "{}"
         });
-        Assert.True(messages.DequeueEvent(out var toolcallEvent));
+        Assert.True(events.TryDequeue(out var toolcallEvent));
+        Assert.Equal(GlobalEvent.EventKind.MessageAppended, toolcallEvent.Kind);
+        Assert.Equal(file.SessionId, toolcallEvent.SessionId);
         var toolcallId = toolcallEvent.Message!.ToolCallId!;
 
         var result = (Message)(await new RunToolcallCommand(tools).Execute(
@@ -55,7 +61,7 @@ public sealed class ToolcallServiceTests : IDisposable
             ToolCallFuncName = "delete_file",
             ToolCallFuncArgs = "{}"
         });
-        Assert.True(messages.DequeueEvent(out _));
+        Assert.True(events.TryDequeue(out _));
         var denied = (Message)(await new DenyToolcallCommand(tools).Execute(
             ["call-deny"], TextWriter.Null, cancellationToken))!;
         Assert.Equal(Message.MessageKind.ToolcallResult, denied.Kind);
@@ -77,6 +83,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
 
         await messages.AppendMessageAsync(new Message
@@ -87,14 +94,14 @@ public sealed class ToolcallServiceTests : IDisposable
         });
         var first = await tools.RunAsync("call-reused", cancellationToken);
 
-        messages.ClearEvents();
+        events.Clear();
         await messages.AppendMessageAsync(new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-reused",
             ToolCallFuncName = "second"
         });
-        Assert.True(messages.DequeueEvent(out var secondEvent));
+        Assert.True(events.TryDequeue(out var secondEvent));
         var secondResult = await tools.RunAsync("call-reused", cancellationToken);
 
         Assert.True(secondResult.Id > secondEvent.Message!.Id);

@@ -1,5 +1,5 @@
 using Mochi.Protocol.Sessions;
-using Mochi.Protocol.Messages;
+using Mochi.Protocol.Events;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -78,6 +78,39 @@ public sealed class SessionCatalogIntegrationTests
         var session = Assert.Single(sessions);
         Assert.Equal(sessionId, session.GetProperty("SessionId").GetString());
         Assert.Equal("", session.GetProperty("SummaryName").GetString());
+    }
+
+    [Fact]
+    public async Task ChatFrameFailurePublishesErrorEventAndNextFrameCanStart()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Garden planning");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));
+
+        model.FailNextRequest();
+        Assert.Equal(1, (await backend.SendAsync("UserAsk", "fail"))
+            .GetProperty("ok").GetInt32());
+
+        var failedEvents = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.ChatFrameFailed, cancellationToken);
+        Assert.All(failedEvents, ev =>
+            Assert.Equal(sessionId, ev.GetProperty("SessionId").GetString()));
+        Assert.DoesNotContain(failedEvents, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.ChatFrameFinished);
+        var failed = Assert.Single(failedEvents, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.ChatFrameFailed);
+        var error = failed.GetProperty("Error");
+        Assert.NotEmpty(error.GetProperty("Type").GetString()!);
+        Assert.NotEmpty(error.GetProperty("Message").GetString()!);
+
+        Assert.Equal(1, (await backend.SendAsync("UserAsk", "retry"))
+            .GetProperty("ok").GetInt32());
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+        Assert.Equal(2, model.RequestCount);
     }
 
     [Fact]
@@ -246,14 +279,24 @@ public sealed class SessionCatalogIntegrationTests
     private static async Task WaitForFrameFinishedAsync(BackendProcess backend,
         CancellationToken cancellationToken)
     {
+        await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.ChatFrameFinished, cancellationToken);
+    }
+
+    private static async Task<List<JsonElement>> WaitForGlobalEventAsync(
+        BackendProcess backend, GlobalEvent.EventKind kind,
+        CancellationToken cancellationToken)
+    {
+        var collected = new List<JsonElement>();
         await WaitForAsync(async () =>
         {
-            var events = await backend.SendAsync("QueryMessageEvents", "100");
+            var events = await backend.SendAsync("QueryGlobalEvents", "100");
             Assert.Equal(1, events.GetProperty("ok").GetInt32());
-            return events.GetProperty("result").EnumerateArray()
-                .Any(x => x.GetProperty("Kind").GetInt32() ==
-                    (int)MessageEvent.EventKind.FrameFinished);
+            collected.AddRange(events.GetProperty("result").EnumerateArray()
+                .Select(x => x.Clone()));
+            return collected.Any(x => x.GetProperty("Kind").GetInt32() == (int)kind);
         }, cancellationToken);
+        return collected;
     }
 
     private static async Task WaitForAsync(Func<bool> condition,

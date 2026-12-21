@@ -51,7 +51,8 @@ namespace Mochi.Backend.Services
             {
                 await BackendProtocol.WriteErrorAsync(output, ex,
                     _context.JsonSerializerOptions);
-                throw;
+                // The error response is the command result; keep serving later commands.
+                return;
             }
 
             await BackendProtocol.WriteResultAsync(output, result,

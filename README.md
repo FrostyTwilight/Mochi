@@ -6,7 +6,8 @@ NJUPT SAST 2026 C#/C++ WoC
 The backend takes an exclusive OS file lock on
 `<data>/sessions/<session-id>/.session.lock` whenever it opens or creates a
 session. Only one backend process can hold that lock at a time; another
-`OpenSession` attempt fails with the file-lock error and the backend exits.
+`OpenSession` attempt fails with the file-lock error, publishes
+`SessionLoadFailed`, and leaves the backend idle and available for later commands.
 Switching sessions, shutting down, and process crashes all release the lock.
 The lock file is deliberately kept on disk, so its existence does not mean the
 session is currently locked.
@@ -93,7 +94,7 @@ Summarize this idea in one sentence.
 
 Toolcalls returned by the model are stored as `Toolcall` messages and are not
 executed automatically. The frontend reviews the toolcall (using its `ToolCallId`
-from the message or message event) and chooses one of these commands:
+from the message or global event) and chooses one of these commands:
 
 ```text
 RunToolcall
@@ -108,6 +109,31 @@ call_456
 appends the returned `ToolcallResult` message. `DenyToolcall` appends a denied
 `ToolcallResult` message. Both commands return the appended result message and
 fail if the toolcall is missing or already has a result.
+
+## Global events
+
+The backend has one FIFO event queue shared by all sessions. Use
+`QueryGlobalEvents` with a count to dequeue up to that many events, and
+`ClearGlobalEvents` to discard everything still queued. Both commands work while
+the backend is idle and are unaffected by switching sessions. Events already
+queued for a closed session remain available and keep that session's ID.
+
+Every event has a numeric `Kind`, a `SessionId`, and `CreatedAt`, plus the
+payload fields relevant to its kind. Error events carry an `Error` object using
+the same shape as command errors. Event kinds are:
+
+- `SessionLoaded`: a session was opened and is ready for session commands.
+- `SessionLoadFailed`: opening a valid session ID failed; `Error` describes the
+  failure. The backend remains available and is idle if the failed open detached
+  the previously loaded session.
+- `MessageAppended`: `Message` was appended.
+- `MessageChunkAppended`: `Chunk` was appended.
+- `MessageChunkFlushed`: `Message` received its pending chunks.
+- `ChatFrameFinished`: the background streaming frame completed or was stopped
+  normally, after pending chunks were flushed.
+- `ChatFrameFailed`: the background streaming frame failed outside a normal
+  stop; `Error` describes the failure. This replaces `ChatFrameFinished` for
+  that frame, and later frames can still start.
 
 ## Backend protocol and controller
 
@@ -162,9 +188,9 @@ or `DisposeAsync` throws. To restart after an exit or stop, dispose the old
 controller and create a new `BackendController` with the same options. The CLI
 does this replacement automatically.
 
-If a command throws, the backend writes an error response before rethrowing and
-exiting. The response has `ok: 0` and an `error` object with the exception type,
-message, and stack trace. `BackendProtocol.ReadResultAsync` throws a
+If a command throws, the backend writes an error response and keeps serving
+later commands. The response has `ok: 0` and an `error` object with the exception
+type, message, and stack trace. `BackendProtocol.ReadResultAsync` throws a
 `BackendCommandException` carrying that `BackendError`; the controller and CLI
 surface its message.
 

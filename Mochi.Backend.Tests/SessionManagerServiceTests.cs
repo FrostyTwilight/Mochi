@@ -4,6 +4,7 @@ using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 
 namespace Mochi.Backend.Tests;
 
@@ -17,6 +18,7 @@ public sealed class SessionManagerServiceTests : IDisposable
         services.AddLogging();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<AppGlobalContext>();
+        services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddSingleton<SessionManagerService>();
         services.AddScoped<SessionFileService>();
@@ -31,12 +33,20 @@ public sealed class SessionManagerServiceTests : IDisposable
         await using var secondProvider = CreateProvider();
         var first = firstProvider.GetRequiredService<SessionManagerService>();
         var second = secondProvider.GetRequiredService<SessionManagerService>();
+        var firstEvents = firstProvider.GetRequiredService<GlobalEventService>();
         var cancellationToken = TestContext.Current.CancellationToken;
         var firstSession = await first.CreateSessionAsync(cancellationToken);
+        Assert.True(firstEvents.TryDequeue(out var loaded));
+        Assert.Equal(GlobalEvent.EventKind.SessionLoaded, loaded.Kind);
+        Assert.Equal(firstSession, loaded.SessionId);
         var secondSession = await second.CreateSessionAsync(cancellationToken);
 
         await Assert.ThrowsAnyAsync<IOException>(
             () => first.OpenSessionAsync(secondSession, cancellationToken));
+        Assert.True(firstEvents.TryDequeue(out var loadFailed));
+        Assert.Equal(GlobalEvent.EventKind.SessionLoadFailed, loadFailed.Kind);
+        Assert.Equal(secondSession, loadFailed.SessionId);
+        Assert.Equal(typeof(IOException).FullName, loadFailed.Error!.Type);
 
         // The failed OpenSession closed firstSession and left no partially opened scope.
         await second.OpenSessionAsync(firstSession, cancellationToken);

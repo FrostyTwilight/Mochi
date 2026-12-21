@@ -1,6 +1,6 @@
 using Mochi.Client;
 using Mochi.Protocol.Backend;
-using Mochi.Protocol.Messages;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Sessions;
 using System.Diagnostics;
 using System.Text.Json;
@@ -88,7 +88,7 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
-    public async Task FailedCommandReturnsAnErrorAndTheBackendCanRestart()
+    public async Task FailedCommandReturnsAnErrorAndTheBackendRemainsAvailable()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -103,6 +103,8 @@ public sealed class BackendControllerIntegrationTests
         var error = await Assert.ThrowsAsync<BackendCommandException>(
             () => controller.SendAsync<bool>("NoSuchCommand", cancellationToken));
         Assert.Equal(typeof(KeyNotFoundException).FullName, error.Error.Type);
+        Assert.True(controller.IsRunning);
+        Assert.True((await controller.GetStatusAsync(cancellationToken)).IsIdle);
 
         await controller.DisposeAsync();
         await using var restarted = CreateController(
@@ -183,6 +185,8 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("TemporaryChat", commands);
         Assert.Contains("RunToolcall", commands);
         Assert.Contains("DenyToolcall", commands);
+        Assert.Contains("QueryGlobalEvents", commands);
+        Assert.Contains("ClearGlobalEvents", commands);
 
         var metadata = await controller.SendAsync<SessionMetadata>(
             "GetMetadata", cancellationToken);
@@ -293,10 +297,10 @@ public sealed class BackendControllerIntegrationTests
         while (true)
         {
             var events = await controller.SendAsync<JsonElement>(
-                "QueryMessageEvents", ["100"], cancellationToken);
+                "QueryGlobalEvents", ["100"], cancellationToken);
             if (events.EnumerateArray().Any(x =>
                     x.GetProperty("Kind").GetInt32() ==
-                        (int)MessageEvent.EventKind.FrameFinished))
+                        (int)GlobalEvent.EventKind.ChatFrameFinished))
             {
                 return;
             }

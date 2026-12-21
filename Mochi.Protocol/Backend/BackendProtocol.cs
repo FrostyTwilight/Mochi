@@ -65,12 +65,7 @@ namespace Mochi.Protocol.Backend
         public static async Task WriteErrorAsync(TextWriter writer, Exception exception,
             JsonSerializerOptions jsonOptions, CancellationToken cancellationToken = default)
         {
-            var error = new BackendError
-            {
-                Type = exception.GetType().FullName ?? exception.GetType().Name,
-                Message = exception.Message,
-                StackTrace = exception.StackTrace
-            };
+            var error = BackendError.FromException(exception);
             var response = new BackendResponse<object?> { Ok = 0, Error = error };
             await WriteResponseAsync(writer, response, jsonOptions, cancellationToken);
         }

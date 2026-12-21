@@ -1,0 +1,26 @@
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
+
+namespace Mochi.Protocol.Events
+{
+    public sealed class GlobalEvent
+    {
+        public enum EventKind
+        {
+            SessionLoaded,
+            SessionLoadFailed,
+            MessageAppended,
+            MessageChunkAppended,
+            MessageChunkFlushed,
+            ChatFrameFinished,
+            ChatFrameFailed
+        }
+
+        public required EventKind Kind { get; set; }
+        public string SessionId { get; set; } = "";
+        public MessageContentChunk? Chunk { get; set; }
+        public Message? Message { get; set; }
+        public BackendError? Error { get; set; }
+        public long CreatedAt { get; set; } = DateTime.UtcNow.ToBinary();
+    }
+}

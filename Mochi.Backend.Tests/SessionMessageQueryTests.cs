@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
@@ -13,6 +14,7 @@ public sealed class SessionMessageQueryTests : IDisposable
     {
         var services = new ServiceCollection();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddSingleton<GlobalEventService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMessageManagerService>();
         return services.BuildServiceProvider();

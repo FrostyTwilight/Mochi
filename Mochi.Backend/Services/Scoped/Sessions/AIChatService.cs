@@ -2,6 +2,7 @@ using DeepSeek;
 using DeepSeek.Chat;
 using Microsoft.Extensions.Options;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System;
 using System.ClientModel;
@@ -17,6 +18,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly ChatClient _chat;
         private readonly SessionMessageManagerService _messages;
         private readonly SessionMetadataService _metadata;
+        private readonly GlobalEventService _events;
         private readonly List<ChatMessage> _chatMessages = [];
 
         private Task? _curTask;
@@ -29,7 +31,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             IOptions<MochiConfig> options,
             ApiKeyCredential credential,
             SessionMessageManagerService messages,
-            SessionMetadataService metadata)
+            SessionMetadataService metadata,
+            GlobalEventService events)
         {
             _client = new(
                 credential,
@@ -43,6 +46,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             _messages = messages;
             _metadata = metadata;
+            _events = events;
         }
 
         private async Task SyncMessagesAsync()
@@ -339,28 +343,36 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             _curTask = Task.Run(async () =>
             {
+                Exception? failure = null;
                 try
                 {
                     await ReceiveReplyAsync();
                 }
                 catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
                 {
-                    
                 }
-                finally
+                catch (Exception ex)
                 {
-                    try
-                    {
-                        await _messages.FlushMessageChunksAsync();
-                    }
-                    finally
-                    {
-                        _messages.SendEvent(new()
-                        {
-                            Kind = MessageEvent.EventKind.FrameFinished
-                        });
-                    }
+                    failure = ex;
                 }
+
+                try
+                {
+                    await _messages.FlushMessageChunksAsync();
+                }
+                catch (Exception ex)
+                {
+                    failure = failure is null ? ex : new AggregateException(failure, ex);
+                }
+
+                _events.Publish(new()
+                {
+                    Kind = failure is null
+                        ? GlobalEvent.EventKind.ChatFrameFinished
+                        : GlobalEvent.EventKind.ChatFrameFailed,
+                    SessionId = _messages.SessionId,
+                    Error = failure is null ? null : BackendError.FromException(failure)
+                });
             }, cancellationToken);
 
         }

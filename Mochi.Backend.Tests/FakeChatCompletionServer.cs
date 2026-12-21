@@ -15,6 +15,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly string _title;
     private int _requestCount;
+    private int _failNextRequest;
 
     private FakeChatCompletionServer(WebApplication app, string title)
     {
@@ -27,6 +28,11 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public List<string> RequestBodies { get; } = [];
     public List<string?> AuthorizationHeaders { get; } = [];
     public List<bool> TitleRequested { get; } = [];
+
+    public void FailNextRequest()
+    {
+        Interlocked.Exchange(ref _failNextRequest, 1);
+    }
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
     {
@@ -61,6 +67,16 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             TitleRequested.Add(titleRequested);
         }
         Interlocked.Increment(ref _requestCount);
+
+        if (Interlocked.Exchange(ref _failNextRequest, 0) != 0)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                """{"error":{"message":"Simulated chat failure."}}""",
+                context.RequestAborted);
+            return;
+        }
 
         context.Response.ContentType = streamRequested
             ? "text/event-stream"
