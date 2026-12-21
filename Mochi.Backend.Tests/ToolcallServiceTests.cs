@@ -43,9 +43,9 @@ public sealed class ToolcallServiceTests : IDisposable
             ToolCallFuncArgs = "{}"
         };
         await messages.AppendMessageAsync(runMessage);
-        Assert.Equal(
-            ToolcallIds.Create(file.SessionId, runMessage.Id, "call-run"),
-            runMessage.ToolCallId);
+        var ownedIdParts = runMessage.ToolCallId!.Split(ToolcallIds.Separator, 2);
+        Assert.True(Guid.TryParseExact(ownedIdParts[0], "N", out _));
+        Assert.Equal("call-run", ownedIdParts[1]);
         Assert.True(events.TryDequeue(out var toolcallEvent));
         Assert.Equal(GlobalEvent.EventKind.MessageAppended, toolcallEvent.Kind);
         Assert.Equal(file.SessionId, toolcallEvent.SessionId);

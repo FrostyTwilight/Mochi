@@ -4,9 +4,9 @@ namespace Mochi.Protocol.Messages
     {
         public const char Separator = ':';
 
-        public static string Create(string sessionId, long messageId, string toolCallId)
+        public static string Create(string toolCallId)
         {
-            return $"{sessionId}{Separator}{messageId}{Separator}{toolCallId}";
+            return $"{Guid.NewGuid():N}{Separator}{toolCallId}";
         }
     }
 }
