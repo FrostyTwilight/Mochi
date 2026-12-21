@@ -232,7 +232,8 @@ await using (var controller = new BackendController(options))
 如果命令抛出异常，Backend 会写入错误结果，并继续处理后续命令。响应包含
 `type: "result"`、`ok: 0`，以及带异常类型、消息和堆栈跟踪的 `error` 对象。
 `BackendProtocol.ReadResultAsync` 会抛出携带该 `BackendError` 的
-`BackendCommandException`；控制器和 CLI 会呈现它的消息。
+`BackendCommandException`；控制器和 CLI 会呈现它的消息，CLI 还会输出可用的
+堆栈跟踪。
 
 ## 手动 CLI
 
@@ -265,6 +266,8 @@ shell 解析器处理，请传入一个带引号的整段命令行字符串。�
 
 每次替换 Backend 时（包括手动 `:restart` 和自动重启），CLI 会先向 stderr 输出
 `Restarting backend...`。
+
+Backend 返回命令错误时，CLI 只打印错误，不会因此重启 Backend。
 
 ```powershell
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus

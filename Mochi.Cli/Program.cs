@@ -33,7 +33,7 @@ try
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine($"error: {ex.Message}");
+    WriteError(ex);
     return 1;
 }
 finally
@@ -129,7 +129,7 @@ async Task<int> RunInteractiveAsync(BackendRestartPolicy policy)
                 }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"error: {ex.Message}");
+                    WriteError(ex);
                     exitHandled = false;
                 }
             }
@@ -169,12 +169,11 @@ async Task<int> RunInteractiveAsync(BackendRestartPolicy policy)
         }
         catch (BackendCommandException ex)
         {
-            Console.Error.WriteLine($"error: {ex.Message}");
-            await RestartAfterUserExitAsync(policy);
+            WriteError(ex);
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"error: {ex.Message}");
+            WriteError(ex);
         }
     }
 }
@@ -193,7 +192,7 @@ async Task RestartAfterUserExitAsync(BackendRestartPolicy policy)
     }
     catch (Exception ex)
     {
-        Console.Error.WriteLine($"error: {ex.Message}");
+        WriteError(ex);
     }
 }
 
@@ -252,8 +251,20 @@ async Task PrintEventsAsync(BackendController backend)
     {
         lock (outputLock)
         {
-            Console.Error.WriteLine($"event stream error: {ex.Message}");
+            WriteError(ex, "event stream error");
         }
+    }
+}
+
+void WriteError(Exception exception, string prefix = "error")
+{
+    Console.Error.WriteLine($"{prefix}: {exception.Message}");
+    var stackTrace = exception is BackendCommandException backendError
+        ? backendError.Error.StackTrace
+        : exception.StackTrace;
+    if (!string.IsNullOrWhiteSpace(stackTrace))
+    {
+        Console.Error.WriteLine(stackTrace);
     }
 }
 
