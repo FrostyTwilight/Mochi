@@ -97,31 +97,33 @@ Backend 启动时只读取并复制这份配置，不加载程序集。第一次
 {
   "filesystem": {
     "read": {
-      "whitelist": ["src/**"],
+      "whitelist": ["C:/work/src/**"],
       "blacklist": ["**/.env", "**/secrets/**"]
     },
     "write": {
-      "whitelist": ["out/**"],
-      "blacklist": ["out/locked.txt"]
+      "whitelist": ["C:/work/out/**"],
+      "blacklist": ["**/locked.txt"]
     }
   }
 }
 ```
 
-规则使用 `Microsoft.Extensions.FileSystemGlobbing` 的 glob，按相对于 `Workspace`
-且以 `/` 分隔的路径匹配，不区分大小写。白名单为空表示不限制；非空时只有匹配白名单
-的文件才允许读取或写入。黑名单优先于白名单，并同时约束文件和目录。白名单只约束
-文件，不阻止进入目录，但 `listdir`、`grep` 不会返回或读取未通过文件规则的内容。
-任何离开 `Workspace` 的访问都会被拒绝。
+规则使用 `Microsoft.Extensions.FileSystemGlobbing` 的 glob，按解析后的实际路径
+匹配，不区分大小写，模式中的分隔符使用 `/`。绝对模式从文件系统根锚定，例如
+`C:/work/src/**`；相对模式在任意深度匹配，例如 `src/**` 等价于 `**/src/**`。
+路径过滤不拼接或剥离 `Workspace`，也不把 `Workspace` 当作隐含的允许或拒绝条件。
 
-`ToolExecutor` 用当前 Session 的 `Workspace` 和这份配置包装物理文件系统，再把
-`AccessControlledFileSystem` 放进 `ToolContext.FileSystem` 传给工具。`read` 相关
-操作受 `read` 规则约束，`IFileSystem.OpenWrite` 受 `write` 规则约束。
+白名单为空表示不限制；非空时只有匹配白名单的路径才允许读取或写入。黑名单优先于
+白名单。两组规则同时约束文件和目录，因此白名单需要匹配目标目录本身才能列出目录
+内容。`Workspace` 只用于把工具的相对 `path` 参数解析成实际路径。
 
-工作区边界和 glob 规则都按符号链接（包括目录 junction）解析后的最终目标路径判断。
-指向工作区外的链接会被拒绝，指向工作区内其他路径的链接按目标路径匹配白名单和
-黑名单。`listdir` 不返回越界的链接项，`grep` 的递归搜索不进入目录链接，并会过滤
-掉按最终目标路径无权读取的链接文件。
+`ToolExecutor` 用这份配置包装物理文件系统，再把 `AccessControlledFileSystem` 放进
+`ToolContext.FileSystem` 传给工具。`read` 相关操作受 `read` 规则约束，
+`IFileSystem.OpenWrite` 受 `write` 规则约束。
+
+glob 规则按符号链接（包括目录 junction）解析后的最终目标路径判断。链接本身不参与
+匹配，链接目标是否允许由目标路径决定。`listdir` 按链接目标过滤条目，`grep` 的
+递归搜索不进入目录链接，并会过滤掉按最终目标路径无权读取的链接文件。
 
 ## 启用与禁用
 

@@ -7,15 +7,13 @@ namespace Mochi.Backend.Services.Tools
     internal sealed class AccessControlledFileSystem : IFileSystem
     {
         private readonly IFileSystem _inner;
-        private readonly string _workspace;
         private readonly AccessRule _read;
         private readonly AccessRule _write;
 
         public AccessControlledFileSystem(IFileSystem inner,
-            FileSystemConfig? config, string workspace)
+            FileSystemConfig? config)
         {
             _inner = inner;
-            _workspace = workspace;
             if (config is null)
             {
                 throw new InvalidOperationException(
@@ -27,128 +25,74 @@ namespace Mochi.Backend.Services.Tools
 
         public bool FileExists(string path)
         {
-            var resolved = Resolve(path);
-            if (!_inner.FileExists(resolved.FullPath))
-            {
-                return false;
-            }
-            EnsureAllowed(_read, resolved.RelativePath, resolved.FullPath,
-                isDirectory: false);
-            return true;
+            return _inner.FileExists(_inner.ResolvePath(path));
         }
 
         public bool DirectoryExists(string path)
         {
-            var resolved = Resolve(path);
-            EnsureAllowed(_read, resolved.RelativePath, resolved.FullPath,
-                isDirectory: true);
-            return _inner.DirectoryExists(resolved.FullPath);
+            return _inner.DirectoryExists(_inner.ResolvePath(path));
         }
 
         public Stream OpenRead(string path)
         {
-            var resolved = Resolve(path);
-            EnsureAllowed(_read, resolved.RelativePath, resolved.FullPath,
-                isDirectory: false);
-            return _inner.OpenRead(resolved.FullPath);
+            var target = _inner.ResolvePath(path);
+            EnsureAllowed(_read, target, isDirectory: false);
+            return _inner.OpenRead(target);
         }
 
         public Stream OpenWrite(string path)
         {
-            var resolved = Resolve(path);
-            EnsureAllowed(_write, resolved.RelativePath, resolved.FullPath,
-                isDirectory: false);
-            return _inner.OpenWrite(resolved.FullPath);
+            var target = _inner.ResolvePath(path);
+            EnsureAllowed(_write, target, isDirectory: false);
+            return _inner.OpenWrite(target);
         }
 
         public string ResolvePath(string path)
         {
-            return Resolve(path).FullPath;
+            return _inner.ResolvePath(path);
         }
 
         public IReadOnlyList<FileSystemEntry> ListDirectory(string path)
         {
-            var resolved = Resolve(path);
-            EnsureAllowed(_read, resolved.RelativePath, resolved.FullPath,
-                isDirectory: true);
-            return [.. _inner.ListDirectory(resolved.FullPath)
-                .Where(entry => IsAllowedRead(resolved.Root,
-                    Path.Combine(resolved.FullPath, entry.Name),
-                    entry.IsDirectory))];
+            var target = _inner.ResolvePath(path);
+            EnsureAllowed(_read, target, isDirectory: true);
+            return [.. _inner.ListDirectory(target)
+                .Where(entry => IsAllowedRead(
+                    Path.Combine(target, entry.Name), entry.IsDirectory))];
         }
 
         public IEnumerable<string> EnumerateFiles(string path)
         {
-            var resolved = Resolve(path);
-            EnsureAllowed(_read, resolved.RelativePath, resolved.FullPath,
-                isDirectory: true);
+            var target = _inner.ResolvePath(path);
+            EnsureAllowed(_read, target, isDirectory: true);
 
             var files = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in _inner.EnumerateFiles(resolved.FullPath))
+            foreach (var file in _inner.EnumerateFiles(target))
             {
-                var target = _inner.ResolvePath(file);
-                var relativePath = GetRelativePathOrNull(
-                    resolved.Root, target);
-                if (relativePath is null ||
-                    !_read.IsAllowed(relativePath, isDirectory: false) ||
-                    !seen.Add(target))
+                var resolved = _inner.ResolvePath(file);
+                if (_read.IsAllowed(resolved, isDirectory: false) &&
+                    seen.Add(resolved))
                 {
-                    continue;
+                    files.Add(resolved);
                 }
-                files.Add(target);
             }
             return files;
         }
 
-        private bool IsAllowedRead(string root, string path, bool isDirectory)
+        private bool IsAllowedRead(string path, bool isDirectory)
         {
-            var target = _inner.ResolvePath(path);
-            var relativePath = GetRelativePathOrNull(root, target);
-            return relativePath is not null &&
-                   _read.IsAllowed(relativePath, isDirectory);
+            return _read.IsAllowed(
+                _inner.ResolvePath(path), isDirectory);
         }
 
-        private (string FullPath, string RelativePath, string Root) Resolve(
-            string path)
+        private static void EnsureAllowed(AccessRule rule, string path,
+            bool isDirectory)
         {
-            if (string.IsNullOrWhiteSpace(_workspace) ||
-                !Path.IsPathFullyQualified(_workspace))
-            {
-                throw new InvalidOperationException(
-                    "The session workspace must be an absolute path before " +
-                    "accessing the filesystem.");
-            }
-
-            var root = _inner.ResolvePath(_workspace);
-            var fullPath = _inner.ResolvePath(path);
-            var relativePath = GetRelativePathOrNull(root, fullPath)
-                ?? throw new UnauthorizedAccessException(
-                    $"Path '{path}' is outside the session workspace.");
-            return (fullPath, relativePath, root);
-        }
-
-        private static string? GetRelativePathOrNull(
-            string root, string fullPath)
-        {
-            var relativePath = Path.GetRelativePath(root, fullPath);
-            if (relativePath == ".." ||
-                relativePath.StartsWith(
-                    ".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-                Path.IsPathRooted(relativePath))
-            {
-                return null;
-            }
-            return relativePath.Replace('\\', '/');
-        }
-
-        private static void EnsureAllowed(AccessRule rule, string relativePath,
-            string fullPath, bool isDirectory)
-        {
-            if (!rule.IsAllowed(relativePath, isDirectory))
+            if (!rule.IsAllowed(path, isDirectory))
             {
                 throw new UnauthorizedAccessException(
-                    $"Filesystem access to '{fullPath}' is not allowed.");
+                    $"Filesystem access to '{path}' is not allowed.");
             }
         }
 
@@ -168,18 +112,15 @@ namespace Mochi.Backend.Services.Tools
                 _blacklist = CreateMatcher(config.Blacklist);
             }
 
-            public bool IsAllowed(string relativePath, bool isDirectory)
+            public bool IsAllowed(string path, bool isDirectory)
             {
                 if (_blacklist is not null &&
-                    Matches(_blacklist, relativePath, isDirectory))
+                    Matches(_blacklist, path, isDirectory))
                 {
                     return false;
                 }
-                if (isDirectory || _whitelist is null)
-                {
-                    return true;
-                }
-                return Matches(_whitelist, relativePath, isDirectory);
+                return _whitelist is null ||
+                       Matches(_whitelist, path, isDirectory);
             }
 
             private static Matcher? CreateMatcher(List<string> patterns)
@@ -196,20 +137,68 @@ namespace Mochi.Backend.Services.Tools
                 var matcher = new Matcher(StringComparison.OrdinalIgnoreCase);
                 foreach (var pattern in patterns)
                 {
-                    matcher.AddInclude(pattern);
+                    if (string.IsNullOrWhiteSpace(pattern))
+                    {
+                        throw new InvalidOperationException(
+                            "A filesystem glob pattern must not be empty.");
+                    }
+                    matcher.AddInclude(NormalizePattern(pattern));
                 }
                 return matcher;
             }
 
-            private static bool Matches(Matcher matcher, string relativePath,
+            private static string NormalizePattern(string pattern)
+            {
+                var normalized = pattern.Replace('\\', '/');
+                var rooted = NormalizeRooted(normalized);
+                if (rooted is not null)
+                {
+                    return rooted;
+                }
+                return normalized == "**" ||
+                       normalized.StartsWith("**/", StringComparison.Ordinal)
+                    ? normalized
+                    : "**/" + normalized;
+            }
+
+            private static bool Matches(Matcher matcher, string path,
                 bool isDirectory)
             {
-                if (matcher.Match(relativePath).HasMatches)
+                var normalized = NormalizeMatcherPath(path);
+                if (matcher.Match(normalized).HasMatches)
                 {
                     return true;
                 }
-                return isDirectory && relativePath != "." &&
-                       matcher.Match(relativePath.TrimEnd('/') + "/").HasMatches;
+                return isDirectory && normalized != "." &&
+                       matcher.Match(normalized.TrimEnd('/') + "/").HasMatches;
+            }
+
+            private static string NormalizeMatcherPath(string path)
+            {
+                var normalized = path.Replace('\\', '/');
+                return NormalizeRooted(normalized)
+                    ?? normalized.TrimStart('/');
+            }
+
+            private static string? NormalizeRooted(string normalized)
+            {
+                if (normalized.StartsWith("//", StringComparison.Ordinal))
+                {
+                    return "_unc/" + normalized[2..].Trim('/');
+                }
+                if (normalized.Length >= 3 &&
+                    char.IsLetter(normalized[0]) &&
+                    normalized[1] == ':' &&
+                    normalized[2] == '/')
+                {
+                    return char.ToUpperInvariant(normalized[0]) + "/" +
+                           normalized[3..].Trim('/');
+                }
+                if (normalized.StartsWith('/'))
+                {
+                    return "_root/" + normalized.Trim('/');
+                }
+                return null;
             }
         }
     }

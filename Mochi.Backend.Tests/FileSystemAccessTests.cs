@@ -27,13 +27,13 @@ public sealed class FileSystemAccessTests : IDisposable
             {
                 Read = new()
                 {
-                    Whitelist = ["src/**"],
+                    Whitelist = [$"{GlobRoot}/src/**"],
                     Blacklist = ["**/.env"]
                 },
                 Write = new()
                 {
-                    Whitelist = ["out/**"],
-                    Blacklist = ["out/locked.txt"]
+                    Whitelist = [$"{GlobRoot}/out/**"],
+                    Blacklist = [$"{GlobRoot}/out/locked.txt"]
                 }
             }
         };
@@ -45,26 +45,29 @@ public sealed class FileSystemAccessTests : IDisposable
             await File.ReadAllTextAsync(snapshotPath, cancellationToken));
         var rules = document.RootElement
             .GetProperty("app").GetProperty("filesystem");
-        Assert.Equal("src/**", Assert.Single(rules
+        Assert.Equal($"{GlobRoot}/src/**", Assert.Single(rules
             .GetProperty("read").GetProperty("whitelist").EnumerateArray())
             .GetString());
         Assert.Equal("**/.env", Assert.Single(rules
             .GetProperty("read").GetProperty("blacklist").EnumerateArray())
             .GetString());
-        Assert.Equal("out/**", Assert.Single(rules
+        Assert.Equal($"{GlobRoot}/out/**", Assert.Single(rules
             .GetProperty("write").GetProperty("whitelist").EnumerateArray())
             .GetString());
-        Assert.Equal("out/locked.txt", Assert.Single(rules
+        Assert.Equal($"{GlobRoot}/out/locked.txt", Assert.Single(rules
             .GetProperty("write").GetProperty("blacklist").EnumerateArray())
             .GetString());
 
         var restored = document.RootElement.GetProperty("app")
             .Deserialize<MochiConfig>(
                 new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(["src/**"], restored.FileSystem.Read.Whitelist);
+        Assert.Equal([$"{GlobRoot}/src/**"],
+            restored.FileSystem.Read.Whitelist);
         Assert.Equal(["**/.env"], restored.FileSystem.Read.Blacklist);
-        Assert.Equal(["out/**"], restored.FileSystem.Write.Whitelist);
-        Assert.Equal(["out/locked.txt"], restored.FileSystem.Write.Blacklist);
+        Assert.Equal([$"{GlobRoot}/out/**"],
+            restored.FileSystem.Write.Whitelist);
+        Assert.Equal([$"{GlobRoot}/out/locked.txt"],
+            restored.FileSystem.Write.Blacklist);
     }
 
     [Fact]
@@ -81,11 +84,10 @@ public sealed class FileSystemAccessTests : IDisposable
             {
                 Read = new()
                 {
-                    Whitelist = ["src/**"],
+                    Whitelist = [GlobRoot, $"{GlobRoot}/src/**"],
                     Blacklist = ["**/blocked.txt", "**/.env"]
                 }
-            },
-            _workspace.Root);
+            });
         var context = new ToolContext("session", _workspace.Root, "", fileSystem);
         var read = new ReadTool();
         var listdir = new ListDirTool();
@@ -126,7 +128,7 @@ public sealed class FileSystemAccessTests : IDisposable
             DataRoot = _workspace.DataRoot,
             FileSystem = new()
             {
-                Read = new() { Whitelist = ["src/**"] }
+                Read = new() { Whitelist = [$"{GlobRoot}/src/**"] }
             }
         };
         await using var provider = CreateProvider(config);
@@ -159,7 +161,7 @@ public sealed class FileSystemAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task SymlinksCannotEscapeWorkspaceOrBypassRules()
+    public async Task SymlinksAreMatchedByTheirResolvedTargets()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var outside = new TestWorkspace();
@@ -181,10 +183,13 @@ public sealed class FileSystemAccessTests : IDisposable
 
         var config = new FileSystemConfig
         {
-            Read = new() { Whitelist = ["src/**"] }
+            Read = new()
+            {
+                Whitelist = [GlobRoot, $"{GlobRoot}/src/**"]
+            }
         };
         var fileSystem = new AccessControlledFileSystem(
-            new PhysicalFileSystem(), config, _workspace.Root);
+            new PhysicalFileSystem(), config);
         var context = new ToolContext("session", _workspace.Root, "", fileSystem);
         var read = new ReadTool();
         var listdir = new ListDirTool();
@@ -199,8 +204,7 @@ public sealed class FileSystemAccessTests : IDisposable
 
         Assert.Equal("needle allowed\n", aliasContent);
         Assert.Equal(
-            $"alias-allowed.txt{Environment.NewLine}other/{Environment.NewLine}src/",
-            listing);
+            $"alias-allowed.txt{Environment.NewLine}src/", listing);
         Assert.Equal("src/allowed.txt:1: needle allowed", matches);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => read.ExecuteAsync(
@@ -216,9 +220,12 @@ public sealed class FileSystemAccessTests : IDisposable
             new PhysicalFileSystem(),
             new FileSystemConfig
             {
-                Read = new() { Blacklist = ["src/allowed.txt"] }
-            },
-            _workspace.Root);
+                Read = new()
+                {
+                    Whitelist = [GlobRoot, $"{GlobRoot}/src/**"],
+                    Blacklist = [$"{GlobRoot}/src/allowed.txt"]
+                }
+            });
         var blockedContext = new ToolContext(
             "session", _workspace.Root, "", blockedFileSystem);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
@@ -226,12 +233,12 @@ public sealed class FileSystemAccessTests : IDisposable
                 new("alias-allowed.txt"), blockedContext, cancellationToken));
 
         var unrestricted = new AccessControlledFileSystem(
-            new PhysicalFileSystem(), new FileSystemConfig(), _workspace.Root);
+            new PhysicalFileSystem(), new FileSystemConfig());
         var allMatches = await grep.ExecuteAsync(
             new("needle", "."),
             new ToolContext("session", _workspace.Root, "", unrestricted),
             cancellationToken);
-        Assert.DoesNotContain("secret", allMatches);
+        Assert.Contains("needle secret", allMatches);
         Assert.DoesNotContain("escape-dir", allMatches);
     }
 
@@ -249,9 +256,11 @@ public sealed class FileSystemAccessTests : IDisposable
                 new PhysicalFileSystem(),
                 new FileSystemConfig
                 {
-                    Read = new() { Whitelist = ["src/**"] }
-                },
-                linkRoot);
+                    Read = new()
+                    {
+                        Whitelist = [GlobRoot, $"{GlobRoot}/src/**"]
+                    }
+                });
             var context = new ToolContext("session", linkRoot, "", fileSystem);
 
             var content = await new ReadTool().ExecuteAsync(
@@ -282,8 +291,7 @@ public sealed class FileSystemAccessTests : IDisposable
                     Whitelist = ["out/**"],
                     Blacklist = ["out/blocked.txt"]
                 }
-            },
-            _workspace.Root);
+            });
 
         using (var stream = fileSystem.OpenWrite(
             Path.Combine(_workspace.Root, "out", "ok.txt")))
@@ -301,24 +309,46 @@ public sealed class FileSystemAccessTests : IDisposable
                 Path.Combine(_workspace.Root, "src", "not-allowed.txt")));
 
         var unrestricted = new AccessControlledFileSystem(
-            new PhysicalFileSystem(), new FileSystemConfig(), _workspace.Root);
+            new PhysicalFileSystem(), new FileSystemConfig());
         using var allowed = unrestricted.OpenWrite(
             Path.Combine(_workspace.Root, "src", "allowed.txt"));
     }
 
     [Fact]
-    public void AccessControlledFileSystemRejectsPathsOutsideWorkspace()
+    public void MatchingPathsOutsideWorkspaceAreAllowed()
     {
         using var outside = new TestWorkspace();
         var outsideFile = Path.Combine(outside.Root, "outside.txt");
         File.WriteAllText(outsideFile, "outside");
-        var fileSystem = new AccessControlledFileSystem(
-            new PhysicalFileSystem(), new FileSystemConfig(),
-            _workspace.Root);
+        var outsideGlob = outsideFile.Replace('\\', '/');
+        var unrestricted = new AccessControlledFileSystem(
+            new PhysicalFileSystem(), new FileSystemConfig());
+        var allowed = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Read = new() { Whitelist = [outsideGlob] }
+            });
+        var blocked = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Read = new() { Blacklist = [outsideGlob] }
+            });
 
+        using (var reader = new StreamReader(unrestricted.OpenRead(outsideFile)))
+        {
+            Assert.Equal("outside", reader.ReadToEnd());
+        }
+        using (var reader = new StreamReader(allowed.OpenRead(outsideFile)))
+        {
+            Assert.Equal("outside", reader.ReadToEnd());
+        }
         Assert.Throws<UnauthorizedAccessException>(
-            () => fileSystem.OpenRead(outsideFile));
+            () => blocked.OpenRead(outsideFile));
     }
+
+    private string GlobRoot => _workspace.Root.Replace('\\', '/');
 
     private void WriteFile(string relativePath, string content)
     {

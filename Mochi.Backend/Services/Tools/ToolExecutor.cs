@@ -47,7 +47,7 @@ namespace Mochi.Backend.Services.Tools
 
             var metadata = await _metadata.GetAsync(cancellationToken);
             var fileSystem = new AccessControlledFileSystem(
-                _fileSystem, _options.Value.FileSystem, metadata.Workspace);
+                _fileSystem, _options.Value.FileSystem);
             return await invocation.Tool.ExecuteAsync(document.RootElement,
                 new(metadata.SessionId, metadata.Workspace, invocation.State,
                     fileSystem),
