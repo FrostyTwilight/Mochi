@@ -2,9 +2,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Commands.Sessions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
+using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
 
@@ -12,7 +14,7 @@ public sealed class ToolcallServiceTests : IDisposable
 {
     private readonly TestWorkspace _workspace = new();
 
-    private ServiceProvider CreateProvider()
+    private ServiceProvider CreateProvider(params ITool[] tools)
     {
         var services = new ServiceCollection();
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
@@ -22,7 +24,14 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         services.AddScoped<SessionMessageManagerService>();
+        services.AddTools();
+        services.AddScoped<ToolRegistry>();
+        services.AddScoped<ToolExecutor>();
         services.AddScoped<ToolcallService>();
+        foreach (var tool in tools)
+        {
+            services.AddSingleton(tool);
+        }
         return services.BuildServiceProvider();
     }
 
@@ -41,8 +50,8 @@ public sealed class ToolcallServiceTests : IDisposable
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-run",
-            ToolCallFuncName = "get_weather",
-            ToolCallFuncArgs = "{}"
+            ToolCallFuncName = "echo",
+            ToolCallFuncArgs = """{"text":"run result"}"""
         };
         await messages.AppendMessageAsync(runMessage);
         var ownedIdParts = runMessage.ToolCallId!.Split(ToolcallIds.Separator, 2);
@@ -60,7 +69,7 @@ public sealed class ToolcallServiceTests : IDisposable
             new RunToolcallArgs([toolcallId]), TextWriter.Null, cancellationToken))!);
         Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
         Assert.Equal(toolcallId, result.ToolCallId);
-        Assert.Equal(ToolcallService.PlaceholderResult, result.Content);
+        Assert.Equal("run result", result.Content);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => tools.RunAsync([toolcallId], cancellationToken));
 
@@ -103,7 +112,8 @@ public sealed class ToolcallServiceTests : IDisposable
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-reused",
-            ToolCallFuncName = "first"
+            ToolCallFuncName = "echo",
+            ToolCallFuncArgs = """{"text":"first"}"""
         };
         await messages.AppendMessageAsync(firstMessage);
         var first = Assert.Single(await tools.RunAsync(
@@ -114,7 +124,8 @@ public sealed class ToolcallServiceTests : IDisposable
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = "call-reused",
-            ToolCallFuncName = "second"
+            ToolCallFuncName = "echo",
+            ToolCallFuncArgs = """{"text":"second"}"""
         };
         await messages.AppendMessageAsync(secondMessage);
         Assert.True(events.TryDequeue(out var secondEvent));
@@ -154,7 +165,7 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.All(runResults, result =>
         {
             Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
-            Assert.Equal(ToolcallService.PlaceholderResult, result.Content);
+            Assert.Equal("ok", result.Content);
         });
 
         var denyResults = (Message[])(await new DenyToolcallCommand(tools).Execute(
@@ -185,13 +196,14 @@ public sealed class ToolcallServiceTests : IDisposable
     public async Task BatchRunAppendsNoResultsWhenAnExecutionFails()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var provider = CreateProvider();
+        await using var provider = CreateProvider(new FailingTool());
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
-        var okId = await AppendToolcallAsync(messages, "run-ok");
-        var failingId = await AppendToolcallAsync(messages, "run-fail");
-        var tools = new FailingToolcallService(messages, failingId);
+        var okId = await AppendToolcallAsync(messages, "run-ok", "echo", """{"text":"ok"}""");
+        var failingId = await AppendToolcallAsync(
+            messages, "run-fail", FailingTool.ToolName, "{}");
+        var tools = provider.GetRequiredService<ToolcallService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => tools.RunAsync([okId, failingId], cancellationToken));
@@ -203,31 +215,33 @@ public sealed class ToolcallServiceTests : IDisposable
 
     private static async Task<string> AppendToolcallAsync(
         SessionMessageManagerService messages,
-        string toolCallId)
+        string toolCallId,
+        string functionName = "echo",
+        string arguments = """{"text":"ok"}""")
     {
         var message = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = toolCallId,
-            ToolCallFuncName = "test",
-            ToolCallFuncArgs = "{}"
+            ToolCallFuncName = functionName,
+            ToolCallFuncArgs = arguments
         };
         await messages.AppendMessageAsync(message);
         return message.ToolCallId!;
     }
 
-    private sealed class FailingToolcallService(
-        SessionMessageManagerService messages,
-        string failingToolCallId) : ToolcallService(messages)
+    private sealed class FailingTool : ITool
     {
-        protected override Task<string> ExecuteAsync(Message toolcall,
-            CancellationToken cancellationToken = default)
+        public const string ToolName = "fail";
+
+        public ToolDefinition Definition { get; } = new(
+            ToolName, "Always fails.", new());
+
+        public Task<string> ExecuteAsync(JsonElement arguments,
+            ToolContext context, CancellationToken cancellationToken = default)
         {
-            if (toolcall.ToolCallId == failingToolCallId)
-            {
-                throw new InvalidOperationException("Tool execution failed.");
-            }
-            return base.ExecuteAsync(toolcall, cancellationToken);
+            return Task.FromException<string>(
+                new InvalidOperationException("Tool execution failed."));
         }
     }
 

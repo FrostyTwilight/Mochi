@@ -1,10 +1,12 @@
+using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Messages;
 
 namespace Mochi.Backend.Services.Scoped.Sessions
 {
-    internal class ToolcallService(SessionMessageManagerService _messages)
+    internal class ToolcallService(
+        SessionMessageManagerService _messages,
+        ToolExecutor _executor)
     {
-        public const string PlaceholderResult = "Toolcall execution is not implemented.";
         public const string DeniedResult = "Tool call was denied by the frontend.";
 
         public async Task<Message[]> RunAsync(string[] toolCallIds,
@@ -14,7 +16,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var contents = new List<string>(toolcalls.Count);
             foreach (var toolcall in toolcalls)
             {
-                contents.Add(await ExecuteAsync(toolcall, cancellationToken));
+                contents.Add(await _executor.ExecuteAsync(
+                    toolcall, cancellationToken));
             }
 
             var results = new List<Message>(toolcalls.Count);
@@ -36,12 +39,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 results.Add(await AppendResultAsync(toolcall, DeniedResult));
             }
             return results.ToArray();
-        }
-
-        protected virtual Task<string> ExecuteAsync(Message toolcall,
-            CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(PlaceholderResult);
         }
 
         private async Task<List<Message>> GetUnresolvedToolcallsAsync(string[] toolCallIds)

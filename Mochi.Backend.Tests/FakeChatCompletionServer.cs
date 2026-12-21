@@ -202,8 +202,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                     ["type"] = "function",
                     ["function"] = new Dictionary<string, object?>
                     {
-                        ["name"] = "get_weather",
-                        ["arguments"] = """{"city":"Nanjing"}"""
+                        ["name"] = "echo",
+                        ["arguments"] = """{"text":"hello"}"""
                     }
                 }
             };

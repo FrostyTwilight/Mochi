@@ -1,0 +1,48 @@
+using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Messages;
+using System.Text.Json;
+
+namespace Mochi.Backend.Services.Tools
+{
+    internal sealed class ToolExecutor(
+        ToolRegistry _registry,
+        SessionMetadataService _metadata)
+    {
+        public async Task<string> ExecuteAsync(Message toolcall,
+            CancellationToken cancellationToken = default)
+        {
+            if (toolcall.Kind != Message.MessageKind.Toolcall)
+            {
+                throw new InvalidOperationException(
+                    "Only Toolcall messages can be executed as tools.");
+            }
+            if (!string.IsNullOrEmpty(toolcall.ToolCallType) &&
+                toolcall.ToolCallType != "function")
+            {
+                throw new InvalidOperationException(
+                    $"Toolcall type '{toolcall.ToolCallType}' is not supported.");
+            }
+            var name = toolcall.ToolCallFuncName;
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new InvalidOperationException(
+                    "The Toolcall message does not specify a function name.");
+            }
+
+            var tool = _registry.Get(name);
+            var arguments = string.IsNullOrWhiteSpace(toolcall.ToolCallFuncArgs)
+                ? "{}"
+                : toolcall.ToolCallFuncArgs;
+            using var document = JsonDocument.Parse(arguments);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException(
+                    $"Arguments for tool '{name}' must be a JSON object.");
+            }
+
+            var metadata = await _metadata.GetAsync(cancellationToken);
+            return await tool.ExecuteAsync(document.RootElement,
+                new(metadata.SessionId, metadata.Workspace), cancellationToken);
+        }
+    }
+}

@@ -36,6 +36,18 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal(1, model.RequestCount);
         Assert.Equal([true], model.TitleRequested);
         Assert.Contains("Help me plan a vegetable garden", model.RequestBodies[0]);
+        using (var request = JsonDocument.Parse(model.RequestBodies[0]))
+        {
+            var echo = Assert.Single(
+                request.RootElement.GetProperty("tools").EnumerateArray());
+            Assert.Equal("function", echo.GetProperty("type").GetString());
+            var function = echo.GetProperty("function");
+            Assert.Equal("echo", function.GetProperty("name").GetString());
+            Assert.Equal("text", Assert.Single(function
+                .GetProperty("parameters")
+                .GetProperty("required")
+                .EnumerateArray()).GetString());
+        }
 
         Assert.Equal(1,
             (await backend.SendAsync("UserAsk", "I also want to grow tomatoes"))
@@ -176,6 +188,10 @@ public sealed class SessionCatalogIntegrationTests
 
         Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
             .GetProperty("ok").GetInt32());
+        var toolResult = Assert.Single(await GetMessagesAsync(backend), message =>
+            message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.ToolcallResult);
+        Assert.Equal("hello", toolResult.GetProperty("Content").GetString());
         await backend.SendAsync("UserAsk", "Thanks");
         await WaitForFrameFinishedAsync(backend, cancellationToken);
 

@@ -9,6 +9,7 @@ using Mochi.Backend;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Backend;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -54,13 +55,16 @@ builder.Services.AddSingleton<SessionManagerService>();
 builder.Services.AddSingleton<BackendChannelService>();
 builder.Services.AddSingleton<TemporaryChatService>();
 
+builder.Services.AddTools();
 builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();
 builder.Services.AddScoped<SessionInstanceService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
-        builder.Services.AddScoped<ChatHistoryService>();
-        builder.Services.AddScoped<ChatFrameReceiver>();
-        builder.Services.AddScoped<ChatFrameService>();
+builder.Services.AddScoped<ChatHistoryService>();
+builder.Services.AddScoped<ChatFrameReceiver>();
+builder.Services.AddScoped<ChatFrameService>();
+builder.Services.AddScoped<ToolRegistry>();
+builder.Services.AddScoped<ToolExecutor>();
 builder.Services.AddScoped<ToolcallService>();
 
 builder.Services.AddCommands();

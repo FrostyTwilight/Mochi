@@ -2,6 +2,7 @@ using DeepSeek;
 using DeepSeek.Chat;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Services;
+using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Backend;
 using System.ClientModel;
 
@@ -13,6 +14,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly SessionMetadataService _metadata;
         private readonly ChatHistoryService _history;
         private readonly ChatFrameReceiver _receiver;
+        private readonly List<ChatTool>? _tools;
 
         private Task? _curTask;
         private CancellationTokenSource? _chatStopSource = new();
@@ -23,7 +25,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             ApiKeyCredential credential,
             SessionMetadataService metadata,
             ChatHistoryService history,
-            ChatFrameReceiver receiver)
+            ChatFrameReceiver receiver,
+            ToolRegistry tools)
         {
             var client = new DeepSeekClient(
                 credential,
@@ -36,6 +39,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _metadata = metadata;
             _history = history;
             _receiver = receiver;
+            var chatTools = tools.CreateChatTools();
+            _tools = chatTools.Count == 0 ? null : chatTools;
         }
 
         public async Task StopFrameAsync()
@@ -86,6 +91,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             {
                 Messages = chatMessages,
                 ReasoningEffort = thinking,
+                Tools = _tools,
                 // DeepSeek returns the conversation title alongside the first answer.
                 // Keep requesting it until a non-empty title is stored.
                 Title = titleRequested ? new() { Enabled = true } : null,

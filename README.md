@@ -116,9 +116,16 @@ call_457
 ```
 
 两个命令都接受一个或多个工具调用 ID，并按参数顺序返回追加的 `ToolcallResult`
-消息。`RunToolcall` 将每个调用委托给占位实现 `ToolcallService.ExecuteAsync`；
-`DenyToolcall` 追加拒绝结果。所有 ID 都会在追加任何结果之前完成校验：工具调用
-不存在、重复或已处理都会使整个命令失败，不追加任何结果。
+消息。`RunToolcall` 按 `ToolCallFuncName` 查找已注册工具，将 `ToolCallFuncArgs`
+解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID 都会在追加任何结果
+之前完成校验：工具调用不存在、重复或已处理都会使整个命令失败。工具执行失败也会
+使整个命令失败，不追加本批次的任何结果；已经发生的工具副作用不会被回滚。
+
+已注册工具会作为 `function` 定义随聊天补全请求发送给模型，定义包含名称、说明和
+参数 JSON Schema。Backend 目前内置 `echo` 工具，其参数为 `{"text":"..."}`，并原样
+返回 `text`。新增工具时实现 `ITool`，或继承 `ToolBase<TArguments>` 并通过
+`AddTools` 自动注册；工具名称必须唯一。执行时工具会收到从当前 Session 元数据
+读取的 `ToolContext`，其中包含 `SessionId` 和 `Workspace`。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有
