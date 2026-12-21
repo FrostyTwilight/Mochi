@@ -14,7 +14,6 @@ namespace Mochi.Backend.Tests;
 
 public sealed class ToolCatalogTests : IDisposable
 {
-    private const string FixtureNamespace = "Mochi.Backend.Tests.FixtureTools";
     private readonly TestWorkspace _workspace = new();
     private readonly string _snapshotPath;
 
@@ -36,7 +35,6 @@ public sealed class ToolCatalogTests : IDisposable
                 {
                     Assembly = typeof(StateEchoTool).Assembly.Location,
                     Sha = GetFixtureSha(),
-                    FullName = FixtureNamespace,
                     State = "custom: \"state\""
                 }
             ]
@@ -99,7 +97,6 @@ public sealed class ToolCatalogTests : IDisposable
                 {
                     Assembly = typeof(StateEchoTool).Assembly.Location,
                     Sha = "00",
-                    FullName = typeof(StateEchoTool).FullName!,
                     State = "state"
                 }
             ]
@@ -117,9 +114,10 @@ public sealed class ToolCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task ExactFullNameSelectsOneConfiguredTool()
+    public async Task AssemblyWithoutToolsFailsOnFirstUse()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
+        var assemblyPath = typeof(MochiConfig).Assembly.Location;
         var config = new MochiConfig
         {
             DataRoot = _workspace.DataRoot,
@@ -127,10 +125,9 @@ public sealed class ToolCatalogTests : IDisposable
             [
                 new()
                 {
-                    Assembly = typeof(StateEchoTool).Assembly.Location,
-                    Sha = GetFixtureSha(),
-                    FullName = typeof(SecondStateTool).FullName!,
-                    State = "single"
+                    Assembly = assemblyPath,
+                    Sha = GetSha(assemblyPath),
+                    State = "empty"
                 }
             ]
         };
@@ -139,14 +136,10 @@ public sealed class ToolCatalogTests : IDisposable
         await using var provider = CreateProvider(ReadSnapshotConfig());
 
         var registry = provider.GetRequiredService<ToolRegistry>();
-        registry.SetEnabled(["echo", "fixture_second"], true);
-        var names = registry.CreateChatTools()
-            .Select(tool => tool.Function!.Name)
-            .ToArray();
+        var error = Assert.Throws<InvalidOperationException>(
+            () => registry.CreateChatTools());
 
-        Assert.Equal(["echo", "fixture_second"], names);
-        Assert.Throws<InvalidOperationException>(
-            () => registry.Get("fixture_state_echo"));
+        Assert.Contains("no ITool types", error.Message);
     }
 
     [Fact]
@@ -159,7 +152,6 @@ public sealed class ToolCatalogTests : IDisposable
         {
             Assembly = typeof(StateEchoTool).Assembly.Location,
             Sha = GetFixtureSha(),
-            FullName = typeof(StateEchoTool).FullName!,
             State = "from-snapshot"
         };
         await using var backend = BackendProcess.Start(
@@ -171,14 +163,21 @@ public sealed class ToolCatalogTests : IDisposable
         var tools = await backend.SendAsync("GetTools");
         var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
         Assert.Equal(
-            ["echo", "fixture_state_echo", "grep", "listdir", "read"],
+            [
+                "echo", "fixture_second", "fixture_state_echo",
+                "grep", "listdir", "read"
+            ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
         Assert.True(toolStatuses[0].GetProperty("IsEnabled").GetBoolean());
-        Assert.True(toolStatuses[1].GetProperty("IsEnabled").GetBoolean());
-        Assert.All(toolStatuses[2..],
+        Assert.False(toolStatuses[1].GetProperty("IsEnabled").GetBoolean());
+        Assert.True(toolStatuses[2].GetProperty("IsEnabled").GetBoolean());
+        Assert.All(toolStatuses[3..],
             tool => Assert.False(tool.GetProperty("IsEnabled").GetBoolean()));
+        Assert.Equal("", toolStatuses[0].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
             toolStatuses[1].GetProperty("State").GetString());
+        Assert.Equal("from-snapshot",
+            toolStatuses[2].GetProperty("State").GetString());
 
         await backend.SendAsync("UserAsk", "hello");
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
@@ -227,8 +226,12 @@ public sealed class ToolCatalogTests : IDisposable
 
     private static string GetFixtureSha()
     {
-        return Convert.ToHexString(SHA256.HashData(
-            File.ReadAllBytes(typeof(StateEchoTool).Assembly.Location)));
+        return GetSha(typeof(StateEchoTool).Assembly.Location);
+    }
+
+    private static string GetSha(string path)
+    {
+        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
     }
 
     public void Dispose()

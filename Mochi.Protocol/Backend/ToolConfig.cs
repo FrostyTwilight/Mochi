@@ -13,10 +13,6 @@ namespace Mochi.Protocol.Backend
         [JsonPropertyName("sha")]
         public string Sha { get; set; } = "";
 
-        [ConfigurationKeyName("fullname")]
-        [JsonPropertyName("fullname")]
-        public string FullName { get; set; } = "";
-
         [ConfigurationKeyName("state")]
         [JsonPropertyName("state")]
         public string State { get; set; } = "";

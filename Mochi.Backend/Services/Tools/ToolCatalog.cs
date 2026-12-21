@@ -81,7 +81,13 @@ namespace Mochi.Backend.Services.Tools
         private static List<ConfiguredTool> CreateTools(
             ToolConfig config, Assembly assembly)
         {
-            return [.. ResolveToolTypes(assembly, config.FullName).Select(type =>
+            var types = GetToolTypes(assembly);
+            if (types.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Assembly '{assembly.Location}' contains no ITool types.");
+            }
+            return [.. types.Select(type =>
             {
                 var tool = (ITool)(Activator.CreateInstance(type)
                     ?? throw new InvalidOperationException(
@@ -100,39 +106,6 @@ namespace Mochi.Backend.Services.Tools
                         Parameters = (JsonObject)definition.Parameters.DeepClone()
                     });
             })];
-        }
-
-        private static List<Type> ResolveToolTypes(
-            Assembly assembly, string fullName)
-        {
-            if (fullName == "*")
-            {
-                return GetToolTypes(assembly);
-            }
-
-            var exact = assembly.GetType(fullName, throwOnError: false);
-            if (exact is not null)
-            {
-                if (!IsToolType(exact))
-                {
-                    throw new InvalidOperationException(
-                        $"Type '{fullName}' does not implement ITool.");
-                }
-                return [exact];
-            }
-
-            var prefix = fullName.TrimEnd('.') + ".";
-            var matches = GetToolTypes(assembly)
-                .Where(type => type.FullName!.StartsWith(
-                    prefix, StringComparison.Ordinal))
-                .ToList();
-            if (matches.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"No tool type or namespace matching '{fullName}' was " +
-                    $"found in assembly '{assembly.Location}'.");
-            }
-            return matches;
         }
 
         private static List<Type> GetToolTypes(Assembly assembly)

@@ -16,10 +16,6 @@ namespace Mochi.Backend.Services.Tools
             {
                 throw new ArgumentException("The tool assembly SHA-256 is required.");
             }
-            if (string.IsNullOrWhiteSpace(request.FullName))
-            {
-                throw new ArgumentException("The tool full name is required.");
-            }
             if (request.State is null)
             {
                 throw new ArgumentException("The tool state must not be null.");
@@ -29,7 +25,6 @@ namespace Mochi.Backend.Services.Tools
             {
                 Assembly = Path.GetFullPath(request.Assembly),
                 Sha = request.Sha,
-                FullName = request.FullName,
                 State = request.State
             };
         }

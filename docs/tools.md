@@ -59,7 +59,6 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
       {
         "assembly": "D:\\tools\\MyTools.dll",
         "sha": "64-character SHA-256 hex string",
-        "fullname": "MyTools.StateEchoTool",
         "state": "any custom string"
       }
     ]
@@ -69,14 +68,13 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 
 - `assembly` 是程序集的绝对路径。
 - `sha` 是文件字节的 SHA-256 十六进制字符串，比较时不区分大小写。
-- `fullname` 是工具类型的完整名称，只注册这一个类型；也可以是命名空间，此时注册
-  该命名空间下的全部 `ITool` 类型；`*` 表示程序集中的全部 `ITool` 类型。同一配置项
-  的工具共用 `state`。
+- 每个配置项加载该程序集中的全部非抽象 `ITool` 类型，这些工具共用这个配置项的
+  `state`。程序集中没有 `ITool` 类型时，首次加载会失败。
 - `state` 是任意字符串，通过 `ToolContext.State` 原样传给工具，不解释含义。
 - 工具类型必须实现公开的 `ITool`，并具有公共无参数构造函数。
 
 Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
-`ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、解析类型并创建工具实例。
+`ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、找到全部工具类型并创建工具实例。
 配置和工具集成员只读；修改快照后需要重启 Backend。当前没有在运行时注册或修改
 工具集成员的命令。
 
