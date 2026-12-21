@@ -19,7 +19,9 @@ public sealed class ToolcallServiceTests : IDisposable
     {
         var services = new ServiceCollection();
         services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
-        services.AddSingleton<BackendOutputService>();
+        var output = new TestEventOutput();
+        services.AddSingleton(output);
+        services.AddSingleton(output.Output);
         services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddScoped<SessionFileService>();
@@ -48,7 +50,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
-        var events = provider.GetRequiredService<GlobalEventService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
         var tools = provider.GetRequiredService<ToolcallService>();
         provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
 
@@ -111,7 +113,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
-        var events = provider.GetRequiredService<GlobalEventService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
         var tools = provider.GetRequiredService<ToolcallService>();
         provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
 

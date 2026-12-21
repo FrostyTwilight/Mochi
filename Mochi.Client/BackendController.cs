@@ -154,7 +154,6 @@ namespace Mochi.Client
             _process = process;
             _stderrTask = process.StandardError.ReadToEndAsync();
             await channel.ConnectAsync(process, cancellationToken);
-            await SendCoreAsync<bool>("SetHumanOutput", ["false"], cancellationToken);
             return await SendCoreAsync<BackendStatus>(
                 "GetBackendStatus", [], cancellationToken);
         }

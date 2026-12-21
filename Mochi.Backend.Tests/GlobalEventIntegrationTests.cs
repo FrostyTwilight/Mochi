@@ -6,7 +6,7 @@ namespace Mochi.Backend.Tests;
 public sealed class GlobalEventIntegrationTests
 {
     [Fact]
-    public async Task MessageAndSessionEventsSurviveSessionSwitchAndCanBeCleared()
+    public async Task MessageAndSessionEventsStreamAcrossSessionSwitch()
     {
         using var workspace = new TestWorkspace();
         await using var backend = BackendProcess.Start(workspace);
@@ -15,9 +15,7 @@ public sealed class GlobalEventIntegrationTests
             .GetProperty("ok").GetInt32());
         var secondSession = GetSessionId(await backend.SendAsync("CreateSession"));
 
-        var response = await backend.SendAsync("QueryGlobalEvents", "100");
-        Assert.Equal(1, response.GetProperty("ok").GetInt32());
-        var events = response.GetProperty("result").EnumerateArray().ToArray();
+        var events = await backend.DrainEventsAsync();
         Assert.Equal(new[]
         {
             (int)GlobalEvent.EventKind.SessionLoaded,
@@ -29,11 +27,6 @@ public sealed class GlobalEventIntegrationTests
         Assert.Equal("first message",
             events[1].GetProperty("Message").GetProperty("Content").GetString());
         Assert.Equal(secondSession, events[2].GetProperty("SessionId").GetString());
-
-        Assert.Equal(1, (await backend.SendAsync("ClearGlobalEvents"))
-            .GetProperty("ok").GetInt32());
-        var cleared = await backend.SendAsync("QueryGlobalEvents", "100");
-        Assert.Empty(cleared.GetProperty("result").EnumerateArray());
     }
 
     private static string GetSessionId(JsonElement response)

@@ -18,7 +18,9 @@ public sealed class SessionManagerServiceTests : IDisposable
         services.AddLogging();
         services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<AppGlobalContext>();
-        services.AddSingleton<BackendOutputService>();
+        var output = new TestEventOutput();
+        services.AddSingleton(output);
+        services.AddSingleton(output.Output);
         services.AddSingleton<GlobalEventService>();
         services.AddSingleton<BackendStateService>();
         services.AddSingleton<SessionCatalogService>();
@@ -35,7 +37,7 @@ public sealed class SessionManagerServiceTests : IDisposable
         await using var secondProvider = CreateProvider();
         var first = firstProvider.GetRequiredService<SessionManagerService>();
         var second = secondProvider.GetRequiredService<SessionManagerService>();
-        var firstEvents = firstProvider.GetRequiredService<GlobalEventService>();
+        var firstEvents = firstProvider.GetRequiredService<TestEventOutput>();
         var cancellationToken = TestContext.Current.CancellationToken;
         var firstSession = await first.CreateSessionAsync(cancellationToken);
         Assert.True(firstEvents.TryDequeue(out var loaded));

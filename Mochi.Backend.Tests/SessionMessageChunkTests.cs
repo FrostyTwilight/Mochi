@@ -20,7 +20,9 @@ public sealed class SessionMessageChunkTests : IDisposable
             config.DataRoot = _workspace.DataRoot;
             config.AutoFlushChunkTime = autoFlushChunkTime;
         });
-        services.AddSingleton<BackendOutputService>();
+        var output = new TestEventOutput();
+        services.AddSingleton(output);
+        services.AddSingleton(output.Output);
         services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddScoped<SessionFileService>();
@@ -34,7 +36,7 @@ public sealed class SessionMessageChunkTests : IDisposable
     {
         await using var provider = CreateProvider();
         var messages = OpenSession(provider);
-        var events = provider.GetRequiredService<GlobalEventService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
         var parent = new Message
         {
             Kind = Message.MessageKind.Assistant,
@@ -93,7 +95,7 @@ public sealed class SessionMessageChunkTests : IDisposable
     {
         await using var provider = CreateProvider();
         var messages = OpenSession(provider);
-        var events = provider.GetRequiredService<GlobalEventService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
         var parent = new Message
         {
             Kind = Message.MessageKind.Assistant,
@@ -128,7 +130,7 @@ public sealed class SessionMessageChunkTests : IDisposable
     {
         await using var provider = CreateProvider(autoFlushChunkTime: 0);
         var messages = OpenSession(provider);
-        var events = provider.GetRequiredService<GlobalEventService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
         var parent = new Message
         {
             Kind = Message.MessageKind.Assistant,

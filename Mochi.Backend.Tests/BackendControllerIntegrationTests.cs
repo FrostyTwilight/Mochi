@@ -237,9 +237,10 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);
-        Assert.Contains("QueryGlobalEvents", commands);
-        Assert.Contains("ClearGlobalEvents", commands);
         Assert.Contains("AddCompactText", commands);
+        Assert.DoesNotContain("SetHumanOutput", commands);
+        Assert.DoesNotContain("QueryGlobalEvents", commands);
+        Assert.DoesNotContain("ClearGlobalEvents", commands);
 
         var metadata = await controller.SendAsync<SessionMetadata>(
             "GetMetadata", cancellationToken);
@@ -344,7 +345,7 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
-    public async Task ControllerReceivesPushedEventsWithoutManualQuery()
+    public async Task ControllerReceivesPushedEvents()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -357,34 +358,6 @@ public sealed class BackendControllerIntegrationTests
         var loaded = await WaitForEventAsync(controller,
             GlobalEvent.EventKind.SessionLoaded, cancellationToken);
         Assert.Equal(sessionId, loaded.SessionId);
-
-        var queued = await controller.SendAsync<GlobalEvent[]>(
-            "QueryGlobalEvents", ["100"], cancellationToken);
-        Assert.Empty(queued);
-    }
-
-    [Fact]
-    public async Task SwitchingToPushedOutputFlushesQueuedEvents()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var workspace = new TestWorkspace();
-        await using var controller = CreateController(
-            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
-        await controller.StartAsync(cancellationToken);
-        Assert.True(await controller.SendAsync<bool>(
-            "SetHumanOutput", ["true"], cancellationToken));
-
-        var sessionId = await controller.SendAsync<string>(
-            "CreateSession", cancellationToken);
-        Assert.False(controller.GlobalEvents.TryRead(out _));
-
-        await controller.SendAsync<bool>(
-            "SetHumanOutput", ["false"], cancellationToken);
-        var loaded = await WaitForEventAsync(controller,
-            GlobalEvent.EventKind.SessionLoaded, cancellationToken);
-        Assert.Equal(sessionId, loaded.SessionId);
-        Assert.Empty(await controller.SendAsync<GlobalEvent[]>(
-            "QueryGlobalEvents", ["100"], cancellationToken));
     }
 
     [Fact]

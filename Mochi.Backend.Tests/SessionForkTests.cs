@@ -232,9 +232,8 @@ public sealed class SessionForkTests
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (true)
         {
-            var response = await backend.SendAsync("QueryGlobalEvents", "100");
-            Assert.Equal(1, response.GetProperty("ok").GetInt32());
-            if (response.GetProperty("result").EnumerateArray().Any(ev =>
+            var events = await backend.DrainEventsAsync();
+            if (events.Any(ev =>
                     ev.GetProperty("Kind").GetInt32() == (int)kind))
             {
                 return;

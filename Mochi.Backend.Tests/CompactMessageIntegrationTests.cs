@@ -79,9 +79,8 @@ public sealed class CompactMessageIntegrationTests
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (true)
         {
-            var response = await backend.SendAsync("QueryGlobalEvents", "100");
-            Assert.Equal(1, response.GetProperty("ok").GetInt32());
-            if (response.GetProperty("result").EnumerateArray().Any(x =>
+            var events = await backend.DrainEventsAsync();
+            if (events.Any(x =>
                     x.GetProperty("Kind").GetInt32() ==
                         (int)GlobalEvent.EventKind.ChatFrameFinished))
             {

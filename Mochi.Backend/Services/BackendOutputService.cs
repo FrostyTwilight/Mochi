@@ -6,10 +6,10 @@ namespace Mochi.Backend.Services
 {
     internal sealed class BackendOutputService
     {
+        private static readonly JsonSerializerOptions JsonOptions = new();
+
         private readonly Lock _gate = new();
         private TextWriter? _writer;
-        private bool _humanReadable = true;
-        private JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
         public void Attach(TextWriter writer)
         {
@@ -27,28 +27,15 @@ namespace Mochi.Backend.Services
             }
         }
 
-        public void SetHumanReadable(bool humanReadable)
+        public void WriteEvent(GlobalEvent ev)
         {
             lock (_gate)
             {
-                _humanReadable = humanReadable;
-                _jsonOptions = new(_jsonOptions)
+                if (_writer is null)
                 {
-                    WriteIndented = humanReadable
-                };
-            }
-        }
-
-        public bool TryPushEvent(GlobalEvent ev)
-        {
-            lock (_gate)
-            {
-                if (!_humanReadable && _writer is not null)
-                {
-                    BackendProtocol.WriteEvent(_writer, ev, _jsonOptions);
-                    return true;
+                    return;
                 }
-                return false;
+                BackendProtocol.WriteEvent(_writer, ev, JsonOptions);
             }
         }
 
@@ -56,7 +43,7 @@ namespace Mochi.Backend.Services
         {
             lock (_gate)
             {
-                BackendProtocol.WriteResult(GetWriter(), result, _jsonOptions);
+                BackendProtocol.WriteResult(GetWriter(), result, JsonOptions);
             }
         }
 
@@ -64,7 +51,7 @@ namespace Mochi.Backend.Services
         {
             lock (_gate)
             {
-                BackendProtocol.WriteError(GetWriter(), exception, _jsonOptions);
+                BackendProtocol.WriteError(GetWriter(), exception, JsonOptions);
             }
         }
 

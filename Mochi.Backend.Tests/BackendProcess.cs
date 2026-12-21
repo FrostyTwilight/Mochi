@@ -12,6 +12,7 @@ internal sealed class BackendProcess : IAsyncDisposable
     private readonly Process _process;
     private readonly StreamWriter _input;
     private readonly Task<string> _stderr;
+    private readonly List<JsonElement> _events = [];
     private bool _closed;
 
     public static string ExecutablePath
@@ -112,7 +113,17 @@ internal sealed class BackendProcess : IAsyncDisposable
                 {
                     continue;
                 }
-                break;
+
+                using var document = JsonDocument.Parse(response.ToString());
+                var message = document.RootElement;
+                if (message.GetProperty("type").GetString() ==
+                    BackendMessageTypes.Event)
+                {
+                    _events.Add(message.GetProperty("event").Clone());
+                    response.Clear();
+                    continue;
+                }
+                return message.Clone();
             }
 
             if (response.Length > 0)
@@ -121,9 +132,14 @@ internal sealed class BackendProcess : IAsyncDisposable
             }
             response.Append(line);
         }
+    }
 
-        using var document = JsonDocument.Parse(response.ToString());
-        return document.RootElement.Clone();
+    public async Task<JsonElement[]> DrainEventsAsync()
+    {
+        await SendAsync("GetBackendStatus");
+        var events = _events.ToArray();
+        _events.Clear();
+        return events;
     }
 
     public async Task StopAsync(bool kill = false)

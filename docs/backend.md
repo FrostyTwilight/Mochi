@@ -248,17 +248,10 @@ false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true �
 
 ## 全局事件
 
-Backend 有一条由所有 Session 共享的事件流。默认的人类可读模式下（`SetHumanOutput
-true`），事件会排队等待手动检查。使用带数量的 `QueryGlobalEvents` 出队至多指定
-数量的事件，使用 `ClearGlobalEvents` 丢弃仍在队列中的全部事件。两个命令在 Backend
-空闲时也可用，且不受切换 Session 影响。已经为已关闭 Session 排队的事件仍会保留，
-并保留该 Session 的 ID。
-
-在非人类可读模式下（`SetHumanOutput false`，由 `BackendController` 在 `StartAsync`
-期间设置），Backend 会将每个事件作为单独的 JSON 消息推送到输出通道，而不是排队。
-从人类可读模式切换到非人类可读模式时，会先推送所有已排队的事件。
-`BackendController.GlobalEvents` 以 `ChannelReader<GlobalEvent>` 的形式暴露推送的
-事件；请在 `StartAsync` 返回后读取它。
+Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事件作为单独的 JSON
+消息推送到输出通道。`BackendController.GlobalEvents` 以 `ChannelReader<GlobalEvent>`
+的形式暴露推送的事件；请在 `StartAsync` 返回后读取它。已经为已关闭 Session 发出
+的事件仍会保留该 Session 的 ID。
 
 每个事件都有数值型 `Kind`、`SessionId`、`CreatedAt`，以及与事件类型相关的载荷字段。
 错误事件携带 `Error` 对象，其结构与命令错误相同。事件类型如下：
@@ -323,10 +316,9 @@ await using (var controller = new BackendController(options))
 建立和协议 I/O，控制器只负责进程生命周期和快照处理。未设置任一通道环境变量而直接
 启动的 Backend 仍使用 stdin/stdout。
 
-`StartAsync` 在快照文件不存在时写入默认配置快照，启动 Backend，通过
-`SetHumanOutput` 关闭人类可读输出，并返回其状态。`SendAsync<T>` 等待并反序列化
-命令响应，同时将推送的事件交付给 `GlobalEvents`。`StopAsync` 和 `DisposeAsync`
-释放进程。命令会被串行化，同一时刻只有一个命令在途。
+`StartAsync` 在快照文件不存在时写入默认配置快照，启动 Backend，并返回其状态。
+`SendAsync<T>` 等待并反序列化命令响应，同时将推送的事件交付给 `GlobalEvents`。
+`StopAsync` 和 `DisposeAsync` 释放进程。命令会被串行化，同一时刻只有一个命令在途。
 
 `StartAsync` 或 `SendAsync<T>` 的取消令牌被触发时（包括等待命令串行门或命令执行
 期间），控制器会停止 Backend 进程后再重新抛出取消异常。控制器不能继续使用，之后

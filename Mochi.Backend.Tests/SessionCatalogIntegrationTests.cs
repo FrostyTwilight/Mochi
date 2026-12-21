@@ -396,8 +396,8 @@ public sealed class SessionCatalogIntegrationTests
         var requestId = response.GetProperty("result").GetString()!;
         Assert.True(Guid.TryParseExact(requestId, "N", out _));
         await WaitForAsync(() => model.RequestCount >= 1, cancellationToken);
-        var before = await backend.SendAsync("QueryGlobalEvents", "100");
-        Assert.DoesNotContain(before.GetProperty("result").EnumerateArray(), ev =>
+        var before = await backend.DrainEventsAsync();
+        Assert.DoesNotContain(before, ev =>
             ev.GetProperty("Kind").GetInt32() ==
                 (int)GlobalEvent.EventKind.TemporaryChatFinished);
 
@@ -629,10 +629,7 @@ public sealed class SessionCatalogIntegrationTests
         var collected = new List<JsonElement>();
         await WaitForAsync(async () =>
         {
-            var events = await backend.SendAsync("QueryGlobalEvents", "100");
-            Assert.Equal(1, events.GetProperty("ok").GetInt32());
-            collected.AddRange(events.GetProperty("result").EnumerateArray()
-                .Select(x => x.Clone()));
+            collected.AddRange(await backend.DrainEventsAsync());
             return collected.Count(x => x.GetProperty("Kind").GetInt32() == (int)kind)
                 >= count;
         }, cancellationToken);

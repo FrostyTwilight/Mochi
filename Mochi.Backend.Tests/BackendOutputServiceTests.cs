@@ -14,7 +14,6 @@ public sealed class BackendOutputServiceTests
         var output = new BackendOutputService();
         output.Attach(writer);
         var events = new GlobalEventService(output);
-        events.SetHumanReadable(false);
 
         var cancellationToken = TestContext.Current.CancellationToken;
         var tasks = new List<Task>();

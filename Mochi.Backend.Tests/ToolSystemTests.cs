@@ -214,7 +214,8 @@ public sealed class ToolSystemTests : IDisposable
         var file = provider.GetRequiredService<SessionFileService>();
         file.SetId(Guid.NewGuid().ToString("N"));
         var metadata = provider.GetRequiredService<SessionMetadataService>();
-        var events = new GlobalEventService(new BackendOutputService());
+        var output = new TestEventOutput();
+        var events = new GlobalEventService(output.Output);
         var tool = new EmittingTool();
         var registry = CreateRegistry(tool);
         registry.SetEnabled(["emit_custom"], true);
@@ -226,13 +227,13 @@ public sealed class ToolSystemTests : IDisposable
             cancellationToken);
 
         Assert.Equal("emitted", result);
-        Assert.True(events.TryDequeue(out var emitted));
+        Assert.True(output.TryDequeue(out var emitted));
         Assert.Equal(GlobalEvent.EventKind.Custom, emitted.Kind);
         Assert.Equal(file.SessionId, emitted.SessionId);
         Assert.Equal("progress", emitted.CustomType);
         Assert.Equal("call-1", emitted.CustomId);
         Assert.Equal("50%", emitted.CustomPayload);
-        Assert.False(events.TryDequeue(out _));
+        Assert.False(output.TryDequeue(out _));
     }
 
     private static Message Call(string name, string arguments,

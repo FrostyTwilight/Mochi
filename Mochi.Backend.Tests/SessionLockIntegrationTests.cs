@@ -18,8 +18,8 @@ public sealed class SessionLockIntegrationTests
         var error = failure.GetProperty("error");
         Assert.EndsWith("IOException", error.GetProperty("Type").GetString());
         Assert.NotEmpty(error.GetProperty("Message").GetString()!);
-        var events = await second.SendAsync("QueryGlobalEvents", "100");
-        var loadFailed = Assert.Single(events.GetProperty("result").EnumerateArray(),
+        var events = await second.DrainEventsAsync();
+        var loadFailed = Assert.Single(events,
             ev => ev.GetProperty("Kind").GetInt32() ==
                 (int)GlobalEvent.EventKind.SessionLoadFailed);
         Assert.Equal(firstSession, loadFailed.GetProperty("SessionId").GetString());
