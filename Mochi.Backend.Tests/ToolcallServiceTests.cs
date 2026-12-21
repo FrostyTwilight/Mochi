@@ -351,6 +351,49 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetPendingToolcallsReturnsOnlyActiveHistoryToolcalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+
+        await AppendToolcallAsync(messages, "before-compact");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Compact,
+            Content = "summary"
+        });
+        await AppendToolcallAsync(
+            messages, "broken", isBroken: true);
+        var completedId = await AppendToolcallAsync(messages, "completed");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = completedId,
+            Content = "done"
+        });
+        var brokenResultId = await AppendToolcallAsync(messages, "broken-result");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = brokenResultId,
+            Content = "ignored",
+            IsBroken = true
+        });
+        var activeId = await AppendToolcallAsync(messages, "active");
+        var messageCount = await messages.GetMessagesCountAsync();
+
+        var pending = (List<Message>)(await new GetPendingToolcallsCommand(messages)
+            .Execute(TextWriter.Null, cancellationToken))!;
+
+        Assert.Equal([brokenResultId, activeId],
+            pending.Select(message => message.ToolCallId));
+        Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
+    }
+
+    [Fact]
     public async Task RunAppendsEachResultBeforeExecutingTheNextToolcall()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -435,14 +478,16 @@ public sealed class ToolcallServiceTests : IDisposable
         SessionMessageManagerService messages,
         string toolCallId,
         string functionName = "echo",
-        string arguments = """{"text":"ok"}""")
+        string arguments = """{"text":"ok"}""",
+        bool isBroken = false)
     {
         var message = new Message
         {
             Kind = Message.MessageKind.Toolcall,
             ToolCallId = toolCallId,
             ToolCallFuncName = functionName,
-            ToolCallFuncArgs = arguments
+            ToolCallFuncArgs = arguments,
+            IsBroken = isBroken
         };
         await messages.AppendMessageAsync(message);
         return message.ToolCallId!;

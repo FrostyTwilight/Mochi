@@ -172,6 +172,9 @@ broken `ToolcallResult`。所有 ID 都会在追加任何结果之前完成校�
 `Content` 为 `Tool call was cancelled by the frontend.`，并返回这些结果；没有待处理
 调用时返回空数组。该命令不会执行工具，也不会修改 compact 之前或 broken 的工具调用。
 
+无参数的 `GetPendingToolcalls` 返回当前有效历史中所有尚未处理的工具调用，筛选规则与
+`CancelToolcalls` 相同，按消息顺序排列；没有待处理调用时返回空数组。
+
 所有工具默认禁用。使用 `EnableTool` 或 `DisableTool` 启用或禁用一个或多个工具：
 
 ```text
