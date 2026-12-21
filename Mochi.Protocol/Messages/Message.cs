@@ -17,7 +17,8 @@ namespace Mochi.Protocol.Messages
             ServerToolCall,
             ToolcallResult,
             Reminder,
-            Annotation
+            Annotation,
+            Compact
         }
 
         public enum MessageContentKind

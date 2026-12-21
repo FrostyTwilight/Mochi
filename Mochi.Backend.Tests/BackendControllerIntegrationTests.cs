@@ -187,6 +187,7 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("DenyToolcall", commands);
         Assert.Contains("QueryGlobalEvents", commands);
         Assert.Contains("ClearGlobalEvents", commands);
+        Assert.Contains("AddCompactText", commands);
 
         var metadata = await controller.SendAsync<SessionMetadata>(
             "GetMetadata", cancellationToken);

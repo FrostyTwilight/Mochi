@@ -13,8 +13,11 @@ namespace Mochi.Backend.Models.Databases
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.Entity<Message>()
-                .HasIndex(x => new { x.ToolCallId, x.Kind });
+            modelBuilder.Entity<Message>(entity =>
+            {
+                entity.HasIndex(x => new { x.ToolCallId, x.Kind });
+                entity.HasIndex(x => new { x.Kind, x.Id });
+            });
         }
     }
 }

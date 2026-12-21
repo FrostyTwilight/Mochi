@@ -48,6 +48,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     database.Database.ExecuteSqlRaw(
                         "CREATE INDEX IF NOT EXISTS IX_Messages_ToolCallId_Kind " +
                         "ON Messages (ToolCallId, Kind)");
+                    database.Database.ExecuteSqlRaw(
+                        "CREATE INDEX IF NOT EXISTS IX_Messages_Kind_Id " +
+                        "ON Messages (Kind, Id)");
                 });
 
             _autoRefresh.Start();
@@ -148,6 +151,16 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 database.Messages.AsNoTracking()
                     .Where(x => x.Id > id && !x.IsDeleted)
                     .ToList());
+        }
+
+        public Task<long?> GetLastCompactMessageIdAsync()
+        {
+            return _database.InvokeAsync(database => database.Messages
+                .AsNoTracking()
+                .Where(x => x.Kind == Message.MessageKind.Compact && !x.IsDeleted)
+                .OrderByDescending(x => x.Id)
+                .Select(x => (long?)x.Id)
+                .FirstOrDefault());
         }
 
         public Task FlushMessageChunksAsync()

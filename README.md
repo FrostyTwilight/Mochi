@@ -110,6 +110,19 @@ appends the returned `ToolcallResult` message. `DenyToolcall` appends a denied
 `ToolcallResult` message. Both commands return the appended result message and
 fail if the toolcall is missing or already has a result.
 
+## Compact messages
+
+`AddCompactText` appends a `Compact` message whose `Content` is the compacted
+conversation history. The original messages stay in the session; only the chat
+messages built for the model are affected. A compact message is sent as a system
+message and clears every chat message built before it.
+
+The first chat build in a session scope starts from the latest non-deleted
+compact message instead of loading the whole history. Later builds process only
+new messages; if a new compact message appears, the previously built chat
+messages are discarded when it is encountered. Without a compact message, the
+first build starts from the first message.
+
 ## Global events
 
 The backend has one FIFO event queue shared by all sessions. Use

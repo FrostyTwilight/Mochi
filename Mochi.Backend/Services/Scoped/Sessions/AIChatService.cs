@@ -53,6 +53,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             await _messages.FlushMessageChunksAsync();
 
+            if (lastSyncId == -1)
+            {
+                var lastCompactId = await _messages.GetLastCompactMessageIdAsync();
+                if (lastCompactId is not null)
+                {
+                    lastSyncId = lastCompactId.Value - 1;
+                }
+            }
+
             var messages = (await _messages.GetMessagesAfterAsync(lastSyncId))
                             .OrderBy(x => x.Id)
                             .ToList();
@@ -173,6 +182,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     {
                         Role = "latest_reminder",
                         Content = msg.Content
+                    });
+                }
+                else if (msg.Kind == Message.MessageKind.Compact)
+                {
+                    _chatMessages.Clear();
+                    _chatMessages.Add(new()
+                    {
+                        Role = "system",
+                        Content = new(msg.Content ?? "")
                     });
                 }
                 else
