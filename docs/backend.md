@@ -45,12 +45,16 @@ true。此标记为 true 时，`QueueRunFrame` 和 `UserAsk` 会在本地失败�
 
 会话表存储在 `<data>/sessions.db`（SQLite，表名 `Sessions`），包含每个 Session 的
 `SessionId`、`SummaryName`、`Workspace`、`CreatedAt` 和 `IsInvalid`。Session 创建、
-打开或通过 Backend 修改元数据时会添加或更新条目。表结构发生变化时会丢弃该表，并在
-Session 打开时重新填充条目。
+打开或通过 Backend 修改元数据时会添加或更新条目。目录数据库不存在、schema 版本文件
+不存在或版本变化时会重建目录：扫描 `<data>/sessions/` 下所有 Session 目录的
+`metadata.json`，把有效的元数据写入目录后才写入当前 schema 版本。Session 目录名必须
+是规范形式的小写 32 位十六进制 GUID；目录名不符合约定，或缺少 `metadata.json`、JSON
+无法解析、`SessionId` 与目录名不一致、`SummaryName` 或 `Workspace` 为 null、
+`CreatedAt` 不大于零的 Session 会被跳过，不影响其他 Session。
 
-使用 `QuerySessions` 命令查询该表。它只读取数据库，不会扫描或核对磁盘上的
-`metadata.json` 文件。不带参数时按创建时间从新到旧列出所有 Session。带名称参数时
-返回摘要包含该文本的 Session，匹配时忽略大小写。
+使用 `QuerySessions` 命令查询该表。平时它只读取数据库，不会扫描或核对磁盘上的
+`metadata.json` 文件；只有上述重建时才读取全部 `metadata.json`。不带参数时按创建时间
+从新到旧列出所有 Session。带名称参数时返回摘要包含该文本的 Session，匹配时忽略大小写。
 
 ```text
 QuerySessions

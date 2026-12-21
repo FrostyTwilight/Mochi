@@ -34,6 +34,14 @@ public sealed class SessionCatalogTests : IDisposable
             SessionMetadataFile.FileName);
     }
 
+    private async Task WriteMetadataAsync(string sessionId, string json,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.Combine(
+            _workspace.DataRoot, "sessions", sessionId));
+        await File.WriteAllTextAsync(GetMetadataPath(sessionId), json, cancellationToken);
+    }
+
     private async Task<SessionMetadata> ReadMetadataAsync(string sessionId)
     {
         return JsonSerializer.Deserialize<SessionMetadata>(
@@ -158,7 +166,7 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task OutdatedCatalogSchemaIsRecreatedEmptyUntilSessionIsReopened()
+    public async Task OutdatedCatalogSchemaIsRebuiltFromMetadata()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provider = CreateProvider();
@@ -174,14 +182,14 @@ public sealed class SessionCatalogTests : IDisposable
 
         await using var rebuiltProvider = CreateProvider();
         var reopenedManager = rebuiltProvider.GetRequiredService<SessionManagerService>();
-        Assert.Empty(await reopenedManager.QuerySessionsAsync(
-            cancellationToken: cancellationToken));
-
-        await reopenedManager.OpenSessionAsync(sessionId, cancellationToken);
         var session = Assert.Single(
             await reopenedManager.QuerySessionsAsync(cancellationToken: cancellationToken));
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("/workspaces/garden", session.Workspace);
+
+        await reopenedManager.OpenSessionAsync(sessionId, cancellationToken);
+        Assert.Equal(sessionId, Assert.Single(await reopenedManager.QuerySessionsAsync(
+            cancellationToken: cancellationToken)).SessionId);
     }
 
     [Fact]
@@ -196,8 +204,9 @@ public sealed class SessionCatalogTests : IDisposable
         await File.WriteAllTextAsync(
             Path.Combine(_workspace.DataRoot, "sessions.db.schema"), "1", cancellationToken);
 
-        Assert.Empty(await manager.QuerySessionsAsync(
+        var rebuilt = Assert.Single(await manager.QuerySessionsAsync(
             cancellationToken: cancellationToken));
+        Assert.Equal(sessionId, rebuilt.SessionId);
 
         await manager.OpenSessionAsync(sessionId, cancellationToken);
         Assert.Equal(sessionId, Assert.Single(
@@ -275,7 +284,7 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingCatalogIsRecreatedEmptyUntilSessionIsOpened()
+    public async Task MissingCatalogIsRebuiltFromMetadata()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provider = CreateProvider();
@@ -291,14 +300,75 @@ public sealed class SessionCatalogTests : IDisposable
 
         await using var rebuiltProvider = CreateProvider();
         var rebuiltManager = rebuiltProvider.GetRequiredService<SessionManagerService>();
-        Assert.Empty(await rebuiltManager.QuerySessionsAsync(
-            cancellationToken: cancellationToken));
-
-        await rebuiltManager.OpenSessionAsync(sessionId, cancellationToken);
         var session = Assert.Single(
             await rebuiltManager.QuerySessionsAsync("garden", cancellationToken));
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("Garden planning", session.SummaryName);
+    }
+
+    [Fact]
+    public async Task CatalogRebuildSkipsInvalidSessionIdsAndMetadata()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provider = CreateProvider();
+        var manager = provider.GetRequiredService<SessionManagerService>();
+        var validId = await manager.CreateSessionAsync(cancellationToken);
+        var validMetadata = await manager.GetMetadataAsync(cancellationToken);
+        validMetadata.SummaryName = "Valid session";
+        await manager.SetMetadataAsync(validMetadata, cancellationToken);
+        await provider.DisposeAsync();
+
+        await WriteMetadataAsync("not-a-session-id",
+            JsonSerializer.Serialize(new SessionMetadata
+            {
+                SessionId = "not-a-session-id",
+                SummaryName = "Invalid id",
+                CreatedAt = 1_000
+            }), cancellationToken);
+
+        var invalidJsonId = Guid.NewGuid().ToString("N");
+        await WriteMetadataAsync(invalidJsonId, "{ not valid json", cancellationToken);
+
+        var mismatchedId = Guid.NewGuid().ToString("N");
+        await WriteMetadataAsync(mismatchedId,
+            JsonSerializer.Serialize(new SessionMetadata
+            {
+                SessionId = Guid.NewGuid().ToString("N"),
+                SummaryName = "Mismatched id",
+                CreatedAt = 1_000
+            }), cancellationToken);
+
+        var nullSummaryId = Guid.NewGuid().ToString("N");
+        await WriteMetadataAsync(nullSummaryId,
+            JsonSerializer.Serialize(new SessionMetadata
+            {
+                SessionId = nullSummaryId,
+                SummaryName = null!,
+                CreatedAt = 1_000
+            }), cancellationToken);
+
+        var zeroCreatedAtId = Guid.NewGuid().ToString("N");
+        await WriteMetadataAsync(zeroCreatedAtId,
+            JsonSerializer.Serialize(new SessionMetadata
+            {
+                SessionId = zeroCreatedAtId,
+                SummaryName = "No creation time"
+            }), cancellationToken);
+
+        Directory.CreateDirectory(Path.Combine(
+            _workspace.DataRoot, "sessions", Guid.NewGuid().ToString("N")));
+
+        await File.WriteAllTextAsync(
+            Path.Combine(_workspace.DataRoot, "sessions.db.schema"), "1", cancellationToken);
+
+        await using var rebuiltProvider = CreateProvider();
+        var sessions = await rebuiltProvider
+            .GetRequiredService<SessionManagerService>()
+            .QuerySessionsAsync(cancellationToken: cancellationToken);
+
+        var session = Assert.Single(sessions);
+        Assert.Equal(validId, session.SessionId);
+        Assert.Equal("Valid session", session.SummaryName);
     }
 
     public void Dispose()

@@ -10,13 +10,14 @@ namespace Mochi.Backend.Services
 {
     /// <summary>
     /// Persists the session table in &lt;data&gt;/sessions.db. The table is populated
-    /// when sessions are created, opened, or their metadata is updated.
+    /// when sessions are created, opened, or their metadata is updated, and rebuilt
+    /// from every metadata.json when the catalog is missing or its schema changes.
     /// </summary>
     internal sealed class SessionCatalogService
     {
-        // The catalog is derived from metadata.json, so a schema change discards it.
-        // Sessions repopulate their entries when they are opened or their metadata is updated.
-        private const string CatalogSchemaVersion = "3";
+        // The catalog is derived from metadata.json, so a schema change discards it
+        // and rebuilds it from every metadata.json on disk.
+        private const string CatalogSchemaVersion = "4";
 
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
@@ -192,7 +193,8 @@ namespace Mochi.Backend.Services
         {
             var databasePath = Path.Combine(_dataRoot, "sessions.db");
             var versionPath = databasePath + ".schema";
-            var rebuild = !File.Exists(versionPath) ||
+            var rebuild = !File.Exists(databasePath) ||
+                !File.Exists(versionPath) ||
                 File.ReadAllText(versionPath) != CatalogSchemaVersion;
             if (rebuild)
             {
@@ -206,10 +208,50 @@ namespace Mochi.Backend.Services
             await database.Database.EnsureCreatedAsync(cancellationToken);
             if (rebuild)
             {
-                // The version is written last so an interrupted rebuild is retried instead
-                // of leaving an empty catalog that looks current.
+                await LoadMetadataAsync(database, cancellationToken);
+                // The version is written last so an interrupted rebuild is retried
+                // instead of leaving an incomplete catalog that looks current.
                 File.WriteAllText(versionPath, CatalogSchemaVersion);
             }
+        }
+
+        private async Task LoadMetadataAsync(SessionCatalogContext database,
+            CancellationToken cancellationToken)
+        {
+            if (!Directory.Exists(_sessionsRoot))
+            {
+                return;
+            }
+
+            foreach (var directory in Directory.EnumerateDirectories(_sessionsRoot))
+            {
+                var path = Path.Combine(directory, SessionMetadataFile.FileName);
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                var sessionId = Path.GetFileName(directory);
+                if (!IsSessionId(sessionId))
+                {
+                    continue;
+                }
+
+                var metadata = await SessionMetadataFile.TryReadCatalogEntryAsync(
+                    path, sessionId, cancellationToken);
+                if (metadata is not null)
+                {
+                    database.Sessions.Add(metadata);
+                }
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
+        private static bool IsSessionId(string value)
+        {
+            return Guid.TryParseExact(value, "N", out var sessionId) &&
+                sessionId.ToString("N") == value;
         }
     }
 }

@@ -16,6 +16,41 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public static async Task<SessionMetadata> ReadAsync(string path, string sessionId,
             CancellationToken cancellationToken)
         {
+            var metadata = await DeserializeAsync(path, cancellationToken);
+            metadata.SessionId = sessionId;
+            return metadata;
+        }
+
+        /// <summary>
+        /// Reads metadata for the catalog rebuild. Returns null when the file is
+        /// missing required values or belongs to a different session.
+        /// </summary>
+        public static async Task<SessionMetadata?> TryReadCatalogEntryAsync(string path,
+            string sessionId, CancellationToken cancellationToken)
+        {
+            SessionMetadata metadata;
+            try
+            {
+                metadata = await DeserializeAsync(path, cancellationToken);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+
+            if (metadata.SessionId != sessionId ||
+                metadata.SummaryName is null ||
+                metadata.Workspace is null ||
+                metadata.CreatedAt <= 0)
+            {
+                return null;
+            }
+            return metadata;
+        }
+
+        private static async Task<SessionMetadata> DeserializeAsync(string path,
+            CancellationToken cancellationToken)
+        {
             string json;
             await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, 4096,
@@ -25,9 +60,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 json = await reader.ReadToEndAsync(cancellationToken);
             }
 
-            var metadata = JsonSerializer.Deserialize<SessionMetadata>(json, JsonOptions)!;
-            metadata.SessionId = sessionId;
-            return metadata;
+            return JsonSerializer.Deserialize<SessionMetadata>(json, JsonOptions)
+                ?? throw new JsonException("The metadata file contains no session metadata.");
         }
 
         public static async Task WriteAsync(string path, SessionMetadata metadata,
