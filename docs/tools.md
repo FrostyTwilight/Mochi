@@ -1,8 +1,9 @@
 # 工具扩展
 
-Backend 中的工具位于 `Mochi.Backend/Services/Tools`。工具实例、`ToolRegistry` 和
-`ToolExecutor` 都是 Session 作用域的；`ChatFrameService` 会把注册的工具定义随聊天
-补全请求发送给模型。`TemporaryChat` 不发送工具定义。
+工具契约位于 `Mochi.Backend/Abstractions`，命名空间为 `Mochi.Backend.Abstractions`；
+工具实现、注册表和执行器位于 `Mochi.Backend/Services/Tools`。工具实例、
+`ToolRegistry` 和 `ToolExecutor` 都是 Session 作用域的；`ChatFrameService` 会把注册
+的工具定义随聊天补全请求发送给模型。`TemporaryChat` 不发送工具定义。
 
 ## 定义工具
 

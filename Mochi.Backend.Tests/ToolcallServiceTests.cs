@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Abstractions;
 using Mochi.Backend.Commands.Sessions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;

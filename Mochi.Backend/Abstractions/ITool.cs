@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Mochi.Backend.Services.Tools
+namespace Mochi.Backend.Abstractions
 {
     internal interface ITool
     {
