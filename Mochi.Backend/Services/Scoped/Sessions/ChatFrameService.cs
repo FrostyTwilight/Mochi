@@ -1,6 +1,7 @@
 using DeepSeek;
 using DeepSeek.Chat;
 using Microsoft.Extensions.Options;
+using Mochi.Backend.Services;
 using Mochi.Protocol.Backend;
 using System.ClientModel;
 
@@ -64,7 +65,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
-        public async Task QueueRunFrameAsync(CancellationToken cancellationToken)
+        public async Task QueueRunFrameAsync(ChatReasoningEffort thinking,
+            CancellationToken cancellationToken)
         {
             await StopFrameAsync();
             await _metadata.EnsureValidAsync(cancellationToken);
@@ -83,6 +85,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var stream = _chat.CompleteChatStreaming(new()
             {
                 Messages = chatMessages,
+                ReasoningEffort = thinking,
                 // DeepSeek returns the conversation title alongside the first answer.
                 // Keep requesting it until a non-empty title is stored.
                 Title = titleRequested ? new() { Enabled = true } : null,

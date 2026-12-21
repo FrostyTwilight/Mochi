@@ -140,6 +140,7 @@ public sealed class SessionCatalogIntegrationTests
                 (int)Message.MessageKind.Assistant);
         Assert.Equal("stop", assistant.GetProperty("FinishReason").GetString());
         Assert.False(assistant.GetProperty("IsBroken").GetBoolean());
+        Assert.Contains("\"reasoning_effort\":\"low\"", model.RequestBodies[0]);
         var flushed = Assert.Single(events, ev =>
             ev.GetProperty("Kind").GetInt32() ==
                 (int)GlobalEvent.EventKind.MessageChunkFlushed);
@@ -217,6 +218,24 @@ public sealed class SessionCatalogIntegrationTests
             .GetProperty("ok").GetInt32());
         await WaitForFrameFinishedAsync(backend, cancellationToken);
         Assert.Equal(2, model.RequestCount);
+    }
+
+    [Fact]
+    public async Task QueueRunFrameAcceptsThinkingLevel()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+        await backend.SendAsync("AddUserText", "hello");
+
+        Assert.Equal(1, (await backend.SendAsync("QueueRunFrame", "high"))
+            .GetProperty("ok").GetInt32());
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        Assert.Equal(1, model.RequestCount);
+        Assert.Contains("\"reasoning_effort\":\"high\"", model.RequestBodies[0]);
     }
 
     [Fact]
@@ -336,6 +355,7 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal("", session.GetProperty("SummaryName").GetString());
         Assert.Equal(1, model.RequestCount);
         Assert.Contains("Hello temporary chat", model.RequestBodies[0]);
+        Assert.Contains("\"reasoning_effort\":\"low\"", model.RequestBodies[0]);
     }
 
     [Fact]
@@ -348,7 +368,7 @@ public sealed class SessionCatalogIntegrationTests
         model.NonStreamingGate = gate;
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
 
-        var response = await backend.SendAsync("TemporaryChat", "Wait for me")
+        var response = await backend.SendAsync("TemporaryChat", "Wait for me", "high")
             .WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
         Assert.Equal(1, response.GetProperty("ok").GetInt32());
         var requestId = response.GetProperty("result").GetString()!;
@@ -368,6 +388,7 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal(requestId, finished.GetProperty("RequestId").GetString());
         Assert.Equal("Here is a reply.", finished.GetProperty("Result").GetString());
         Assert.Contains("Wait for me", model.RequestBodies[0]);
+        Assert.Contains("\"reasoning_effort\":\"high\"", model.RequestBodies[0]);
     }
 
     [Fact]

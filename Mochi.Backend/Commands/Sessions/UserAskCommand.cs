@@ -1,3 +1,4 @@
+using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using System;
 using System.Collections.Generic;
@@ -20,7 +21,7 @@ namespace Mochi.Backend.Commands.Sessions
                 Kind = Protocol.Messages.Message.MessageKind.User,
                 Content = args[0]
             });
-            await _frames.QueueRunFrameAsync(cancellationToken);
+            await _frames.QueueRunFrameAsync(ThinkingLevel.Default, cancellationToken);
             return null;
         }
     }

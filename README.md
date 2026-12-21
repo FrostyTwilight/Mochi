@@ -97,6 +97,10 @@ Summarize this idea in one sentence.
 `TemporaryChatFailed` 事件，同样带有对应的 `RequestId`，`Error` 描述失败原因。
 两个事件都不绑定 Session，`SessionId` 为空。
 
+`QueueRunFrame` 的可选参数和 `TemporaryChat` 的第二个参数用于设置 thinking 强度，
+可取 `low`（省略时默认）、`high`、`max` 或 `none`，并作为 `reasoning_effort` 发送
+给模型。例如 `QueueRunFrame high`、`TemporaryChat 提示词 high`。
+
 模型返回的工具调用会保存为 `Toolcall` 消息，不会自动执行。前端查看工具调用（使用
 消息或全局事件中的 `ToolCallId`），然后选择以下命令之一：
 
@@ -321,16 +325,15 @@ Backend。JSON 文件结构如下：
     "data": "./data",
     "base_url": "https://api.deepseek.com",
     "model": "deepseek-flash",
-    "thinking": null,
     "auto_flush_chunk_time": 1
   }
 }
 ```
 
-此快照是执行配置（`data`、`base_url`、`model`、`thinking` 和
-`auto_flush_chunk_time`），不是保存的 Backend Session。它只在启动时读取，因此修改
-文件或期望的配置都需要重启 Backend。`BackendSnapshotService.WriteAsync(config)`
-写入快照；如需用新快照启动 Backend，请释放当前控制器并创建新控制器。
+此快照是执行配置（`data`、`base_url`、`model` 和 `auto_flush_chunk_time`），不是
+保存的 Backend Session。它只在启动时读取，因此修改文件或期望的配置都需要重启
+Backend。`BackendSnapshotService.WriteAsync(config)` 写入快照；如需用新快照启动
+Backend，请释放当前控制器并创建新控制器。
 
 ## Backend 状态
 

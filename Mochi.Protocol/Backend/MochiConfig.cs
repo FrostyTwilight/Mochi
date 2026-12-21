@@ -21,10 +21,6 @@ namespace Mochi.Protocol.Backend
         [JsonPropertyName("model")]
         public string OpenAIModel { get; set; } = "deepseek-flash";
 
-        [ConfigurationKeyName("thinking")]
-        [JsonPropertyName("thinking")]
-        public string? ThinkingLevel { get; set; }
-
         [ConfigurationKeyName("auto_flush_chunk_time")]
         [JsonPropertyName("auto_flush_chunk_time")]
         public double AutoFlushChunkTime { get; set; } = 1;

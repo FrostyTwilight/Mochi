@@ -32,13 +32,15 @@ namespace Mochi.Backend.Services
             _events = events;
         }
 
-        public string Queue(string prompt, CancellationToken cancellationToken = default)
+        public string Queue(string prompt, ChatReasoningEffort thinking,
+            CancellationToken cancellationToken = default)
         {
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 var requestId = Guid.NewGuid().ToString("N");
-                var task = Task.Run(() => RunAsync(requestId, prompt, cancellationToken));
+                var task = Task.Run(() =>
+                    RunAsync(requestId, prompt, thinking, cancellationToken));
                 _tasks.Add(task);
                 _ = task.ContinueWith(RemoveTask, CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -55,13 +57,14 @@ namespace Mochi.Backend.Services
         }
 
         private async Task RunAsync(string requestId, string prompt,
+            ChatReasoningEffort thinking,
             CancellationToken cancellationToken)
         {
             try
             {
                 using var callSource = CancellationTokenSource.CreateLinkedTokenSource(
                     cancellationToken, _stopSource.Token);
-                var content = await CompleteAsync(prompt, callSource.Token);
+                var content = await CompleteAsync(prompt, thinking, callSource.Token);
                 _events.Publish(new()
                 {
                     Kind = GlobalEvent.EventKind.TemporaryChatFinished,
@@ -84,11 +87,13 @@ namespace Mochi.Backend.Services
         }
 
         private async Task<string> CompleteAsync(string prompt,
+            ChatReasoningEffort thinking,
             CancellationToken cancellationToken)
         {
             var result = await _chat.CompleteChatAsync(new ChatCompletionRequest
             {
-                Messages = [new ChatMessage { Role = "user", Content = new(prompt) }]
+                Messages = [new ChatMessage { Role = "user", Content = new(prompt) }],
+                ReasoningEffort = thinking
             }, new RequestOptions
             {
                 CancellationToken = cancellationToken
