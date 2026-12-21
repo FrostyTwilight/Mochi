@@ -315,6 +315,54 @@ public sealed class FileSystemAccessTests : IDisposable
     }
 
     [Fact]
+    public void ToolsCanCheckAndResolvePathsByPurpose()
+    {
+        WriteFile("src/ok.txt", "ok");
+        Directory.CreateDirectory(Path.Combine(_workspace.Root, "out"));
+        var source = Path.Combine(_workspace.Root, "src", "ok.txt");
+        var alias = Path.Combine(_workspace.Root, "alias.txt");
+        File.CreateSymbolicLink(alias, source);
+        var output = Path.Combine(_workspace.Root, "out", "new.txt");
+        var fileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Read = new()
+                {
+                    Whitelist = [GlobRoot, $"{GlobRoot}/src/**"]
+                },
+                Write = new()
+                {
+                    Whitelist = [$"{GlobRoot}/out/**"]
+                }
+            });
+
+        Assert.True(fileSystem.IsPathAllowed(source, FileSystemAccess.Read));
+        Assert.False(fileSystem.IsPathAllowed(source, FileSystemAccess.Write));
+        Assert.True(fileSystem.TryResolvePath(
+            alias, FileSystemAccess.Read, out var resolvedSource));
+        Assert.Equal(Path.GetFullPath(source), resolvedSource);
+        Assert.Equal(Path.GetFullPath(source),
+            fileSystem.ResolvePath(alias, FileSystemAccess.Read));
+
+        Assert.False(fileSystem.IsPathAllowed(output, FileSystemAccess.Read));
+        Assert.True(fileSystem.IsPathAllowed(output, FileSystemAccess.Write));
+        Assert.True(fileSystem.TryResolvePath(
+            output, FileSystemAccess.Write, out var resolvedOutput));
+        Assert.Equal(Path.GetFullPath(output), resolvedOutput);
+        Assert.Equal(Path.GetFullPath(output),
+            fileSystem.ResolvePath(output, FileSystemAccess.Write));
+        Assert.Throws<UnauthorizedAccessException>(
+            () => fileSystem.ResolvePath(source, FileSystemAccess.Write));
+        Assert.Throws<UnauthorizedAccessException>(
+            () => fileSystem.ResolvePath(output, FileSystemAccess.Read));
+
+        Assert.False(fileSystem.TryResolvePath(
+            "bad\0path", FileSystemAccess.Read, out var invalidPath));
+        Assert.Equal("", invalidPath);
+    }
+
+    [Fact]
     public void MatchingPathsOutsideWorkspaceAreAllowed()
     {
         using var outside = new TestWorkspace();

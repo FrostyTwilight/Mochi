@@ -54,6 +54,38 @@ namespace Mochi.Backend.Services.Tools
             return Path.GetFullPath(current);
         }
 
+        public string ResolvePath(string path, FileSystemAccess access)
+        {
+            return ResolvePath(path);
+        }
+
+        public bool IsPathAllowed(string path, FileSystemAccess access)
+        {
+            return true;
+        }
+
+        public bool TryResolvePath(
+            string path, FileSystemAccess access, out string fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                fullPath = "";
+                return false;
+            }
+            try
+            {
+                fullPath = ResolvePath(path);
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is ArgumentException or NotSupportedException or
+                IOException or UnauthorizedAccessException)
+            {
+                fullPath = "";
+                return false;
+            }
+        }
+
         public IReadOnlyList<FileSystemEntry> ListDirectory(string path)
         {
             return [.. new DirectoryInfo(path).EnumerateFileSystemInfos()

@@ -12,6 +12,13 @@ namespace Mochi.Backend.Abstractions
 
         string ResolvePath(string path);
 
+        string ResolvePath(string path, FileSystemAccess access);
+
+        bool IsPathAllowed(string path, FileSystemAccess access);
+
+        bool TryResolvePath(
+            string path, FileSystemAccess access, out string fullPath);
+
         IReadOnlyList<FileSystemEntry> ListDirectory(string path);
 
         IEnumerable<string> EnumerateFiles(string path);

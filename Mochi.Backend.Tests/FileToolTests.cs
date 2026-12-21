@@ -211,6 +211,23 @@ public sealed class FileToolTests : IDisposable
             return path;
         }
 
+        public string ResolvePath(string path, FileSystemAccess access)
+        {
+            return path;
+        }
+
+        public bool IsPathAllowed(string path, FileSystemAccess access)
+        {
+            return true;
+        }
+
+        public bool TryResolvePath(
+            string path, FileSystemAccess access, out string fullPath)
+        {
+            fullPath = path;
+            return true;
+        }
+
         public IReadOnlyList<FileSystemEntry> ListDirectory(string path)
         {
             return [.. _files.Keys
