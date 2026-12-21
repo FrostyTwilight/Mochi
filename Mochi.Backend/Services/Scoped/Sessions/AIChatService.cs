@@ -27,11 +27,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public AIChatService(
             IOptions<MochiConfig> options,
+            ApiKeyCredential credential,
             SessionMessageManagerService messages,
             SessionMetadataService metadata)
         {
             _client = new(
-                new ApiKeyCredential(options.Value.OpenAIKey),
+                credential,
                 new DeepSeekClientOptions()
                 {
                     Endpoint = new(options.Value.OpenAIEndpointBaseURL),

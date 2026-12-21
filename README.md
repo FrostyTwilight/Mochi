@@ -221,14 +221,22 @@ substitutions, and does not implement shell operators such as pipes or `;`.
 The backend and controller share the `MochiConfig` model. The backend reads its
 configuration once from the JSON file named by the `MOCHI_BACKEND_CONFIG`
 environment variable, or from `mochi.backend.conf.json` in its working directory
-when that variable is not set. The file shape is unchanged:
+when that variable is not set. The model API key is read from the
+`MOCHI_BACKEND_API_KEY` environment variable when the backend starts:
+
+```powershell
+$env:MOCHI_BACKEND_API_KEY = "sk-..."
+```
+
+The key is not part of the configuration snapshot. A controller or CLI started
+from the same shell passes the variable to the backend automatically. The JSON
+file shape is:
 
 ```json
 {
   "app": {
     "data": "./data",
     "base_url": "https://api.deepseek.com",
-    "api_key": "sk-...",
     "model": "deepseek-flash",
     "thinking": null,
     "auto_flush_chunk_time": 1
@@ -236,13 +244,12 @@ when that variable is not set. The file shape is unchanged:
 }
 ```
 
-This snapshot is the execution configuration (`data`, `base_url`, `api_key`,
+This snapshot is the execution configuration (`data`, `base_url`,
 `model`, `thinking`, and `auto_flush_chunk_time`), not a saved backend session.
 It is read only at startup, so changing the file or the desired configuration
 requires restarting the backend. `BackendSnapshotService.WriteAsync(config)` writes
 the snapshot; dispose the current controller and create a new controller to start
-the backend with it. The snapshot may contain an API key, so keep it outside
-version control.
+the backend with it.
 
 ## Backend status
 

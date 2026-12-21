@@ -25,6 +25,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public string BaseUrl { get; private set; } = "";
     public int RequestCount => Volatile.Read(ref _requestCount);
     public List<string> RequestBodies { get; } = [];
+    public List<string?> AuthorizationHeaders { get; } = [];
     public List<bool> TitleRequested { get; } = [];
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
@@ -56,6 +57,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         lock (RequestBodies)
         {
             RequestBodies.Add(root.GetRawText());
+            AuthorizationHeaders.Add(context.Request.Headers.Authorization.ToString());
             TitleRequested.Add(titleRequested);
         }
         Interlocked.Increment(ref _requestCount);

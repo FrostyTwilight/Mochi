@@ -11,10 +11,12 @@ namespace Mochi.Backend.Services
     {
         private readonly ChatClient _chat;
 
-        public TemporaryChatService(IOptions<MochiConfig> options)
+        public TemporaryChatService(
+            IOptions<MochiConfig> options,
+            ApiKeyCredential credential)
         {
             var client = new DeepSeekClient(
-                new ApiKeyCredential(options.Value.OpenAIKey),
+                credential,
                 new DeepSeekClientOptions
                 {
                     Endpoint = new(options.Value.OpenAIEndpointBaseURL)

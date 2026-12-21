@@ -2,12 +2,19 @@ using Mochi.Client;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
 using Mochi.Protocol.Sessions;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
 
 public sealed class BackendControllerIntegrationTests
 {
+    static BackendControllerIntegrationTests()
+    {
+        Environment.SetEnvironmentVariable(
+            BackendProtocol.ApiKeyEnvironmentVariable, "sk-test");
+    }
+
     [Fact]
     public async Task ProtocolRoundTripsCommandArgumentsAndResponses()
     {
@@ -52,6 +59,32 @@ public sealed class BackendControllerIntegrationTests
         Assert.Equal(typeof(InvalidOperationException).FullName, error.Error.Type);
         Assert.Equal("boom", error.Error.Message);
         Assert.NotNull(error.Error.StackTrace);
+    }
+
+    [Fact]
+    public async Task BackendRequiresApiKeyEnvironmentVariableEvenWhenSnapshotContainsApiKey()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Root, "mochi.backend.conf.json"),
+            """{"app":{"data":"./data","api_key":"sk-from-config"}}""", cancellationToken);
+        var startInfo = new ProcessStartInfo(BackendProcess.ExecutablePath)
+        {
+            WorkingDirectory = workspace.Root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.Environment.Remove(BackendProtocol.ApiKeyEnvironmentVariable);
+
+        using var process = Process.Start(startInfo)!;
+        var stderr = await process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+
+        Assert.NotEqual(0, process.ExitCode);
+        Assert.Contains(BackendProtocol.ApiKeyEnvironmentVariable, stderr);
     }
 
     [Fact]
@@ -222,7 +255,6 @@ public sealed class BackendControllerIntegrationTests
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = firstModel.BaseUrl,
-            OpenAIKey = "sk-test",
             OpenAIModel = "model-one"
         }, cancellationToken);
         var firstStatus = await controller.StartAsync(cancellationToken);
@@ -232,6 +264,7 @@ public sealed class BackendControllerIntegrationTests
         await controller.SendAsync<object?>("UserAsk", ["hello"], cancellationToken);
         await WaitForFrameFinishedAsync(controller, cancellationToken);
         Assert.Equal(1, firstModel.RequestCount);
+        Assert.Equal("Bearer sk-test", firstModel.AuthorizationHeaders[0]);
         Assert.Contains("\"model\":\"model-one\"", firstModel.RequestBodies[0]);
 
         await controller.DisposeAsync();
@@ -239,7 +272,6 @@ public sealed class BackendControllerIntegrationTests
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = secondModel.BaseUrl,
-            OpenAIKey = "sk-test",
             OpenAIModel = "model-two"
         }, cancellationToken);
         await using var secondController = CreateController(workspace, snapshotPath);

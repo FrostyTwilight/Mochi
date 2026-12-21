@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Mochi.Protocol.Backend;
 
 namespace Mochi.Backend.Tests;
 
@@ -45,7 +46,6 @@ internal sealed class BackendProcess : IAsyncDisposable
         if (openAIBaseUrl is not null)
         {
             appConfig["base_url"] = openAIBaseUrl;
-            appConfig["api_key"] = "sk-test";
             appConfig["model"] = "deepseek-flash";
         }
         File.WriteAllText(Path.Combine(workDirectory, "mochi.backend.conf.json"),
@@ -63,6 +63,7 @@ internal sealed class BackendProcess : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        startInfo.Environment[BackendProtocol.ApiKeyEnvironmentVariable] = "sk-test";
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Could not start the Mochi backend process.");
         return new BackendProcess(process);

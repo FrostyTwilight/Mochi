@@ -1,4 +1,5 @@
 
+using System.ClientModel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -20,6 +21,14 @@ builder.Logging.AddConsole(c =>
 });
 builder.Logging.AddDebug();
 
+var apiKey = Environment.GetEnvironmentVariable(
+    BackendProtocol.ApiKeyEnvironmentVariable);
+if (string.IsNullOrWhiteSpace(apiKey))
+{
+    throw new InvalidOperationException(
+        $"Environment variable '{BackendProtocol.ApiKeyEnvironmentVariable}' is not set.");
+}
+
 var configPath = Environment.GetEnvironmentVariable(
     BackendProtocol.ConfigEnvironmentVariable);
 if (string.IsNullOrEmpty(configPath))
@@ -35,6 +44,7 @@ builder.Services.AddOptions<MochiConfig>()
     .BindConfiguration("app")
     .ValidateOnStart();
 
+builder.Services.AddSingleton(new ApiKeyCredential(apiKey));
 builder.Services.AddSingleton<AppGlobalContext>();
 builder.Services.AddSingleton<CommandExecutorService>();
 builder.Services.AddSingleton<SessionCatalogService>();

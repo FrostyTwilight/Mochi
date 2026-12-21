@@ -6,6 +6,7 @@ namespace Mochi.Protocol.Backend
     public static class BackendProtocol
     {
         public const string ConfigEnvironmentVariable = "MOCHI_BACKEND_CONFIG";
+        public const string ApiKeyEnvironmentVariable = "MOCHI_BACKEND_API_KEY";
         public const string PipeEnvironmentVariable = "MOCHI_BACKEND_PIPE";
         public const string InputHandleEnvironmentVariable = "MOCHI_BACKEND_INPUT_HANDLE";
         public const string OutputHandleEnvironmentVariable = "MOCHI_BACKEND_OUTPUT_HANDLE";
