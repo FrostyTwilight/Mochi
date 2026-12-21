@@ -80,13 +80,48 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 `IFileSystem` 定义在 `Mochi.Backend.Abstractions`，由 `ToolExecutor` 放进
 `ToolContext` 后传给工具。默认实例是 `PhysicalFileSystem`，通过 DI 注册。文件工具
 不直接调用 `System.IO.File` 或 `Directory`，而是使用 `context.FileSystem` 的
-`FileExists`、`DirectoryExists`、`OpenRead`、`ListDirectory` 和递归枚举文件的
-`EnumerateFiles`。
+`FileExists`、`DirectoryExists`、`OpenRead`、`ListDirectory`、递归枚举文件的
+`EnumerateFiles`，以及解析最终物理路径的 `ResolvePath`。写入使用 `OpenWrite`。
 
 Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
 `ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、找到全部工具类型并创建工具实例。
 配置和工具集成员只读；修改快照后需要重启 Backend。当前没有在运行时注册或修改
 工具集成员的命令。
+
+## 文件系统访问控制
+
+`MochiConfig.FileSystem` 对应快照中的 `app.filesystem`，包含 `read` 和 `write`
+两组规则，每组都有 `whitelist` 和 `blacklist`：
+
+```json
+{
+  "filesystem": {
+    "read": {
+      "whitelist": ["src/**"],
+      "blacklist": ["**/.env", "**/secrets/**"]
+    },
+    "write": {
+      "whitelist": ["out/**"],
+      "blacklist": ["out/locked.txt"]
+    }
+  }
+}
+```
+
+规则使用 `Microsoft.Extensions.FileSystemGlobbing` 的 glob，按相对于 `Workspace`
+且以 `/` 分隔的路径匹配，不区分大小写。白名单为空表示不限制；非空时只有匹配白名单
+的文件才允许读取或写入。黑名单优先于白名单，并同时约束文件和目录。白名单只约束
+文件，不阻止进入目录，但 `listdir`、`grep` 不会返回或读取未通过文件规则的内容。
+任何离开 `Workspace` 的访问都会被拒绝。
+
+`ToolExecutor` 用当前 Session 的 `Workspace` 和这份配置包装物理文件系统，再把
+`AccessControlledFileSystem` 放进 `ToolContext.FileSystem` 传给工具。`read` 相关
+操作受 `read` 规则约束，`IFileSystem.OpenWrite` 受 `write` 规则约束。
+
+工作区边界和 glob 规则都按符号链接（包括目录 junction）解析后的最终目标路径判断。
+指向工作区外的链接会被拒绝，指向工作区内其他路径的链接按目标路径匹配白名单和
+黑名单。`listdir` 不返回越界的链接项，`grep` 的递归搜索不进入目录链接，并会过滤
+掉按最终目标路径无权读取的链接文件。
 
 ## 启用与禁用
 

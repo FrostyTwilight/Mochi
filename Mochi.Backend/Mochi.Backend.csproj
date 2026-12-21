@@ -10,6 +10,7 @@
     <PackageReference Include="DeepSeek.Core" Version="1.1.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="System.CommandLine" Version="3.0.1" />
   </ItemGroup>

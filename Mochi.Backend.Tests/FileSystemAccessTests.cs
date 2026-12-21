@@ -1,0 +1,350 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services;
+using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Tools;
+using Mochi.Client;
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
+using System.Text.Json;
+
+namespace Mochi.Backend.Tests;
+
+public sealed class FileSystemAccessTests : IDisposable
+{
+    private readonly TestWorkspace _workspace = new();
+
+    [Fact]
+    public async Task SnapshotRoundTripsFileSystemAccessRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var snapshotPath = Path.Combine(_workspace.Root, "snapshot.json");
+        var config = new MochiConfig
+        {
+            DataRoot = _workspace.DataRoot,
+            FileSystem = new()
+            {
+                Read = new()
+                {
+                    Whitelist = ["src/**"],
+                    Blacklist = ["**/.env"]
+                },
+                Write = new()
+                {
+                    Whitelist = ["out/**"],
+                    Blacklist = ["out/locked.txt"]
+                }
+            }
+        };
+
+        await new BackendSnapshotService(snapshotPath).WriteAsync(
+            config, cancellationToken);
+
+        using var document = JsonDocument.Parse(
+            await File.ReadAllTextAsync(snapshotPath, cancellationToken));
+        var rules = document.RootElement
+            .GetProperty("app").GetProperty("filesystem");
+        Assert.Equal("src/**", Assert.Single(rules
+            .GetProperty("read").GetProperty("whitelist").EnumerateArray())
+            .GetString());
+        Assert.Equal("**/.env", Assert.Single(rules
+            .GetProperty("read").GetProperty("blacklist").EnumerateArray())
+            .GetString());
+        Assert.Equal("out/**", Assert.Single(rules
+            .GetProperty("write").GetProperty("whitelist").EnumerateArray())
+            .GetString());
+        Assert.Equal("out/locked.txt", Assert.Single(rules
+            .GetProperty("write").GetProperty("blacklist").EnumerateArray())
+            .GetString());
+
+        var restored = document.RootElement.GetProperty("app")
+            .Deserialize<MochiConfig>(
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(["src/**"], restored.FileSystem.Read.Whitelist);
+        Assert.Equal(["**/.env"], restored.FileSystem.Read.Blacklist);
+        Assert.Equal(["out/**"], restored.FileSystem.Write.Whitelist);
+        Assert.Equal(["out/locked.txt"], restored.FileSystem.Write.Blacklist);
+    }
+
+    [Fact]
+    public async Task ReadRulesFilterDirectoryListingsAndGrep()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("src/ok.txt", "needle ok\n");
+        WriteFile("src/blocked.txt", "needle blocked\n");
+        WriteFile("src/.env", "needle secret\n");
+        WriteFile("other.txt", "needle other\n");
+        var fileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Read = new()
+                {
+                    Whitelist = ["src/**"],
+                    Blacklist = ["**/blocked.txt", "**/.env"]
+                }
+            },
+            _workspace.Root);
+        var context = new ToolContext("session", _workspace.Root, "", fileSystem);
+        var read = new ReadTool();
+        var listdir = new ListDirTool();
+        var grep = new GrepTool();
+
+        var content = await read.ExecuteAsync(
+            new("src/ok.txt"), context, cancellationToken);
+        var rootEntries = await listdir.ExecuteAsync(
+            new("."), context, cancellationToken);
+        var sourceEntries = await listdir.ExecuteAsync(
+            new("src"), context, cancellationToken);
+        var matches = await grep.ExecuteAsync(
+            new("needle", "src"), context, cancellationToken);
+
+        Assert.Equal("needle ok\n", content);
+        Assert.Equal("src/", rootEntries);
+        Assert.Equal("ok.txt", sourceEntries);
+        Assert.Equal("src/ok.txt:1: needle ok", matches);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("src/blocked.txt"), context, cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("src/.env"), context, cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("other.txt"), context, cancellationToken));
+    }
+
+    [Fact]
+    public async Task ToolExecutorAppliesConfiguredFilesystemRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("src/ok.txt", "allowed");
+        WriteFile("other.txt", "denied");
+        var config = new MochiConfig
+        {
+            DataRoot = _workspace.DataRoot,
+            FileSystem = new()
+            {
+                Read = new() { Whitelist = ["src/**"] }
+            }
+        };
+        await using var provider = CreateProvider(config);
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var metadata = provider.GetRequiredService<SessionMetadataService>();
+        var current = await metadata.GetAsync(cancellationToken);
+        current.Workspace = _workspace.Root;
+        await metadata.SetAsync(current, cancellationToken);
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["read"], true);
+        var executor = provider.GetRequiredService<ToolExecutor>();
+
+        var result = await executor.ExecuteAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallType = "function",
+            ToolCallFuncName = "read",
+            ToolCallFuncArgs = """{"path":"src/ok.txt"}"""
+        }, cancellationToken);
+
+        Assert.Equal("allowed", result);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => executor.ExecuteAsync(new Message
+            {
+                Kind = Message.MessageKind.Toolcall,
+                ToolCallType = "function",
+                ToolCallFuncName = "read",
+                ToolCallFuncArgs = """{"path":"other.txt"}"""
+            }, cancellationToken));
+    }
+
+    [Fact]
+    public async Task SymlinksCannotEscapeWorkspaceOrBypassRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var outside = new TestWorkspace();
+        WriteFile("src/allowed.txt", "needle allowed\n");
+        WriteFile("other/target.txt", "needle other\n");
+        var outsideFile = Path.Combine(outside.Root, "secret.txt");
+        File.WriteAllText(outsideFile, "needle secret\n");
+        File.CreateSymbolicLink(
+            Path.Combine(_workspace.Root, "alias-allowed.txt"),
+            Path.Combine(_workspace.Root, "src", "allowed.txt"));
+        File.CreateSymbolicLink(
+            Path.Combine(_workspace.Root, "src", "alias-other.txt"),
+            Path.Combine(_workspace.Root, "other", "target.txt"));
+        File.CreateSymbolicLink(
+            Path.Combine(_workspace.Root, "src", "escape-file.txt"),
+            outsideFile);
+        Directory.CreateSymbolicLink(
+            Path.Combine(_workspace.Root, "escape-dir"), outside.Root);
+
+        var config = new FileSystemConfig
+        {
+            Read = new() { Whitelist = ["src/**"] }
+        };
+        var fileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(), config, _workspace.Root);
+        var context = new ToolContext("session", _workspace.Root, "", fileSystem);
+        var read = new ReadTool();
+        var listdir = new ListDirTool();
+        var grep = new GrepTool();
+
+        var aliasContent = await read.ExecuteAsync(
+            new("alias-allowed.txt"), context, cancellationToken);
+        var listing = await listdir.ExecuteAsync(
+            new("."), context, cancellationToken);
+        var matches = await grep.ExecuteAsync(
+            new("needle", "."), context, cancellationToken);
+
+        Assert.Equal("needle allowed\n", aliasContent);
+        Assert.Equal(
+            $"alias-allowed.txt{Environment.NewLine}other/{Environment.NewLine}src/",
+            listing);
+        Assert.Equal("src/allowed.txt:1: needle allowed", matches);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("src/alias-other.txt"), context, cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("src/escape-file.txt"), context, cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => listdir.ExecuteAsync(new("escape-dir"), context,
+                cancellationToken));
+
+        var blockedFileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Read = new() { Blacklist = ["src/allowed.txt"] }
+            },
+            _workspace.Root);
+        var blockedContext = new ToolContext(
+            "session", _workspace.Root, "", blockedFileSystem);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => read.ExecuteAsync(
+                new("alias-allowed.txt"), blockedContext, cancellationToken));
+
+        var unrestricted = new AccessControlledFileSystem(
+            new PhysicalFileSystem(), new FileSystemConfig(), _workspace.Root);
+        var allMatches = await grep.ExecuteAsync(
+            new("needle", "."),
+            new ToolContext("session", _workspace.Root, "", unrestricted),
+            cancellationToken);
+        Assert.DoesNotContain("secret", allMatches);
+        Assert.DoesNotContain("escape-dir", allMatches);
+    }
+
+    [Fact]
+    public async Task WorkspaceRootCanBeASymlink()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("src/ok.txt", "content");
+        using var holder = new TestWorkspace();
+        var linkRoot = Path.Combine(holder.Root, "workspace-link");
+        Directory.CreateSymbolicLink(linkRoot, _workspace.Root);
+        try
+        {
+            var fileSystem = new AccessControlledFileSystem(
+                new PhysicalFileSystem(),
+                new FileSystemConfig
+                {
+                    Read = new() { Whitelist = ["src/**"] }
+                },
+                linkRoot);
+            var context = new ToolContext("session", linkRoot, "", fileSystem);
+
+            var content = await new ReadTool().ExecuteAsync(
+                new("src/ok.txt"), context, cancellationToken);
+            var listing = await new ListDirTool().ExecuteAsync(
+                new("."), context, cancellationToken);
+
+            Assert.Equal("content", content);
+            Assert.Equal("src/", listing);
+        }
+        finally
+        {
+            Directory.Delete(linkRoot);
+        }
+    }
+
+    [Fact]
+    public void WriteRulesControlOpenWrite()
+    {
+        Directory.CreateDirectory(Path.Combine(_workspace.Root, "out"));
+        Directory.CreateDirectory(Path.Combine(_workspace.Root, "src"));
+        var fileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(),
+            new FileSystemConfig
+            {
+                Write = new()
+                {
+                    Whitelist = ["out/**"],
+                    Blacklist = ["out/blocked.txt"]
+                }
+            },
+            _workspace.Root);
+
+        using (var stream = fileSystem.OpenWrite(
+            Path.Combine(_workspace.Root, "out", "ok.txt")))
+        {
+            stream.Write("written"u8);
+        }
+        Assert.Equal("written", File.ReadAllText(
+            Path.Combine(_workspace.Root, "out", "ok.txt")));
+
+        Assert.Throws<UnauthorizedAccessException>(
+            () => fileSystem.OpenWrite(
+                Path.Combine(_workspace.Root, "out", "blocked.txt")));
+        Assert.Throws<UnauthorizedAccessException>(
+            () => fileSystem.OpenWrite(
+                Path.Combine(_workspace.Root, "src", "not-allowed.txt")));
+
+        var unrestricted = new AccessControlledFileSystem(
+            new PhysicalFileSystem(), new FileSystemConfig(), _workspace.Root);
+        using var allowed = unrestricted.OpenWrite(
+            Path.Combine(_workspace.Root, "src", "allowed.txt"));
+    }
+
+    [Fact]
+    public void AccessControlledFileSystemRejectsPathsOutsideWorkspace()
+    {
+        using var outside = new TestWorkspace();
+        var outsideFile = Path.Combine(outside.Root, "outside.txt");
+        File.WriteAllText(outsideFile, "outside");
+        var fileSystem = new AccessControlledFileSystem(
+            new PhysicalFileSystem(), new FileSystemConfig(),
+            _workspace.Root);
+
+        Assert.Throws<UnauthorizedAccessException>(
+            () => fileSystem.OpenRead(outsideFile));
+    }
+
+    private void WriteFile(string relativePath, string content)
+    {
+        var path = Path.Combine(_workspace.Root, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    private static ServiceProvider CreateProvider(MochiConfig config)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
+        services.AddSingleton<SessionCatalogService>();
+        services.AddScoped<SessionFileService>();
+        services.AddScoped<SessionMetadataService>();
+        services.AddSingleton<ToolCatalog>();
+        services.AddTools();
+        services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        services.AddSingleton<ToolActivation>();
+        services.AddScoped<ToolRegistry>();
+        services.AddScoped<ToolExecutor>();
+        return services.BuildServiceProvider();
+    }
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+    }
+}

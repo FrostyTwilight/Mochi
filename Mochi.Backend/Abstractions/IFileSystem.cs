@@ -8,6 +8,10 @@ namespace Mochi.Backend.Abstractions
 
         Stream OpenRead(string path);
 
+        Stream OpenWrite(string path);
+
+        string ResolvePath(string path);
+
         IReadOnlyList<FileSystemEntry> ListDirectory(string path);
 
         IEnumerable<string> EnumerateFiles(string path);

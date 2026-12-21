@@ -35,9 +35,10 @@ namespace Mochi.Backend.Services.Tools
             ToolContext context, CancellationToken cancellationToken)
         {
             var fileSystem = context.FileSystem;
-            var root = WorkspacePath.GetRoot(context.Workspace, fileSystem);
-            var target = WorkspacePath.Resolve(
-                context.Workspace, arguments.Path, fileSystem);
+            var root = fileSystem.ResolvePath(
+                WorkspacePath.GetRoot(context.Workspace, fileSystem));
+            var target = fileSystem.ResolvePath(WorkspacePath.Resolve(
+                context.Workspace, arguments.Path, fileSystem));
             var regex = new Regex(arguments.Pattern, RegexOptions.CultureInvariant);
 
             IEnumerable<string> files;

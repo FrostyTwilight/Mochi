@@ -201,6 +201,16 @@ public sealed class FileToolTests : IDisposable
             return new MemoryStream(_files[path], writable: false);
         }
 
+        public Stream OpenWrite(string path)
+        {
+            throw new NotSupportedException();
+        }
+
+        public string ResolvePath(string path)
+        {
+            return path;
+        }
+
         public IReadOnlyList<FileSystemEntry> ListDirectory(string path)
         {
             return [.. _files.Keys

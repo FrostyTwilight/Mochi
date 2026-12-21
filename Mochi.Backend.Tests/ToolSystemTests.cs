@@ -153,7 +153,8 @@ public sealed class ToolSystemTests : IDisposable
         var tool = new RecordingTool();
         var registry = CreateRegistry(tool);
         registry.SetEnabled([tool.Definition.Name], true);
-        var executor = new ToolExecutor(registry, metadata, new PhysicalFileSystem());
+        var executor = new ToolExecutor(registry, metadata,
+            new PhysicalFileSystem(), Options.Create(new MochiConfig()));
 
         var result = await executor.ExecuteAsync(new Message
         {
@@ -181,7 +182,8 @@ public sealed class ToolSystemTests : IDisposable
         var tool = new RecordingTool();
         var registry = CreateRegistry(tool);
         registry.SetEnabled(["record"], true);
-        var executor = new ToolExecutor(registry, metadata, new PhysicalFileSystem());
+        var executor = new ToolExecutor(registry, metadata,
+            new PhysicalFileSystem(), Options.Create(new MochiConfig()));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => executor.ExecuteAsync(Call("missing", "{}"), cancellationToken));

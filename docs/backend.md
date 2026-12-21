@@ -364,15 +364,28 @@ Backend。JSON 文件结构如下：
         "sha": "64-character SHA-256 hex string",
         "state": "any custom string"
       }
-    ]
+    ],
+    "filesystem": {
+      "read": {
+        "whitelist": ["src/**"],
+        "blacklist": ["**/.env"]
+      },
+      "write": {
+        "whitelist": ["out/**"],
+        "blacklist": ["out/locked.txt"]
+      }
+    }
   }
 }
 ```
 
 此快照是执行配置（`data`、`base_url`、`model`、`auto_flush_chunk_time` 和
-`tools`），不是保存的 Backend Session。`tools` 的默认值为空数组；每一项包含程序集
-绝对路径、SHA-256，以及传给该程序集全部工具的 `state` 字符串，含义见
-[工具扩展](tools.md)。每个配置项会加载对应程序集中的全部非抽象 `ITool` 类型。
+`tools`、`filesystem`），不是保存的 Backend Session。`tools` 的默认值为空数组；
+每一项包含程序集绝对路径、SHA-256，以及传给该程序集全部工具的 `state` 字符串，
+含义见[工具扩展](tools.md)。每个配置项会加载对应程序集中的全部非抽象 `ITool` 类型。
+`filesystem` 的 `read` 和 `write` 各包含相对 Session `Workspace` 的 `whitelist`
+和 `blacklist` glob；白名单为空表示不限制，黑名单优先。路径按符号链接解析后的
+最终目标判断，不能离开 `Workspace`。
 
 快照只在启动时读取，运行时的工具集也只使用启动时的那份配置，因此修改文件或期望的
 配置都需要重启 Backend。工具程序集不会在启动时加载，而是在第一次需要工具定义或

@@ -28,5 +28,9 @@ namespace Mochi.Protocol.Backend
         [ConfigurationKeyName("tools")]
         [JsonPropertyName("tools")]
         public List<ToolConfig> Tools { get; set; } = [];
+
+        [ConfigurationKeyName("filesystem")]
+        [JsonPropertyName("filesystem")]
+        public FileSystemConfig FileSystem { get; set; } = new();
     }
 }
