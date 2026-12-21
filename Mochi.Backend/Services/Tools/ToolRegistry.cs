@@ -1,5 +1,6 @@
 using DeepSeek.Chat;
 using Mochi.Backend.Abstractions;
+using Mochi.Protocol.Backend;
 using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Services.Tools
@@ -10,10 +11,13 @@ namespace Mochi.Backend.Services.Tools
     {
         private readonly Dictionary<string, (ITool Tool, ToolDefinition Definition)> _builtins = [];
         private readonly ToolCatalog _catalog;
+        private readonly ToolActivation _activation;
 
-        public ToolRegistry(IEnumerable<ITool> tools, ToolCatalog catalog)
+        public ToolRegistry(IEnumerable<ITool> tools, ToolCatalog catalog,
+            ToolActivation activation)
         {
             _catalog = catalog;
+            _activation = activation;
             foreach (var tool in tools)
             {
                 var definition = tool.Definition with
@@ -37,22 +41,28 @@ namespace Mochi.Backend.Services.Tools
         {
             if (_builtins.TryGetValue(name, out var builtin))
             {
+                EnsureEnabled(name);
                 return new(builtin.Tool, "");
             }
 
             var tool = GetConfiguredTools()
                 .SingleOrDefault(item => item.Definition.Name == name);
-            return tool is null
-                ? throw new InvalidOperationException(
-                    $"Tool '{name}' is not registered.")
-                : new(tool.Tool, tool.Config.State);
+            if (tool is null)
+            {
+                throw new InvalidOperationException(
+                    $"Tool '{name}' is not registered.");
+            }
+            EnsureEnabled(name);
+            return new(tool.Tool, tool.Config.State);
         }
 
         public List<ChatTool> CreateChatTools()
         {
+            var configured = GetConfiguredTools();
             var definitions = _builtins.Values
                 .Select(item => item.Definition)
-                .Concat(GetConfiguredTools().Select(item => item.Definition))
+                .Concat(configured.Select(item => item.Definition))
+                .Where(definition => _activation.IsEnabled(definition.Name))
                 .OrderBy(definition => definition.Name, StringComparer.Ordinal);
             return [.. definitions.Select(definition => new ChatTool
             {
@@ -64,6 +74,71 @@ namespace Mochi.Backend.Services.Tools
                     Parameters = definition.Parameters.DeepClone()
                 }
             })];
+        }
+
+        public string[] SetEnabled(string[] names, bool enabled)
+        {
+            if (names.Length == 0)
+            {
+                throw new ArgumentException(
+                    "At least one tool name is required.", nameof(names));
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in names)
+            {
+                if (!seen.Add(name))
+                {
+                    throw new InvalidOperationException(
+                        $"Tool '{name}' was specified more than once.");
+                }
+            }
+
+            var known = GetAllNames().ToHashSet(StringComparer.Ordinal);
+            foreach (var name in names)
+            {
+                if (!known.Contains(name))
+                {
+                    throw new InvalidOperationException(
+                        $"Tool '{name}' is not registered.");
+                }
+            }
+            _activation.SetEnabled(names, enabled);
+            return names;
+        }
+
+        public ToolStatus[] GetTools()
+        {
+            var builtins = _builtins.Values
+                .Select(item => (item.Definition, State: ""));
+            var configured = GetConfiguredTools()
+                .Select(item => (item.Definition, item.Config.State));
+            return [.. builtins
+                .Concat(configured)
+                .OrderBy(item => item.Definition.Name, StringComparer.Ordinal)
+                .Select(item => new ToolStatus
+                {
+                    Name = item.Definition.Name,
+                    Description = item.Definition.Description,
+                    IsEnabled = _activation.IsEnabled(item.Definition.Name),
+                    State = item.State
+                })];
+        }
+
+        private string[] GetAllNames()
+        {
+            return [.. _builtins.Keys
+                .Concat(GetConfiguredTools().Select(item => item.Definition.Name))
+                .OrderBy(name => name, StringComparer.Ordinal)];
+        }
+
+        private void EnsureEnabled(string name)
+        {
+            if (!_activation.IsEnabled(name))
+            {
+                throw new InvalidOperationException(
+                    $"Tool '{name}' is disabled.");
+            }
         }
 
         private ConfiguredTool[] GetConfiguredTools()

@@ -27,6 +27,7 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddScoped<SessionMessageManagerService>();
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
+        services.AddSingleton<ToolActivation>();
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();
         services.AddScoped<ToolcallService>();
@@ -47,6 +48,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
         var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
 
         var runMessage = new Message
         {
@@ -109,6 +111,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
         var events = provider.GetRequiredService<GlobalEventService>();
         var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
 
         var firstMessage = new Message
         {
@@ -149,6 +152,7 @@ public sealed class ToolcallServiceTests : IDisposable
         file.SetId(Guid.NewGuid().ToString("N"));
         var messages = provider.GetRequiredService<SessionMessageManagerService>();
         var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
         string[] rawToolCallIds =
             ["run-1", "run-2", "run-3", "deny-1", "deny-2", "deny-3"];
         var toolCallIds = new Dictionary<string, string>();
@@ -206,6 +210,8 @@ public sealed class ToolcallServiceTests : IDisposable
         var failingId = await AppendToolcallAsync(
             messages, "run-fail", FailingTool.ToolName, "{}");
         var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>()
+            .SetEnabled(["echo", FailingTool.ToolName], true);
 
         var results = await tools.RunAsync([okId, failingId], cancellationToken);
 
@@ -230,6 +236,7 @@ public sealed class ToolcallServiceTests : IDisposable
         var unknownId = await AppendToolcallAsync(messages, "unknown", "missing");
         var invalidId = await AppendToolcallAsync(messages, "invalid", "echo", "{");
         var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
 
         var results = await tools.RunAsync(
             [unknownId, invalidId], cancellationToken);

@@ -123,9 +123,29 @@ call_457
 `Tool execution failed: <原因>`；同批次的其他调用继续执行，命令成功返回本批次的
 全部结果。已经发生的工具副作用不会被回滚。
 
-内置工具和快照中配置的工具会作为 `function` 定义随聊天补全请求发送给模型。
+所有工具默认禁用。使用 `EnableTool` 或 `DisableTool` 启用或禁用一个或多个工具：
+
+```text
+EnableTool
+echo
+fixture_state_echo
+<空行>
+DisableTool
+echo
+<空行>
+```
+
+两个命令都会先校验全部工具名，存在重复或未知名称时整个命令失败，不改变任何启用
+状态；成功后返回传入的工具名。只有已启用工具的 `function` 定义会随聊天补全请求
+发送给模型，禁用的工具也不能通过 `RunToolcall` 执行。启用状态只保存在当前 Backend
+进程内，不修改快照或工具的自定义 `state`，重启后全部工具恢复为禁用。
+
+无参数的 `GetTools` 返回当前所有内置和配置的工具，包括禁用工具。每一项包含
+`Name`、`Description`、`IsEnabled` 和配置项的自定义 `State`；内置工具的 `State`
+为空字符串。
+
 Backend 目前内置 `echo` 工具，其参数为 `{"text":"..."}`，并原样返回 `text`。
-新增工具和配置工具程序集的方法见[工具扩展](tools.md)。
+工具程序集如何写入快照见[工具扩展](tools.md)。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有

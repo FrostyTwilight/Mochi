@@ -32,9 +32,10 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | --- | --- | --- |
 | 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
 | 执行或拒绝工具调用 | `RunToolcall`、`DenyToolcall` | 变为 hot |
+| 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
-| 打开或切换会话、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions` 等 | 保持原有冷热状态 |
+| 打开或切换会话、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools` 等 | 保持原有冷热状态 |
 
 `AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
@@ -44,6 +45,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
 - `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。
+- `EnableTool`、`DisableTool` 只改变当前 Backend 进程内的工具可用性，不修改配置快照。这个状态会随 Backend 复用被带到另一个 Session，所以下发后同样按 hot 处理。
 - Hot 是 Backend 进程的属性，不会随着会话关闭、命令队列清空或错误恢复而消除。只有进程退出后，这个 Backend 才不复存在；重新启动的 Backend 从 cold 开始。
 
 Cold 和 hot 与“是否正忙”不是一回事。Cold Backend 可以正在写入消息；hot Backend 也可以没有任何命令在途，甚至已经推送了 `ChatFrameFinished`。同理，是否绑定了 Session 也不决定冷热：cold Backend 可以已经打开一个尚未对话的会话，hot Backend 也可以没有会话绑定。

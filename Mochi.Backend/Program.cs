@@ -56,6 +56,7 @@ builder.Services.AddSingleton<BackendChannelService>();
 builder.Services.AddSingleton<TemporaryChatService>();
 
 builder.Services.AddTools();
+builder.Services.AddSingleton<ToolActivation>();
 builder.Services.AddSingleton<ToolCatalog>();
 builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();

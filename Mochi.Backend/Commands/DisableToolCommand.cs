@@ -1,0 +1,18 @@
+using Mochi.Backend.Services.Tools;
+
+namespace Mochi.Backend.Commands
+{
+    internal sealed record DisableToolArgs(string[] ToolNames);
+
+    [Command("DisableTool")]
+    internal sealed class DisableToolCommand(
+        ToolRegistry _tools) : CommandBase<DisableToolArgs>
+    {
+        public override Task<object?> Execute(DisableToolArgs args, TextWriter err,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<object?>(_tools.SetEnabled(args.ToolNames, false));
+        }
+    }
+}

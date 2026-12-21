@@ -16,6 +16,8 @@ public sealed class SessionCatalogIntegrationTests
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
 
         var sessionId = GetSessionId(await backend.SendAsync("CreateSession"));
+        Assert.Equal(1, (await backend.SendAsync("EnableTool", "echo"))
+            .GetProperty("ok").GetInt32());
         Assert.Equal(1,
             (await backend.SendAsync("UserAsk", "Help me plan a vegetable garden"))
                 .GetProperty("ok").GetInt32());
@@ -169,6 +171,8 @@ public sealed class SessionCatalogIntegrationTests
         model.ReturnToolCallOnce("call_provider");
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
         await backend.SendAsync("CreateSession");
+        Assert.Equal(1, (await backend.SendAsync("EnableTool", "echo"))
+            .GetProperty("ok").GetInt32());
 
         await backend.SendAsync("UserAsk", "What is the weather?");
         await WaitForFrameFinishedAsync(backend, cancellationToken);
@@ -211,6 +215,8 @@ public sealed class SessionCatalogIntegrationTests
         model.ReturnToolCallOnce("call_provider");
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
         await backend.SendAsync("CreateSession");
+        Assert.Equal(1, (await backend.SendAsync("EnableTool", "echo"))
+            .GetProperty("ok").GetInt32());
 
         await backend.SendAsync("UserAsk", "What is the weather?");
         await WaitForFrameFinishedAsync(backend, cancellationToken);

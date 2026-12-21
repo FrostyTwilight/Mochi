@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Commands;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
@@ -30,6 +31,77 @@ public sealed class ToolSystemTests : IDisposable
     }
 
     [Fact]
+    public async Task ToolsAreDisabledByDefaultAndCanBeToggledInBatches()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var registry = CreateRegistry(
+            new StubTool("first"), new StubTool("second"));
+
+        Assert.Empty(registry.CreateChatTools());
+        var disabled = Assert.Throws<InvalidOperationException>(
+            () => registry.Get("first"));
+        Assert.Contains("disabled", disabled.Message);
+
+        var enabled = (string[])(await new EnableToolCommand(registry).Execute(
+            new EnableToolArgs(["first", "second"]),
+            TextWriter.Null, cancellationToken))!;
+        Assert.Equal(["first", "second"], enabled);
+        Assert.Equal(["first", "second"], registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name));
+
+        var remaining = (string[])(await new DisableToolCommand(registry).Execute(
+            new DisableToolArgs(["first"]), TextWriter.Null,
+            cancellationToken))!;
+        Assert.Equal(["first"], remaining);
+        Assert.Equal(["second"], registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name));
+        Assert.Throws<InvalidOperationException>(() => registry.Get("first"));
+
+        registry.SetEnabled(["first"], true);
+        Assert.Equal(["first", "second"], registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name));
+    }
+
+    [Fact]
+    public void InvalidToggleRequestsDoNotChangeEnabledTools()
+    {
+        var registry = CreateRegistry(
+            new StubTool("first"), new StubTool("second"));
+        registry.SetEnabled(["first"], true);
+
+        Assert.Throws<ArgumentException>(
+            () => registry.SetEnabled([], false));
+        Assert.Throws<InvalidOperationException>(
+            () => registry.SetEnabled(["first", "first"], false));
+        var missing = Assert.Throws<InvalidOperationException>(
+            () => registry.SetEnabled(["first", "missing"], false));
+        Assert.Contains("missing", missing.Message);
+
+        Assert.Equal(["first"], registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name));
+    }
+
+    [Fact]
+    public async Task GetToolsReportsAllToolsAndTheirStatus()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var registry = CreateRegistry(
+            new StubTool("first", "First tool"),
+            new StubTool("second", "Second tool"));
+        registry.SetEnabled(["second"], true);
+
+        var tools = (ToolStatus[])(await new GetToolsCommand(registry).Execute(
+            TextWriter.Null, cancellationToken))!;
+
+        Assert.Equal(["first", "second"], tools.Select(tool => tool.Name));
+        Assert.Equal(["First tool", "Second tool"],
+            tools.Select(tool => tool.Description));
+        Assert.False(tools[0].IsEnabled);
+        Assert.True(tools[1].IsEnabled);
+        Assert.All(tools, tool => Assert.Equal("", tool.State));
+    }
+
+    [Fact]
     public void ChatToolsPreserveDefinitionsAndCloneTheirParameters()
     {
         var parameters = new JsonObject
@@ -41,6 +113,7 @@ public sealed class ToolSystemTests : IDisposable
             new StubTool("zeta", "Last"),
             new StubTool("alpha", "First", parameters)
         );
+        registry.SetEnabled(["zeta", "alpha"], true);
 
         var chatTools = registry.CreateChatTools();
 
@@ -69,7 +142,9 @@ public sealed class ToolSystemTests : IDisposable
         current.Workspace = @"D:\projects\garden";
         await metadata.SetAsync(current, cancellationToken);
         var tool = new RecordingTool();
-        var executor = new ToolExecutor(CreateRegistry(tool), metadata);
+        var registry = CreateRegistry(tool);
+        registry.SetEnabled([tool.Definition.Name], true);
+        var executor = new ToolExecutor(registry, metadata);
 
         var result = await executor.ExecuteAsync(new Message
         {
@@ -95,7 +170,9 @@ public sealed class ToolSystemTests : IDisposable
         file.SetId(Guid.NewGuid().ToString("N"));
         var metadata = provider.GetRequiredService<SessionMetadataService>();
         var tool = new RecordingTool();
-        var executor = new ToolExecutor(CreateRegistry(tool), metadata);
+        var registry = CreateRegistry(tool);
+        registry.SetEnabled(["record"], true);
+        var executor = new ToolExecutor(registry, metadata);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => executor.ExecuteAsync(Call("missing", "{}"), cancellationToken));
@@ -141,7 +218,7 @@ public sealed class ToolSystemTests : IDisposable
     {
         var catalog = new ToolCatalog(Options.Create(
             new MochiConfig { DataRoot = _workspace.DataRoot }));
-        return new(tools, catalog);
+        return new(tools, catalog, new ToolActivation());
     }
 
     private sealed class StubTool(

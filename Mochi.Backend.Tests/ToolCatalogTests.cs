@@ -46,6 +46,16 @@ public sealed class ToolCatalogTests : IDisposable
         await using var provider = CreateProvider(ReadSnapshotConfig());
 
         var registry = provider.GetRequiredService<ToolRegistry>();
+        var initialStatuses = registry.GetTools();
+        Assert.Equal(
+            ["echo", "fixture_second", "fixture_state_echo"],
+            initialStatuses.Select(tool => tool.Name));
+        Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
+        Assert.Equal("", initialStatuses[0].State);
+        Assert.Equal("custom: \"state\"", initialStatuses[1].State);
+        Assert.Equal("custom: \"state\"", initialStatuses[2].State);
+        registry.SetEnabled(
+            ["echo", "fixture_second", "fixture_state_echo"], true);
         Assert.Single(ReadSnapshotTools());
         var names = registry.CreateChatTools()
             .Select(tool => tool.Function!.Name)
@@ -126,6 +136,7 @@ public sealed class ToolCatalogTests : IDisposable
         await using var provider = CreateProvider(ReadSnapshotConfig());
 
         var registry = provider.GetRequiredService<ToolRegistry>();
+        registry.SetEnabled(["echo", "fixture_second"], true);
         var names = registry.CreateChatTools()
             .Select(tool => tool.Function!.Name)
             .ToArray();
@@ -151,6 +162,18 @@ public sealed class ToolCatalogTests : IDisposable
         await using var backend = BackendProcess.Start(
             workspace, model.BaseUrl, [toolConfig]);
         await backend.SendAsync("CreateSession");
+        Assert.Equal(1, (await backend.SendAsync(
+            "EnableTool", "echo", "fixture_state_echo"))
+            .GetProperty("ok").GetInt32());
+        var tools = await backend.SendAsync("GetTools");
+        var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
+        Assert.Equal(
+            ["echo", "fixture_state_echo"],
+            toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
+        Assert.All(toolStatuses,
+            tool => Assert.True(tool.GetProperty("IsEnabled").GetBoolean()));
+        Assert.Equal("from-snapshot",
+            toolStatuses[1].GetProperty("State").GetString());
 
         await backend.SendAsync("UserAsk", "hello");
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
@@ -176,6 +199,7 @@ public sealed class ToolCatalogTests : IDisposable
         services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
+        services.AddSingleton<ToolActivation>();
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();
         services.AddSingleton<SessionCatalogService>();

@@ -77,8 +77,19 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 
 Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
 `ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、解析类型并创建工具实例。
-配置只读，运行时的工具集不会改变；修改快照后需要重启 Backend。当前没有在运行时
-注册或修改工具集的命令。
+配置和工具集成员只读；修改快照后需要重启 Backend。当前没有在运行时注册或修改
+工具集成员的命令。
+
+## 启用与禁用
+
+所有工具默认禁用。`EnableTool` 和 `DisableTool` 接受一个或多个工具名，校验全部
+名称后才改变当前 Backend 进程的启用状态。`ToolRegistry` 使用单例 `ToolActivation`
+保存已启用的工具名；禁用工具不会进入聊天请求的工具定义，`RunToolcall` 调用它时
+会得到失败的 `ToolcallResult`。
+
+启用状态不会写回快照，也不会改变配置项的自定义 `state`；重启 Backend 后所有工具
+重新变为禁用。`GetTools` 无参数，返回所有内置和配置工具的 `Name`、`Description`、
+`IsEnabled` 和自定义 `State`，可用于查看当前启用状态。
 
 ## 内置工具与执行
 
