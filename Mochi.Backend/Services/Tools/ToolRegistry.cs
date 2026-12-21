@@ -121,7 +121,11 @@ namespace Mochi.Backend.Services.Tools
                     Name = item.Definition.Name,
                     Description = item.Definition.Description,
                     IsEnabled = _activation.IsEnabled(item.Definition.Name),
-                    State = item.State
+                    State = item.State,
+                    Read = item.Definition.Read,
+                    Write = item.Definition.Write,
+                    Danger = item.Definition.Danger,
+                    Shell = item.Definition.Shell
                 })];
         }
 

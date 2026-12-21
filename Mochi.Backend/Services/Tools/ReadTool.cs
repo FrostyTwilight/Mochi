@@ -23,7 +23,8 @@ namespace Mochi.Backend.Services.Tools
                   "required": ["path"],
                   "additionalProperties": false
                 }
-                """)!.AsObject());
+                """)!.AsObject(),
+            Read: true);
 
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)

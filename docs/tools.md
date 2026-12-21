@@ -12,6 +12,9 @@
 
 - `Definition` 提供工具名称、说明和参数 JSON Schema。名称不能为空，且在同一个
   Backend 中必须唯一；重复或为空会在使用工具注册表时失败。
+- `Definition` 还包含 `Read`、`Write`、`Danger`、`Shell` 四个布尔属性，默认均为
+  `false`，用于描述工具的能力和风险；它们不会自动限制工具权限。内置 `read`、
+  `listdir`、`grep` 的 `Read` 为 `true`。
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的

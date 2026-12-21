@@ -14,7 +14,11 @@ namespace Mochi.Backend.Abstractions
     public sealed record ToolDefinition(
         string Name,
         string Description,
-        JsonObject Parameters);
+        JsonObject Parameters,
+        bool Read = false,
+        bool Write = false,
+        bool Danger = false,
+        bool Shell = false);
 
     public sealed record ToolContext(
         string SessionId,

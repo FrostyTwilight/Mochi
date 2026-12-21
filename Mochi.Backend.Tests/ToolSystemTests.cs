@@ -86,8 +86,9 @@ public sealed class ToolSystemTests : IDisposable
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var registry = CreateRegistry(
-            new StubTool("first", "First tool"),
-            new StubTool("second", "Second tool"));
+            new StubTool("first", "First tool", read: true),
+            new StubTool("second", "Second tool",
+                write: true, danger: true, shell: true));
         registry.SetEnabled(["second"], true);
 
         var tools = (ToolStatus[])(await new GetToolsCommand(registry).Execute(
@@ -99,6 +100,14 @@ public sealed class ToolSystemTests : IDisposable
         Assert.False(tools[0].IsEnabled);
         Assert.True(tools[1].IsEnabled);
         Assert.All(tools, tool => Assert.Equal("", tool.State));
+        Assert.True(tools[0].Read);
+        Assert.False(tools[0].Write);
+        Assert.False(tools[0].Danger);
+        Assert.False(tools[0].Shell);
+        Assert.False(tools[1].Read);
+        Assert.True(tools[1].Write);
+        Assert.True(tools[1].Danger);
+        Assert.True(tools[1].Shell);
     }
 
     [Fact]
@@ -224,10 +233,15 @@ public sealed class ToolSystemTests : IDisposable
     private sealed class StubTool(
         string name,
         string description = "Stub",
-        JsonObject? parameters = null) : ITool
+        JsonObject? parameters = null,
+        bool read = false,
+        bool write = false,
+        bool danger = false,
+        bool shell = false) : ITool
     {
         public ToolDefinition Definition { get; } = new(
-            name, description, parameters ?? new JsonObject());
+            name, description, parameters ?? new JsonObject(),
+            read, write, danger, shell);
 
         public Task<string> ExecuteAsync(JsonElement arguments,
             ToolContext context, CancellationToken cancellationToken = default)

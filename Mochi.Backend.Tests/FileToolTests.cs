@@ -10,6 +10,25 @@ public sealed class FileToolTests : IDisposable
         new("session", _workspace.Root, "custom-state");
 
     [Fact]
+    public void FileReadToolsAreMarkedReadOnly()
+    {
+        ToolDefinition[] definitions =
+        [
+            new ReadTool().Definition,
+            new ListDirTool().Definition,
+            new GrepTool().Definition
+        ];
+
+        Assert.All(definitions, definition =>
+        {
+            Assert.True(definition.Read);
+            Assert.False(definition.Write);
+            Assert.False(definition.Danger);
+            Assert.False(definition.Shell);
+        });
+    }
+
+    [Fact]
     public async Task ReadReturnsTextAndListDirListsSortedEntries()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

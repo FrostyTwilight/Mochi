@@ -141,8 +141,8 @@ echo
 进程内，不修改快照或工具的自定义 `state`，重启后全部工具恢复为禁用。
 
 无参数的 `GetTools` 返回当前所有内置和配置的工具，包括禁用工具。每一项包含
-`Name`、`Description`、`IsEnabled` 和配置项的自定义 `State`；内置工具的 `State`
-为空字符串。
+`Name`、`Description`、`IsEnabled`、配置项的自定义 `State`，以及 `Read`、`Write`、
+`Danger`、`Shell` 四个工具属性；内置工具的 `State` 为空字符串。
 
 Backend 目前内置 `echo`、`read`、`listdir`、`grep` 工具，均默认禁用。`echo` 的
 参数为 `{"text":"..."}` 并原样返回 `text`；文件工具只接受 Session `Workspace`
