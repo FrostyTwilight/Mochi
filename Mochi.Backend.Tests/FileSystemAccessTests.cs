@@ -376,6 +376,51 @@ public sealed class FileSystemAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task EditRequiresReadAndWriteRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("src/ok.txt", "old");
+        WriteFile("src/no-write.txt", "old");
+        WriteFile("src/no-read.txt", "old");
+        var context = new ToolContext(
+            "session", _workspace.Root, "",
+            new AccessControlledFileSystem(
+                new PhysicalFileSystem(),
+                new FileSystemConfig
+                {
+                    Read = new()
+                    {
+                        Whitelist = [$"{GlobRoot}/src/**"],
+                        Blacklist = [$"{GlobRoot}/src/no-read.txt"]
+                    },
+                    Write = new()
+                    {
+                        Whitelist = [$"{GlobRoot}/src/**"],
+                        Blacklist = [$"{GlobRoot}/src/no-write.txt"]
+                    }
+                }));
+        var edit = new EditTool();
+
+        await edit.ExecuteAsync(
+            new("src/ok.txt", "old", "new"), context, cancellationToken);
+
+        Assert.Equal("new", File.ReadAllText(
+            Path.Combine(_workspace.Root, "src", "ok.txt")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => edit.ExecuteAsync(
+                new("src/no-write.txt", "old", "new"), context,
+                cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => edit.ExecuteAsync(
+                new("src/no-read.txt", "old", "new"), context,
+                cancellationToken));
+        Assert.Equal("old", File.ReadAllText(
+            Path.Combine(_workspace.Root, "src", "no-write.txt")));
+        Assert.Equal("old", File.ReadAllText(
+            Path.Combine(_workspace.Root, "src", "no-read.txt")));
+    }
+
+    [Fact]
     public void MatchingPathsOutsideWorkspaceAreAllowed()
     {
         using var outside = new TestWorkspace();

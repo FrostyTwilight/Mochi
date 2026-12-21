@@ -20,6 +20,7 @@ public sealed class FileToolTests : IDisposable
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();
+        var edit = new EditTool();
 
         var content = await read.ExecuteAsync(
             new("notes.txt"), context, cancellationToken);
@@ -27,10 +28,16 @@ public sealed class FileToolTests : IDisposable
             new("."), context, cancellationToken);
         var matches = await grep.ExecuteAsync(
             new("hello", "."), context, cancellationToken);
+        var editResult = await edit.ExecuteAsync(
+            new("notes.txt", "world", "there"), context, cancellationToken);
+        var updated = await read.ExecuteAsync(
+            new("notes.txt"), context, cancellationToken);
 
         Assert.Equal("hello\nworld\n", content);
         Assert.Equal($"notes.txt{Environment.NewLine}sub/", listing);
         Assert.Equal("notes.txt:1: hello", matches);
+        Assert.Equal("Edited 'notes.txt'.", editResult);
+        Assert.Equal("hello\nthere\n", updated);
     }
 
     [Fact]
@@ -50,6 +57,17 @@ public sealed class FileToolTests : IDisposable
             Assert.False(definition.Danger);
             Assert.False(definition.Shell);
         });
+    }
+
+    [Fact]
+    public void EditToolIsMarkedReadWrite()
+    {
+        var definition = new EditTool().Definition;
+
+        Assert.True(definition.Read);
+        Assert.True(definition.Write);
+        Assert.False(definition.Danger);
+        Assert.False(definition.Shell);
     }
 
     [Fact]
@@ -103,6 +121,58 @@ public sealed class FileToolTests : IDisposable
     }
 
     [Fact]
+    public async Task EditReplacesOneExactTextMatch()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("notes.txt", "alpha\r\nβeta\r\nalpha\r\n");
+
+        var result = await new EditTool().ExecuteAsync(
+            new("notes.txt", "βeta", "gamma\r\ndelta"),
+            Context, cancellationToken);
+
+        Assert.Equal("Edited 'notes.txt'.", result);
+        Assert.Equal(
+            "alpha\r\ngamma\r\ndelta\r\nalpha\r\n",
+            File.ReadAllText(Path.Combine(_workspace.Root, "notes.txt")));
+    }
+
+    [Fact]
+    public async Task EditCanDeleteTextWithAnEmptyReplacement()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("notes.txt", "one two");
+
+        await new EditTool().ExecuteAsync(
+            new("notes.txt", "two", ""), Context, cancellationToken);
+
+        Assert.Equal("one ", File.ReadAllText(
+            Path.Combine(_workspace.Root, "notes.txt")));
+    }
+
+    [Fact]
+    public async Task EditFailsWithoutChangingTheFile()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        WriteFile("notes.txt", "one two one");
+        var edit = new EditTool();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => edit.ExecuteAsync(
+                new("notes.txt", "one", "1"), Context, cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => edit.ExecuteAsync(
+                new("notes.txt", "three", "3"), Context, cancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => edit.ExecuteAsync(
+                new("notes.txt", "", "x"), Context, cancellationToken));
+        await Assert.ThrowsAsync<FileNotFoundException>(
+            () => edit.ExecuteAsync(
+                new("missing.txt", "one", "1"), Context, cancellationToken));
+        Assert.Equal("one two one", File.ReadAllText(
+            Path.Combine(_workspace.Root, "notes.txt")));
+    }
+
+    [Fact]
     public async Task FileToolsRejectPathsOutsideTheWorkspace()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -111,6 +181,7 @@ public sealed class FileToolTests : IDisposable
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();
+        var edit = new EditTool();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => read.ExecuteAsync(new(outside), Context, cancellationToken));
@@ -122,6 +193,12 @@ public sealed class FileToolTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => grep.ExecuteAsync(
                 new(".", ".."), Context, cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => edit.ExecuteAsync(
+                new(outside, "a", "b"), Context, cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => edit.ExecuteAsync(
+                new(@"..\outside.txt", "a", "b"), Context, cancellationToken));
     }
 
     [Fact]
@@ -131,6 +208,7 @@ public sealed class FileToolTests : IDisposable
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();
+        var edit = new EditTool();
         var emptyWorkspace = Context with { Workspace = "" };
         var relativeWorkspace = Context with { Workspace = "relative" };
         var missingWorkspace = Context with
@@ -148,6 +226,9 @@ public sealed class FileToolTests : IDisposable
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => grep.ExecuteAsync(
                     new(".", "."), context, cancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => edit.ExecuteAsync(
+                    new("file.txt", "a", "b"), context, cancellationToken));
         }
         await Assert.ThrowsAsync<DirectoryNotFoundException>(
             () => read.ExecuteAsync(
@@ -158,6 +239,9 @@ public sealed class FileToolTests : IDisposable
         await Assert.ThrowsAsync<DirectoryNotFoundException>(
             () => grep.ExecuteAsync(
                 new(".", "."), missingWorkspace, cancellationToken));
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(
+            () => edit.ExecuteAsync(
+                new("file.txt", "a", "b"), missingWorkspace, cancellationToken));
     }
 
     private void WriteFile(string relativePath, string content)
@@ -203,7 +287,7 @@ public sealed class FileToolTests : IDisposable
 
         public Stream OpenWrite(string path)
         {
-            throw new NotSupportedException();
+            return new CommitStream(bytes => _files[path] = bytes);
         }
 
         public string ResolvePath(string path)
@@ -246,6 +330,18 @@ public sealed class FileToolTests : IDisposable
             var prefix = path + Path.DirectorySeparatorChar;
             return _files.Keys.Where(file =>
                 file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private sealed class CommitStream(Action<byte[]> commit) : MemoryStream
+        {
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    commit(ToArray());
+                }
+                base.Dispose(disposing);
+            }
         }
     }
 

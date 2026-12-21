@@ -48,14 +48,15 @@ public sealed class ToolCatalogTests : IDisposable
         var initialStatuses = registry.GetTools();
         Assert.Equal(
             [
-                "echo", "fixture_second", "fixture_state_echo",
+                "echo", "edit", "fixture_second", "fixture_state_echo",
                 "grep", "listdir", "read"
             ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
         Assert.Equal("", initialStatuses[0].State);
-        Assert.Equal("custom: \"state\"", initialStatuses[1].State);
+        Assert.Equal("", initialStatuses[1].State);
         Assert.Equal("custom: \"state\"", initialStatuses[2].State);
+        Assert.Equal("custom: \"state\"", initialStatuses[3].State);
         registry.SetEnabled(
             ["echo", "fixture_second", "fixture_state_echo"], true);
         Assert.Single(ReadSnapshotTools());
@@ -165,20 +166,22 @@ public sealed class ToolCatalogTests : IDisposable
         var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
         Assert.Equal(
             [
-                "echo", "fixture_second", "fixture_state_echo",
+                "echo", "edit", "fixture_second", "fixture_state_echo",
                 "grep", "listdir", "read"
             ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
         Assert.True(toolStatuses[0].GetProperty("IsEnabled").GetBoolean());
         Assert.False(toolStatuses[1].GetProperty("IsEnabled").GetBoolean());
-        Assert.True(toolStatuses[2].GetProperty("IsEnabled").GetBoolean());
-        Assert.All(toolStatuses[3..],
+        Assert.False(toolStatuses[2].GetProperty("IsEnabled").GetBoolean());
+        Assert.True(toolStatuses[3].GetProperty("IsEnabled").GetBoolean());
+        Assert.All(toolStatuses[4..],
             tool => Assert.False(tool.GetProperty("IsEnabled").GetBoolean()));
         Assert.Equal("", toolStatuses[0].GetProperty("State").GetString());
-        Assert.Equal("from-snapshot",
-            toolStatuses[1].GetProperty("State").GetString());
+        Assert.Equal("", toolStatuses[1].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
             toolStatuses[2].GetProperty("State").GetString());
+        Assert.Equal("from-snapshot",
+            toolStatuses[3].GetProperty("State").GetString());
 
         await backend.SendAsync("UserAsk", "hello");
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);

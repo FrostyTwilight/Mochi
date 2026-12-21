@@ -14,7 +14,7 @@
   Backend 中必须唯一；重复或为空会在使用工具注册表时失败。
 - `Definition` 还包含 `Read`、`Write`、`Danger`、`Shell` 四个布尔属性，默认均为
   `false`，用于描述工具的能力和风险；它们不会自动限制工具权限。内置 `read`、
-  `listdir`、`grep` 的 `Read` 为 `true`。
+  `listdir`、`grep` 的 `Read` 为 `true`，`edit` 的 `Read` 和 `Write` 都为 `true`。
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
@@ -128,7 +128,8 @@ Backend 启动时只读取并复制这份配置，不加载程序集。第一次
 
 `ToolExecutor` 用这份配置包装物理文件系统，再把 `AccessControlledFileSystem` 放进
 `ToolContext.FileSystem` 传给工具。`read` 相关操作受 `read` 规则约束，
-`IFileSystem.OpenWrite` 受 `write` 规则约束。
+`IFileSystem.OpenWrite` 受 `write` 规则约束。`edit` 先读取原文件再写回，因此目标
+文件必须同时被 `read` 和 `write` 规则允许。
 
 glob 规则按符号链接（包括目录 junction）解析后的最终目标路径判断。链接本身不参与
 匹配，链接目标是否允许由目标路径决定。`listdir` 按链接目标过滤条目，`grep` 的
@@ -157,14 +158,20 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | 名称 | 参数 | 返回值 |
 | --- | --- | --- |
 | `echo` | `{"text": string}` | 原样返回 `text` |
+| `edit` | `{"path": string, "oldText": string, "newText": string}` | 替换文件中恰好出现一次的精确文本，返回 `Edited '<path>'.` |
 | `read` | `{"path": string}` | 文件的 UTF-8 文本 |
 | `listdir` | `{"path": string}` | 目录的直接子项，每行一个并按名称排序；目录名以 `/` 结尾 |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
 
-`read`、`listdir`、`grep` 的路径相对于当前 Session 的 `Workspace`，不能是绝对路径
-或指向工作区外。`Workspace` 必须是已存在的绝对路径。`listdir` 要求目标是目录。
-`grep` 的 `path` 可以是文件或目录；搜索目录时递归处理所有文本文件并跳过含 NUL 的
-二进制文件，输出路径使用 `/` 分隔并相对于工作区。
+`read`、`edit`、`listdir`、`grep` 的路径相对于当前 Session 的 `Workspace`，不能是
+绝对路径或指向工作区外。`Workspace` 必须是已存在的绝对路径。`listdir` 要求目标是
+目录。`grep` 的 `path` 可以是文件或目录；搜索目录时递归处理所有文本文件并跳过含
+NUL 的二进制文件，输出路径使用 `/` 分隔并相对于工作区。
+
+`edit` 要求目标文件已存在。`oldText` 不能为空，必须与文件内容按 UTF-16 代码单元
+精确匹配且只出现一次；找不到或出现多次时直接失败，不修改文件。`newText` 可以为
+空字符串，表示删除匹配文本。替换后其余内容保持不变。文件内容按文本读取并写回为
+不带 BOM 的 UTF-8。
 
 `RunToolcall` 按 `ToolCallFuncName` 从 `ToolRegistry` 查找工具，将
 `ToolCallFuncArgs` 解析为 JSON 对象，再交给 `ToolExecutor`。工具名不存在、调用类型
