@@ -1,5 +1,7 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Mochi.Backend.Models.Databases;
+using Mochi.Protocol.Messages;
 
 namespace Mochi.Backend.Tests;
 
@@ -77,8 +79,54 @@ public sealed class AsyncMessageContextTests
         Assert.Equal(3, disposed);
     }
 
+    [Fact]
+    public async Task SavesPendingChangesBeforeRebuildingContext()
+    {
+        using var workspace = new TestWorkspace();
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(workspace.Root, "messages.db"),
+            Pooling = false
+        }.ToString();
+        var options = new DbContextOptionsBuilder<MessageContext>()
+            .UseSqlite(connectionString)
+            .Options;
+        await using var context = new AsyncMessageContext<MessageContext>(
+            () => new MessageContext(options),
+            database => database.Database.EnsureCreated(),
+            rebuildAfterOperations: 2);
+
+        await context.InvokeAsync(database =>
+        {
+            database.Messages.Add(new Message
+            {
+                Kind = Message.MessageKind.User,
+                Content = "saved"
+            });
+            database.SaveChanges();
+        });
+        await context.InvokeAsync(database =>
+        {
+            database.Messages.Add(new Message
+            {
+                Kind = Message.MessageKind.User,
+                Content = "pending"
+            });
+        });
+
+        var found = await context.InvokeAsync(database =>
+            database.Messages.SingleOrDefault(x => x.Content == "pending"));
+
+        Assert.NotNull(found);
+    }
+
     private sealed class TrackingContext(Action onDispose) : DbContext
     {
+        public override int SaveChanges()
+        {
+            return 0;
+        }
+
         public override void Dispose()
         {
             onDispose();

@@ -167,6 +167,7 @@ namespace Mochi.Backend.Models.Databases
             {
                 if (_operationsSinceRebuild == _rebuildAfterOperations)
                 {
+                    _context?.SaveChanges();
                     _context?.Dispose();
                     _context = null;
                     _context = CreateContext();
