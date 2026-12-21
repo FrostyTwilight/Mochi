@@ -28,12 +28,13 @@ Every opened or created session has a `<data>/sessions/<session-id>/metadata.jso
 }
 ```
 
-`SummaryName` starts empty. On the first chat completion request for a session,
-the backend enables DeepSeek's conversation title option (`Title.Enabled`) and
+`SummaryName` starts empty. Whenever it is empty, the backend enables DeepSeek's
+conversation title option (`Title.Enabled`) on the chat completion request and
 stores the title returned in the final streaming chunk (`delta.title`; see the
 [Conversation Title guide](https://api-docs.deepseek.com/guides/conversation_title/)).
-Later chat completion requests do not ask for another title and do not replace it.
-If the completion does not return a title, `SummaryName` remains empty.
+Once a non-empty title is stored, later requests do not ask for another title.
+If the completion does not return a title, `SummaryName` remains empty, so the
+next request asks for it again.
 
 `Workspace` is the workspace assigned to the session. It starts empty and is
 changed through `SetMetadata`; the backend does not infer it from the process

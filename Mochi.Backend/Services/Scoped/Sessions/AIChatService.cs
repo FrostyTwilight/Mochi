@@ -25,7 +25,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private CancellationTokenSource? chatStopSource = new();
 
         private long lastSyncId = -1;
-        private bool _hasStartedCompletion;
 
         public AIChatService(
             IOptions<MochiConfig> options,
@@ -76,10 +75,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var msg = messages[i];
                 if (msg.Kind == Message.MessageKind.User || msg.Kind == Message.MessageKind.Assistant)
                 {
-                    if (msg.Kind == Message.MessageKind.Assistant)
-                    {
-                        _hasStartedCompletion = true;
-                    }
                     var lastKind = msg.Kind;
 
                     parts.Clear();
@@ -239,17 +234,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
             var metadata = await _metadata.GetAsync(cancellationToken);
-            var titleRequested = !_hasStartedCompletion &&
-                string.IsNullOrWhiteSpace(metadata.SummaryName);
-            if (titleRequested)
-            {
-                _hasStartedCompletion = true;
-            }
+            var titleRequested = string.IsNullOrWhiteSpace(metadata.SummaryName);
             var e = _chat.CompleteChatStreaming(new()
             {
                 Messages = _chatMessages,
                 // DeepSeek returns the conversation title alongside the first answer.
-                // Once a title is stored, later requests do not ask for another one.
+                // Keep requesting it until a non-empty title is stored.
                 Title = titleRequested ? new() { Enabled = true } : null,
             },
             new()

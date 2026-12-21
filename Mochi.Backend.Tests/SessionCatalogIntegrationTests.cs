@@ -53,7 +53,7 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
-    public async Task MissingTitleStaysEmptyAndIsNotRequestedAgain()
+    public async Task MissingTitleStaysEmptyAndIsRequestedAgain()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -74,7 +74,7 @@ public sealed class SessionCatalogIntegrationTests
         await WaitForAsync(() => model.RequestCount >= 2, cancellationToken);
         await WaitForFrameFinishedAsync(backend, cancellationToken);
 
-        Assert.Equal([true, false], model.TitleRequested);
+        Assert.Equal([true, true], model.TitleRequested);
         var sessions = GetSessions(await backend.SendAsync("QuerySessions"));
         var session = Assert.Single(sessions);
         Assert.Equal(sessionId, session.GetProperty("SessionId").GetString());
