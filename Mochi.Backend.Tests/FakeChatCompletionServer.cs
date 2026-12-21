@@ -19,6 +19,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private int _failNextRequest;
     private int _failNextRequestWithInputLimit;
     private string? _nextToolCallId;
+    private string? _nextToolCallName;
+    private string? _nextToolCallArguments;
 
     private FakeChatCompletionServer(WebApplication app, string title)
     {
@@ -45,9 +47,13 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         Interlocked.Exchange(ref _failNextRequestWithInputLimit, 1);
     }
 
-    public void ReturnToolCallOnce(string toolCallId)
+    public void ReturnToolCallOnce(string toolCallId,
+        string functionName = "echo",
+        string arguments = """{"text":"hello"}""")
     {
         Volatile.Write(ref _nextToolCallId, toolCallId);
+        Volatile.Write(ref _nextToolCallName, functionName);
+        Volatile.Write(ref _nextToolCallArguments, arguments);
     }
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
@@ -86,6 +92,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         var toolCallId = streamRequested
             ? Interlocked.Exchange(ref _nextToolCallId, null)
             : null;
+        var toolCallName = toolCallId is null
+            ? null
+            : Interlocked.Exchange(ref _nextToolCallName, null);
+        var toolCallArguments = toolCallId is null
+            ? null
+            : Interlocked.Exchange(ref _nextToolCallArguments, null);
 
         if (Interlocked.Exchange(ref _failNextRequest, 0) != 0)
         {
@@ -110,7 +122,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         if (streamRequested && StreamDelay > TimeSpan.Zero)
         {
             var (contentChunk, finalChunk) =
-                BuildStreamingChunks(titleRequested, toolCallId);
+                BuildStreamingChunks(titleRequested, toolCallId,
+                    toolCallName, toolCallArguments);
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync(
                 $"data: {contentChunk}\n\n", context.RequestAborted);
@@ -138,7 +151,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             ? "text/event-stream"
             : "application/json";
         await context.Response.WriteAsync(streamRequested
-            ? BuildStreamingResponse(titleRequested, toolCallId)
+            ? BuildStreamingResponse(titleRequested, toolCallId,
+                toolCallName, toolCallArguments)
             : BuildResponse(titleRequested), context.RequestAborted);
     }
 
@@ -173,15 +187,18 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         });
     }
 
-    private string BuildStreamingResponse(bool titleRequested, string? toolCallId)
+    private string BuildStreamingResponse(bool titleRequested, string? toolCallId,
+        string? toolCallName, string? toolCallArguments)
     {
         var (contentChunk, finalChunk) =
-            BuildStreamingChunks(titleRequested, toolCallId);
+            BuildStreamingChunks(titleRequested, toolCallId,
+                toolCallName, toolCallArguments);
         return $"data: {contentChunk}\n\ndata: {finalChunk}\n\ndata: [DONE]\n\n";
     }
 
     private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
-        bool titleRequested, string? toolCallId)
+        bool titleRequested, string? toolCallId,
+        string? toolCallName, string? toolCallArguments)
     {
         var delta = new Dictionary<string, object?>
         {
@@ -202,8 +219,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                     ["type"] = "function",
                     ["function"] = new Dictionary<string, object?>
                     {
-                        ["name"] = "echo",
-                        ["arguments"] = """{"text":"hello"}"""
+                        ["name"] = toolCallName,
+                        ["arguments"] = toolCallArguments
                     }
                 }
             };

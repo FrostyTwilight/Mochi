@@ -89,6 +89,10 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 `BackendController` 的身份是“一次 Backend 进程运行”。它只能启动一次，停止或退出后必须创建新的控制器。Cold Backend 的复用是在控制器仍然运行时继续向其发送 `OpenSession`；进程退出后的重新打开则是新的控制器和新的 cold Backend，两者不是同一回事。
 
+`BackendController` 的取消语义是停止 Backend：已经开始的操作（启动或发送命令）取消
+时，控制器会停止 Backend 进程并重新抛出取消异常，控制器之后不能继续使用。Backend
+本身不会因为客户端取消而恢复使用同一个进程。
+
 ## 输入超限与 Session 失效
 
 模型接口以输入超过上限为由拒绝一次对话请求时，对应的 Session 判定为失效。失效是 Session 自身的状态，不是某次命令的临时失败，也不随 Backend 的冷热或进程更替而改变。

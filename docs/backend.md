@@ -289,6 +289,11 @@ await using (var controller = new BackendController(options))
 命令响应，同时将推送的事件交付给 `GlobalEvents`。`StopAsync` 和 `DisposeAsync`
 释放进程。命令会被串行化，同一时刻只有一个命令在途。
 
+`StartAsync` 或 `SendAsync<T>` 的取消令牌被触发时（包括等待命令串行门或命令执行
+期间），控制器会停止 Backend 进程后再重新抛出取消异常。控制器不能继续使用，之后
+需要创建新的 `BackendController`。`StopAsync` 的取消令牌只影响等待退出的方式；
+即使取消，Backend 仍会被停止。
+
 一个 `BackendController` 代表一次 Backend 运行，不能复用：`StartAsync` 只能成功
 一次；在退出、`StopAsync` 或 `DisposeAsync` 之后再次调用会抛出异常。退出或停止后
 如需重启，释放旧控制器，并用相同选项创建新的 `BackendController`。CLI 会自动完成

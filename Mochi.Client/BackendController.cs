@@ -37,7 +37,7 @@ namespace Mochi.Client
 
         public async Task<BackendStatus> StartAsync(CancellationToken cancellationToken = default)
         {
-            await _gate.WaitAsync(cancellationToken);
+            await EnterGateAsync(cancellationToken);
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
@@ -47,7 +47,16 @@ namespace Mochi.Client
                         "A BackendController can only be started once.");
                 }
                 _started = true;
-                return await StartCoreAsync(cancellationToken);
+                try
+                {
+                    return await StartCoreAsync(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    await StopCoreAsync(CancellationToken.None);
+                    throw;
+                }
             }
             finally
             {
@@ -57,7 +66,7 @@ namespace Mochi.Client
 
         public async Task StopAsync(CancellationToken cancellationToken = default)
         {
-            await _gate.WaitAsync(cancellationToken);
+            await EnterGateAsync(cancellationToken);
             try
             {
                 await StopCoreAsync(cancellationToken);
@@ -77,10 +86,20 @@ namespace Mochi.Client
         public async Task<T> SendAsync<T>(string command, string[] args,
             CancellationToken cancellationToken = default)
         {
-            await _gate.WaitAsync(cancellationToken);
+            await EnterGateAsync(cancellationToken);
             try
             {
-                return await SendCoreAsync<T>(command, args, cancellationToken);
+                try
+                {
+                    return await SendCoreAsync<T>(
+                        command, args, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    await StopCoreAsync(CancellationToken.None);
+                    throw;
+                }
             }
             finally
             {
@@ -138,6 +157,29 @@ namespace Mochi.Client
             await SendCoreAsync<bool>("SetHumanOutput", ["false"], cancellationToken);
             return await SendCoreAsync<BackendStatus>(
                 "GetBackendStatus", [], cancellationToken);
+        }
+
+        private async Task EnterGateAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _gate.WaitAsync(cancellationToken);
+                return;
+            }
+            catch (OperationCanceledException)
+                when (cancellationToken.IsCancellationRequested)
+            {
+                await _gate.WaitAsync(CancellationToken.None);
+                try
+                {
+                    await StopCoreAsync(CancellationToken.None);
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+                throw;
+            }
         }
 
         private async Task<T> SendCoreAsync<T>(string command, string[] args,

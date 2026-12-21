@@ -49,7 +49,7 @@ public sealed class ToolCatalogTests : IDisposable
         Assert.Equal(
             [
                 "echo", "edit", "fixture_second", "fixture_state_echo",
-                "grep", "listdir", "read", "write"
+                "fixture_wait", "grep", "listdir", "read", "write"
             ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
@@ -57,6 +57,7 @@ public sealed class ToolCatalogTests : IDisposable
         Assert.Equal("", initialStatuses[1].State);
         Assert.Equal("custom: \"state\"", initialStatuses[2].State);
         Assert.Equal("custom: \"state\"", initialStatuses[3].State);
+        Assert.Equal("custom: \"state\"", initialStatuses[4].State);
         registry.SetEnabled(
             ["echo", "fixture_second", "fixture_state_echo"], true);
         Assert.Single(ReadSnapshotTools());
@@ -167,7 +168,7 @@ public sealed class ToolCatalogTests : IDisposable
         Assert.Equal(
             [
                 "echo", "edit", "fixture_second", "fixture_state_echo",
-                "grep", "listdir", "read", "write"
+                "fixture_wait", "grep", "listdir", "read", "write"
             ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
         Assert.True(toolStatuses[0].GetProperty("IsEnabled").GetBoolean());
@@ -182,6 +183,8 @@ public sealed class ToolCatalogTests : IDisposable
             toolStatuses[2].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
             toolStatuses[3].GetProperty("State").GetString());
+        Assert.Equal("from-snapshot",
+            toolStatuses[4].GetProperty("State").GetString());
 
         await backend.SendAsync("UserAsk", "hello");
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);

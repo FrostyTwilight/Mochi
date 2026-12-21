@@ -1,8 +1,10 @@
 using Mochi.Client;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
+using Mochi.Protocol.Messages;
 using Mochi.Protocol.Sessions;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -383,6 +385,77 @@ public sealed class BackendControllerIntegrationTests
         Assert.Equal(sessionId, loaded.SessionId);
         Assert.Empty(await controller.SendAsync<GlobalEvent[]>(
             "QueryGlobalEvents", ["100"], cancellationToken));
+    }
+
+    [Fact]
+    public async Task CancelingInFlightCommandStopsBackend()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.ReturnToolCallOnce("call_wait", "fixture_wait", "{}");
+        var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
+        var assemblyPath =
+            typeof(Mochi.Backend.Tests.FixtureTools.WaitTool).Assembly.Location;
+        await new BackendSnapshotService(snapshotPath).WriteAsync(
+            new BackendConfig
+            {
+                DataRoot = workspace.DataRoot,
+                OpenAIEndpointBaseURL = model.BaseUrl,
+                Tools =
+                [
+                    new ToolConfig
+                    {
+                        Assembly = assemblyPath,
+                        Sha = Convert.ToHexString(SHA256.HashData(
+                            await File.ReadAllBytesAsync(
+                                assemblyPath, cancellationToken))),
+                        State = "2000"
+                    }
+                ]
+            }, cancellationToken);
+        await using var controller = CreateController(workspace, snapshotPath);
+        await controller.StartAsync(cancellationToken);
+        await controller.SendAsync<string>("CreateSession", cancellationToken);
+        await controller.SendAsync<string[]>(
+            "EnableTool", ["fixture_wait"], cancellationToken);
+        await controller.SendAsync<object?>(
+            "UserAsk", ["go"], cancellationToken);
+        await WaitForFrameFinishedAsync(controller, cancellationToken);
+        var messages = await controller.SendAsync<Message[]>(
+            "GetMessages", ["0", "100"], cancellationToken);
+        var toolcall = Assert.Single(messages, message =>
+            message.Kind == Message.MessageKind.Toolcall);
+        using var cancelSource =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var running = controller.SendAsync<object?>("RunToolcall",
+            [toolcall.ToolCallId!], cancelSource.Token);
+        var started = await WaitForEventAsync(
+            controller, GlobalEvent.EventKind.Custom, cancellationToken);
+        Assert.Equal("fixture_wait_started", started.CustomType);
+        Assert.False(running.IsCompleted);
+
+        cancelSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.False(controller.IsRunning);
+    }
+
+    [Fact]
+    public async Task CancelingCommandBeforeDispatchStopsBackend()
+    {
+        using var workspace = new TestWorkspace();
+        using var cancelSource = new CancellationTokenSource();
+        await using var controller = CreateController(
+            workspace, Path.Combine(workspace.Root, "backend-snapshot.json"));
+        await controller.StartAsync(TestContext.Current.CancellationToken);
+        cancelSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => controller.SendAsync<object?>(
+                "GetBackendStatus", cancelSource.Token));
+
+        Assert.False(controller.IsRunning);
     }
 
     private static async Task WaitForFrameFinishedAsync(BackendController controller,

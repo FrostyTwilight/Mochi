@@ -32,3 +32,20 @@ public sealed class SecondStateTool : ITool
         return Task.FromResult(context.State);
     }
 }
+
+public sealed class WaitTool : ITool
+{
+    public ToolDefinition Definition { get; } = new(
+        "fixture_wait",
+        "Emits a custom event and waits before returning.",
+        new JsonObject { ["type"] = "object" });
+
+    public async Task<string> ExecuteAsync(JsonElement arguments,
+        ToolContext context, CancellationToken cancellationToken = default)
+    {
+        context.CustomEventEmitter.Emit(
+            "fixture_wait_started", context.SessionId, context.State);
+        await Task.Delay(int.Parse(context.State), cancellationToken);
+        return "done";
+    }
+}
