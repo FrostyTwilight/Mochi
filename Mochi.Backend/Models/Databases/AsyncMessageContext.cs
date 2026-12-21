@@ -7,27 +7,36 @@ namespace Mochi.Backend.Models.Databases
     /// Wraps a <typeparamref name="TContext"/> in a single-threaded dispatcher (similar to a
     /// single-threaded <see cref="SynchronizationContext"/>). Every operation is posted to the
     /// same dedicated thread and exposed as an awaitable task, so the underlying DbContext is
-    /// never accessed from more than one thread.
+    /// never accessed from more than one thread. The context is periodically recreated to
+    /// discard tracked entities accumulated by long-lived sessions.
     /// </summary>
     internal sealed class AsyncMessageContext<TContext> : IDisposable, IAsyncDisposable
         where TContext : DbContext
     {
-        private readonly BlockingCollection<Action<TContext>> _queue = [];
+        private const int DefaultRebuildAfterOperations = 1024;
+
+        private readonly BlockingCollection<Action<ContextHolder>> _queue = [];
         private readonly Thread _thread;
         private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _disposed;
 
         /// <summary>
-        /// Creates the context on the dedicated thread and optionally runs initialization there.
-        /// The constructor waits until initialization has completed.
+        /// Creates the context on the dedicated thread and runs the optional initialization
+        /// whenever a context is created. The constructor waits until initialization has completed.
         /// </summary>
         public AsyncMessageContext(
             Func<TContext> contextFactory,
-            Action<TContext>? initialize = null)
+            Action<TContext>? initialize = null,
+            int rebuildAfterOperations = DefaultRebuildAfterOperations)
         {
             ArgumentNullException.ThrowIfNull(contextFactory);
+            if (rebuildAfterOperations < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rebuildAfterOperations));
+            }
 
-            _thread = new Thread(() => Run(contextFactory, initialize))
+            _thread = new Thread(() =>
+                Run(contextFactory, initialize, rebuildAfterOperations))
             {
                 IsBackground = true,
                 Name = $"AsyncMessageContext<{typeof(TContext).Name}>"
@@ -36,13 +45,15 @@ namespace Mochi.Backend.Models.Databases
             _initialized.Task.GetAwaiter().GetResult();
         }
 
-        private void Run(Func<TContext> contextFactory, Action<TContext>? initialize)
+        private void Run(
+            Func<TContext> contextFactory,
+            Action<TContext>? initialize,
+            int rebuildAfterOperations)
         {
-            TContext context;
+            ContextHolder holder;
             try
             {
-                context = contextFactory();
-                initialize?.Invoke(context);
+                holder = new ContextHolder(contextFactory, initialize, rebuildAfterOperations);
             }
             catch (Exception ex)
             {
@@ -56,12 +67,12 @@ namespace Mochi.Backend.Models.Databases
             {
                 foreach (var operation in _queue.GetConsumingEnumerable())
                 {
-                    operation(context);
+                    operation(holder);
                 }
             }
             finally
             {
-                context.Dispose();
+                holder.Dispose();
             }
         }
 
@@ -91,11 +102,11 @@ namespace Mochi.Backend.Models.Databases
             var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                _queue.Add(context =>
+                _queue.Add(holder =>
                 {
                     try
                     {
-                        tcs.SetResult(operation(context));
+                        tcs.SetResult(operation(holder.GetContext()));
                     }
                     catch (Exception ex)
                     {
@@ -131,6 +142,60 @@ namespace Mochi.Backend.Models.Databases
         public void Dispose()
         {
             DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        private sealed class ContextHolder
+        {
+            private readonly Func<TContext> _contextFactory;
+            private readonly Action<TContext>? _initialize;
+            private readonly int _rebuildAfterOperations;
+            private TContext? _context;
+            private int _operationsSinceRebuild;
+
+            public ContextHolder(
+                Func<TContext> contextFactory,
+                Action<TContext>? initialize,
+                int rebuildAfterOperations)
+            {
+                _contextFactory = contextFactory;
+                _initialize = initialize;
+                _rebuildAfterOperations = rebuildAfterOperations;
+                _context = CreateContext();
+            }
+
+            public TContext GetContext()
+            {
+                if (_operationsSinceRebuild == _rebuildAfterOperations)
+                {
+                    _context?.Dispose();
+                    _context = null;
+                    _context = CreateContext();
+                    _operationsSinceRebuild = 0;
+                }
+                _operationsSinceRebuild++;
+                return _context!;
+            }
+
+            public void Dispose()
+            {
+                _context?.Dispose();
+                _context = null;
+            }
+
+            private TContext CreateContext()
+            {
+                var context = _contextFactory();
+                try
+                {
+                    _initialize?.Invoke(context);
+                    return context;
+                }
+                catch
+                {
+                    context.Dispose();
+                    throw;
+                }
+            }
         }
     }
 }
