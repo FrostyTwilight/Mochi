@@ -31,6 +31,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public List<string?> AuthorizationHeaders { get; } = [];
     public List<bool> TitleRequested { get; } = [];
     public TimeSpan StreamDelay { get; set; }
+    public TaskCompletionSource? NonStreamingGate { get; set; }
     public string? FinalFinishReason { get; set; } = "stop";
 
     public void FailNextRequest()
@@ -125,6 +126,11 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             await context.Response.WriteAsync(
                 $"data: {finalChunk}\n\ndata: [DONE]\n\n", context.RequestAborted);
             return;
+        }
+
+        if (!streamRequested && NonStreamingGate is { } gate)
+        {
+            await gate.Task.WaitAsync(context.RequestAborted);
         }
 
         context.Response.ContentType = streamRequested

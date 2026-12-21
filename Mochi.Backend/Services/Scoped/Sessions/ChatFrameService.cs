@@ -64,7 +64,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
-        public async Task RunFrameAsync(CancellationToken cancellationToken)
+        public async Task QueueRunFrameAsync(CancellationToken cancellationToken)
         {
             await StopFrameAsync();
             await _metadata.EnsureValidAsync(cancellationToken);

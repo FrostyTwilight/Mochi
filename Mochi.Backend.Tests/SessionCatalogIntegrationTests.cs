@@ -186,7 +186,7 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
-    public async Task UnpairedToolcallFailsRunFrameUntilResultIsAppended()
+    public async Task UnpairedToolcallFailsQueueRunFrameUntilResultIsAppended()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -203,7 +203,7 @@ public sealed class SessionCatalogIntegrationTests
             .GetProperty("ToolCallId").GetString()!;
         Assert.Equal(1, model.RequestCount);
 
-        var failed = await backend.SendAsync("RunFrame");
+        var failed = await backend.SendAsync("QueueRunFrame");
         Assert.Equal(0, failed.GetProperty("ok").GetInt32());
         Assert.Equal("System.InvalidOperationException",
             failed.GetProperty("error").GetProperty("Type").GetString());
@@ -213,7 +213,7 @@ public sealed class SessionCatalogIntegrationTests
 
         Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
             .GetProperty("ok").GetInt32());
-        Assert.Equal(1, (await backend.SendAsync("RunFrame"))
+        Assert.Equal(1, (await backend.SendAsync("QueueRunFrame"))
             .GetProperty("ok").GetInt32());
         await WaitForFrameFinishedAsync(backend, cancellationToken);
         Assert.Equal(2, model.RequestCount);
@@ -319,7 +319,16 @@ public sealed class SessionCatalogIntegrationTests
 
         var response = await backend.SendAsync("TemporaryChat", "Hello temporary chat");
         Assert.Equal(1, response.GetProperty("ok").GetInt32());
-        Assert.Equal("Here is a reply.", response.GetProperty("result").GetString());
+        var requestId = response.GetProperty("result").GetString()!;
+        Assert.True(Guid.TryParseExact(requestId, "N", out _));
+        var events = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.TemporaryChatFinished, cancellationToken);
+        var finished = Assert.Single(events, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.TemporaryChatFinished);
+        Assert.Equal(requestId, finished.GetProperty("RequestId").GetString());
+        Assert.Equal("Here is a reply.", finished.GetProperty("Result").GetString());
+        Assert.Equal("", finished.GetProperty("SessionId").GetString());
 
         var count = await backend.SendAsync("GetMessagesCount");
         Assert.Equal(0, count.GetProperty("result").GetInt32());
@@ -327,6 +336,98 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal("", session.GetProperty("SummaryName").GetString());
         Assert.Equal(1, model.RequestCount);
         Assert.Contains("Hello temporary chat", model.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task TemporaryChatCommandReturnsBeforeCompletion()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.NonStreamingGate = gate;
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var response = await backend.SendAsync("TemporaryChat", "Wait for me")
+            .WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        var requestId = response.GetProperty("result").GetString()!;
+        Assert.True(Guid.TryParseExact(requestId, "N", out _));
+        await WaitForAsync(() => model.RequestCount >= 1, cancellationToken);
+        var before = await backend.SendAsync("QueryGlobalEvents", "100");
+        Assert.DoesNotContain(before.GetProperty("result").EnumerateArray(), ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.TemporaryChatFinished);
+
+        gate.SetResult();
+        var events = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.TemporaryChatFinished, cancellationToken);
+        var finished = Assert.Single(events, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.TemporaryChatFinished);
+        Assert.Equal(requestId, finished.GetProperty("RequestId").GetString());
+        Assert.Equal("Here is a reply.", finished.GetProperty("Result").GetString());
+        Assert.Contains("Wait for me", model.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task TemporaryChatRequestsRunInParallel()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.NonStreamingGate = gate;
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var first = await backend.SendAsync("TemporaryChat", "first");
+        var second = await backend.SendAsync("TemporaryChat", "second");
+        Assert.Equal(1, first.GetProperty("ok").GetInt32());
+        Assert.Equal(1, second.GetProperty("ok").GetInt32());
+        var firstId = first.GetProperty("result").GetString()!;
+        var secondId = second.GetProperty("result").GetString()!;
+        Assert.True(Guid.TryParseExact(firstId, "N", out _));
+        Assert.True(Guid.TryParseExact(secondId, "N", out _));
+        Assert.NotEqual(firstId, secondId);
+        await WaitForAsync(() => model.RequestCount >= 2, cancellationToken);
+        Assert.False(gate.Task.IsCompleted);
+
+        gate.SetResult();
+        var events = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.TemporaryChatFinished, cancellationToken, count: 2);
+        Assert.Equal(2, events.Count(ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.TemporaryChatFinished));
+        Assert.Equal(
+            new[] { firstId, secondId }.Order(),
+            events.Where(ev =>
+                    ev.GetProperty("Kind").GetInt32() ==
+                        (int)GlobalEvent.EventKind.TemporaryChatFinished)
+                .Select(ev => ev.GetProperty("RequestId").GetString()!)
+                .Order());
+    }
+
+    [Fact]
+    public async Task TemporaryChatFailureIsReportedAsEvent()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.FailNextRequest();
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var response = await backend.SendAsync("TemporaryChat", "fail");
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        var requestId = response.GetProperty("result").GetString()!;
+        var events = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.TemporaryChatFailed, cancellationToken);
+        var failed = Assert.Single(events, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.TemporaryChatFailed);
+        Assert.Equal(requestId, failed.GetProperty("RequestId").GetString());
+        Assert.Contains("Simulated chat failure.",
+            failed.GetProperty("Error").GetProperty("Message").GetString());
+        Assert.Equal("", failed.GetProperty("SessionId").GetString());
     }
 
     [Fact]
@@ -480,7 +581,7 @@ public sealed class SessionCatalogIntegrationTests
 
     private static async Task<List<JsonElement>> WaitForGlobalEventAsync(
         BackendProcess backend, GlobalEvent.EventKind kind,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int count = 1)
     {
         var collected = new List<JsonElement>();
         await WaitForAsync(async () =>
@@ -489,7 +590,8 @@ public sealed class SessionCatalogIntegrationTests
             Assert.Equal(1, events.GetProperty("ok").GetInt32());
             collected.AddRange(events.GetProperty("result").EnumerateArray()
                 .Select(x => x.Clone()));
-            return collected.Any(x => x.GetProperty("Kind").GetInt32() == (int)kind);
+            return collected.Count(x => x.GetProperty("Kind").GetInt32() == (int)kind)
+                >= count;
         }, cancellationToken);
         return collected;
     }

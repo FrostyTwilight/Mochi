@@ -30,19 +30,19 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 
 | 类别 | 命令 | 结果 |
 | --- | --- | --- |
-| 发起或继续模型对话 | `RunFrame`、`UserAsk` | 变为 hot |
+| 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
 | 执行或拒绝工具调用 | `RunToolcall`、`DenyToolcall` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
 | 打开或切换会话、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions` 等 | 保持原有冷热状态 |
 
-`AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `RunFrame` 会从会话数据中读出这些消息。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
+`AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
 几个判定细节：
 
-- Client 在下发对话命令**之前**把 Backend 标为 hot，不等待结果或流结束。`RunFrame` 会在后台继续接收流，命令返回时对话还没有结束；如果等完成事件再标记，复用逻辑会在一段时间内把它当成 cold。
+- Client 在下发对话命令**之前**把 Backend 标为 hot，不等待结果或流结束。`QueueRunFrame` 会在后台继续接收流，命令返回时对话还没有结束；如果等完成事件再标记，复用逻辑会在一段时间内把它当成 cold。
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
-- `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。
+- `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。
 - Hot 是 Backend 进程的属性，不会随着会话关闭、命令队列清空或错误恢复而消除。只有进程退出后，这个 Backend 才不复存在；重新启动的 Backend 从 cold 开始。
 
@@ -72,7 +72,7 @@ Backend 打开会话时会为该会话建立独立的作用域。对话服务属
 
 换绑时会释放旧会话作用域，这会停止旧流并释放数据库和会话锁。对 cold Backend，作用域里没有进行过对话才有的上下文，丢掉它不会丢掉任何对话进度；下次使用该会话时可以从持久化数据重新建立。Hot Backend 已经和原会话的对话过程绑在一起，把同一进程改作他用的规则因此被禁止，不能以“新作用域会清空内存”为理由复用。
 
-这还意味着 `RunFrame` 返回、界面没有在等待回复，并不表示 Backend 可以换绑。判断依据始终是冷热标记，不是当前有没有请求在途。
+这还意味着 `QueueRunFrame` 返回、界面没有在等待回复，并不表示 Backend 可以换绑。判断依据始终是冷热标记，不是当前有没有请求在途。
 
 Backend 的配置在启动时固定。可复用的 Backend 还必须属于同一个配置档：相同的后端程序、数据目录、模型和接口配置，以及运行环境中的凭据。需要改配置时只能启动新 Backend；不能把按旧配置启动的 cold Backend 分配给采用新配置的会话。
 
@@ -92,7 +92,7 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 判定失效不会让本次已经形成的超限请求在本地被拦截。它仍会尝试发送给模型，但不保证请求成功：模型可能接受，也可能返回错误。无论请求成功还是失败，失效判定都不会仅因这次请求的结果而撤销。
 
-失效期间，`RunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。已经保存的历史仍然保留并可供读取。
+失效期间，`QueueRunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。已经保存的历史仍然保留并可供读取。
 
 这一判定只作用于该 Session。与它绑定的 Backend 仍然是 hot Backend，按原规则不能复用；其他 Session 和它们的 Backend 不受影响。Client 应明确告知用户该 Session 已因输入超限而失效。
 

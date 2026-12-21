@@ -7,10 +7,10 @@ namespace Mochi.Backend.Commands
         TemporaryChatService _chat
         ) : CommandBase
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override Task<object?> Execute(string[] args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _chat.CompleteAsync(args[0], cancellationToken);
+            return Task.FromResult<object?>(_chat.Queue(args[0], cancellationToken));
         }
     }
 }

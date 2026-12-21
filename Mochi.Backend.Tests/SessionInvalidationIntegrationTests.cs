@@ -26,7 +26,7 @@ public sealed class SessionInvalidationIntegrationTests
         Assert.Equal(1, model.RequestCount);
         var messageCount = await GetMessageCountAsync(backend);
 
-        var blockedFrame = await backend.SendAsync("RunFrame");
+        var blockedFrame = await backend.SendAsync("QueueRunFrame");
         Assert.Equal(0, blockedFrame.GetProperty("ok").GetInt32());
         Assert.Equal("System.InvalidOperationException",
             blockedFrame.GetProperty("error").GetProperty("Type").GetString());
@@ -57,7 +57,7 @@ public sealed class SessionInvalidationIntegrationTests
         Assert.Equal(1, (await reopened.SendAsync("OpenSession", sessionId))
             .GetProperty("ok").GetInt32());
         Assert.True(await IsInvalidAsync(reopened));
-        Assert.Equal(0, (await reopened.SendAsync("RunFrame"))
+        Assert.Equal(0, (await reopened.SendAsync("QueueRunFrame"))
             .GetProperty("ok").GetInt32());
         Assert.Equal(1, model.RequestCount);
 
@@ -69,7 +69,7 @@ public sealed class SessionInvalidationIntegrationTests
             .GetProperty("result").EnumerateArray());
         Assert.False(recovered.GetProperty("IsInvalid").GetBoolean());
 
-        Assert.Equal(1, (await reopened.SendAsync("RunFrame"))
+        Assert.Equal(1, (await reopened.SendAsync("QueueRunFrame"))
             .GetProperty("ok").GetInt32());
         await WaitForGlobalEventAsync(reopened,
             GlobalEvent.EventKind.ChatFrameFinished, cancellationToken);

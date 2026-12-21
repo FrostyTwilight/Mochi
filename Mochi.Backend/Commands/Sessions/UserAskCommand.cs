@@ -20,7 +20,7 @@ namespace Mochi.Backend.Commands.Sessions
                 Kind = Protocol.Messages.Message.MessageKind.User,
                 Content = args[0]
             });
-            await _frames.RunFrameAsync(cancellationToken);
+            await _frames.QueueRunFrameAsync(cancellationToken);
             return null;
         }
     }

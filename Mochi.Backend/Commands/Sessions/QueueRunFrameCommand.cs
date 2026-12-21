@@ -5,14 +5,14 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
-    [Command("RunFrame")]
-    internal class RunFrameCommand(
+    [Command("QueueRunFrame")]
+    internal class QueueRunFrameCommand(
         ChatFrameService _frames
         ) : CommandBase
     {
         public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
         {
-            await _frames.RunFrameAsync(cancellationToken);
+            await _frames.QueueRunFrameAsync(cancellationToken);
             return null;
         }
     }

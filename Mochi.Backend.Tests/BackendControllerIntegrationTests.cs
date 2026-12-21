@@ -225,6 +225,8 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("GetCommands", commands);
         Assert.Contains("GetBackendStatus", commands);
         Assert.Contains("SetMetadata", commands);
+        Assert.Contains("QueueRunFrame", commands);
+        Assert.DoesNotContain("RunFrame", commands);
         Assert.Contains("TemporaryChat", commands);
         Assert.Contains("RunToolcall", commands);
         Assert.Contains("DenyToolcall", commands);

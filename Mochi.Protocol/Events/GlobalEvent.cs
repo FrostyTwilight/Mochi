@@ -13,13 +13,17 @@ namespace Mochi.Protocol.Events
             MessageChunkAppended,
             MessageChunkFlushed,
             ChatFrameFinished,
-            ChatFrameFailed
+            ChatFrameFailed,
+            TemporaryChatFinished,
+            TemporaryChatFailed
         }
 
         public required EventKind Kind { get; set; }
         public string SessionId { get; set; } = "";
         public MessageContentChunk? Chunk { get; set; }
         public Message? Message { get; set; }
+        public string? RequestId { get; set; }
+        public string? Result { get; set; }
         public BackendError? Error { get; set; }
         public long CreatedAt { get; set; } = DateTime.UtcNow.ToBinary();
     }

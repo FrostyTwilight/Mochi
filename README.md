@@ -37,9 +37,9 @@ Session 数据目录只能通过 Backend 访问。直接读写 Session 文件会
 `Workspace` 是分配给该 Session 的工作区。它初始为空，通过 `SetMetadata` 修改；
 Backend 不会根据进程工作目录推断它。
 
-`IsInvalid` 初始为 false。如果模型因输入超过上限而拒绝 `RunFrame` 或 `UserAsk`
+`IsInvalid` 初始为 false。如果模型因输入超过上限而拒绝 `QueueRunFrame` 或 `UserAsk`
 请求，Backend 仍会将该失败报告为 `ChatFrameFailed` 事件，并把 `IsInvalid` 设为
-true。此标记为 true 时，`RunFrame` 和 `UserAsk` 会在本地失败，不会调用模型。
+true。此标记为 true 时，`QueueRunFrame` 和 `UserAsk` 会在本地失败，不会调用模型。
 `AddCompactText` 会追加一条 `Compact` 消息并清除 `IsInvalid`，使后续对话帧可以
 继续。`SetMetadata` 不能修改 `IsInvalid`。
 
@@ -81,15 +81,21 @@ GetSessionMetadata
 
 ## 临时对话与工具调用
 
-`TemporaryChat` 使用 Backend 当前的模型和端点快照执行一次非流式聊天补全，并返回
-助手文本。它只发送提供的提示词：不添加消息，不更新 Session 元数据，也不请求会话
-标题。它可以在 Session 打开时或 Backend 空闲时运行。
+`TemporaryChat` 将一个非流式聊天补全请求交给后台执行，并立即返回一个 N 格式 GUID
+形式的请求 ID，不等待模型完成。多个请求可以并行执行。每个请求使用 Backend 当前的
+模型和端点快照，只发送提供的提示词：不添加消息，不更新 Session 元数据，也不请求
+会话标题。它可以在 Session 打开时或 Backend 空闲时运行。
 
 ```text
 TemporaryChat
 Summarize this idea in one sentence.
 <空行>
 ```
+
+请求完成后，Backend 发布 `TemporaryChatFinished` 事件，`RequestId` 与命令返回的
+请求 ID 相同，助手文本位于事件的 `Result` 字段。请求失败则发布
+`TemporaryChatFailed` 事件，同样带有对应的 `RequestId`，`Error` 描述失败原因。
+两个事件都不绑定 Session，`SessionId` 为空。
 
 模型返回的工具调用会保存为 `Toolcall` 消息，不会自动执行。前端查看工具调用（使用
 消息或全局事件中的 `ToolCallId`），然后选择以下命令之一：
@@ -110,10 +116,10 @@ call_457
 `DenyToolcall` 追加拒绝结果。所有 ID 都会在追加任何结果之前完成校验：工具调用
 不存在、重复或已处理都会使整个命令失败，不追加任何结果。
 
-在调用模型之前，`RunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
+在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有
 匹配调用、结果重复，或存储的 `Toolcall` ID 为空，都会让历史同步返回不可用的历史。
-此时 `RunFrame` 抛出 `InvalidOperationException`，不发送请求。
+此时 `QueueRunFrame` 抛出 `InvalidOperationException`，不发送请求。
 
 同步仍会提交已经读取的消息并推进游标。未匹配的调用会保留在历史状态中，因此之后
 没有新消息的同步仍保持不完整；补齐缺失结果后，下一次同步只消费这些结果并完成配对。
@@ -156,7 +162,7 @@ Session 作用域中的首次聊天构建从最新的 Compact 消息开始，而
 对话帧创建的助手消息，以及该帧生成的工具调用、服务器工具调用和标注消息，在帧
 进行期间 `IsBroken` 为 true。帧结束时如果没有失败，这些消息的 `IsBroken` 会清除为
 false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true 的消息，因此失败帧
-留下的消息不会进入后续模型请求。历史同步不会在对话帧接收流期间进行：`RunFrame`
+留下的消息不会进入后续模型请求。历史同步不会在对话帧接收流期间进行：`QueueRunFrame`
 会先等待上一帧停止，再构建历史并启动新的接收任务。
 
 ## 全局事件
@@ -186,6 +192,10 @@ true`），事件会排队等待手动检查。使用带数量的 `QueryGlobalEv
   之后。
 - `ChatFrameFailed`：后台流式对话帧在非正常停止的情况下失败；`Error` 描述失败
   原因。该事件替代该帧的 `ChatFrameFinished`，之后仍可启动新的对话帧。
+- `TemporaryChatFinished`：后台的临时对话请求已完成；`RequestId` 对应命令返回的
+  请求 ID，`Result` 是助手文本，`SessionId` 为空。
+- `TemporaryChatFailed`：后台的临时对话请求失败；`RequestId` 对应命令返回的请求
+  ID，`Error` 描述失败原因，`SessionId` 为空。
 
 ## Backend 协议与控制器
 
