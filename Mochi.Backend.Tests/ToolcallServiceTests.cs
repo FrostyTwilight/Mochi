@@ -193,7 +193,7 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task BatchRunAppendsNoResultsWhenAnExecutionFails()
+    public async Task BatchRunAppendsFailureResultAndContinuesAfterAnExecutionFails()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var provider = CreateProvider(new FailingTool());
@@ -205,12 +205,38 @@ public sealed class ToolcallServiceTests : IDisposable
             messages, "run-fail", FailingTool.ToolName, "{}");
         var tools = provider.GetRequiredService<ToolcallService>();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tools.RunAsync([okId, failingId], cancellationToken));
+        var results = await tools.RunAsync([okId, failingId], cancellationToken);
 
-        Assert.False(await messages.HasToolcallResultAsync(okId, 0));
-        Assert.False(await messages.HasToolcallResultAsync(failingId, 0));
-        Assert.Equal(2, await messages.GetMessagesCountAsync());
+        Assert.Equal([okId, failingId], results.Select(result => result.ToolCallId));
+        Assert.Equal("ok", results[0].Content);
+        Assert.Equal(
+            ToolcallService.FailedResultPrefix + FailingTool.FailureMessage,
+            results[1].Content);
+        Assert.True(await messages.HasToolcallResultAsync(okId, 0));
+        Assert.True(await messages.HasToolcallResultAsync(failingId, 0));
+        Assert.Equal(4, await messages.GetMessagesCountAsync());
+    }
+
+    [Fact]
+    public async Task RunAppendsFailureResultsForUnknownToolsAndInvalidArguments()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var unknownId = await AppendToolcallAsync(messages, "unknown", "missing");
+        var invalidId = await AppendToolcallAsync(messages, "invalid", "echo", "{");
+        var tools = provider.GetRequiredService<ToolcallService>();
+
+        var results = await tools.RunAsync(
+            [unknownId, invalidId], cancellationToken);
+
+        Assert.Equal([unknownId, invalidId], results.Select(result => result.ToolCallId));
+        Assert.StartsWith(ToolcallService.FailedResultPrefix, results[0].Content);
+        Assert.Contains("missing", results[0].Content);
+        Assert.StartsWith(ToolcallService.FailedResultPrefix, results[1].Content);
+        Assert.Equal(4, await messages.GetMessagesCountAsync());
     }
 
     private static async Task<string> AppendToolcallAsync(
@@ -233,6 +259,7 @@ public sealed class ToolcallServiceTests : IDisposable
     private sealed class FailingTool : ITool
     {
         public const string ToolName = "fail";
+        public const string FailureMessage = "Simulated tool failure.";
 
         public ToolDefinition Definition { get; } = new(
             ToolName, "Always fails.", new());
@@ -241,7 +268,7 @@ public sealed class ToolcallServiceTests : IDisposable
             ToolContext context, CancellationToken cancellationToken = default)
         {
             return Task.FromException<string>(
-                new InvalidOperationException("Tool execution failed."));
+                new InvalidOperationException(FailureMessage));
         }
     }
 
