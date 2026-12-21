@@ -102,6 +102,50 @@ namespace Mochi.Client.Sessions
             }
         }
 
+        internal async Task StopSessionAsync(SessionDriver driver,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+
+                BackendEntry? entry;
+                lock (_stateLock)
+                {
+                    _sessions.TryGetValue(driver.SessionId, out entry);
+                    if (entry is null || !ReferenceEquals(entry.Driver, driver))
+                    {
+                        entry = null;
+                    }
+                    else
+                    {
+                        RemoveEntryLocked(entry, stopping: true);
+                    }
+                }
+                if (entry is null)
+                {
+                    await WaitForPendingCleanupsAsync(cancellationToken);
+                    return;
+                }
+
+                driver.Invalidate();
+                try
+                {
+                    await entry.Controller.DisposeAsync();
+                }
+                finally
+                {
+                    entry.Cleanup.TrySetResult();
+                }
+                await entry.PumpTask;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
             await _gate.WaitAsync();

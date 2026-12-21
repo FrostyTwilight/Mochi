@@ -8,6 +8,7 @@ NJUPT SAST 2026 C#/C++ WoC
 - [Backend 行为与使用](docs/backend.md)：会话数据、命令协议、对话、工具调用、CLI 和配置。
 - [工具扩展](docs/tools.md)：新增工具的方法、注册和执行流程。
 - [Client Session 运行时](docs/client.md)：Backend 池、冷热分配、事件分发和单驱动者约束。
+- [Agent loop](docs/agents.md)：单 Session 单运行、硬停取消语义和可插拔工具策略。
 
 ## 许可证
 

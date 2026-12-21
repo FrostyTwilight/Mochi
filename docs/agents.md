@@ -1,0 +1,87 @@
+# Agent loop
+
+`Mochi.Client.Agents` 在 Session 运行时之上实现自动的多轮模型与工具循环。它位于
+独立程序集，不改变 Backend 协议。
+
+## 已确定的语义
+
+- **每个 Session 单运行。** 一次 `RunAsync` 在整次运行期间持有该 Session 的
+  `SessionDriver`，同一 Session 的第二个运行会在打开 driver 时失败。`RunId` 只在
+  Agent 内部生成并随 `AgentEvent`、`AgentRunResult` 传递，不进入协议；本轮不支持
+  排队运行、steering 或协议级运行关联。
+- **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会停止正在
+  执行的 Backend 命令，并由 driver 调用 `StopBackendAsync` 停止该 Backend。已执行的
+  工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
+  `CancelToolcalls` 把这些残留调用标记为取消。下次运行使用新启动的 Backend，从
+  持久化数据继续原 Session。
+- **工具策略可插拔。** `AgentProfile.AllowedTools` 是外层允许列表。不在列表里的
+  工具调用直接拒绝，不会询问策略；列表内的调用交给 `IToolPolicy`，可返回运行、
+  拒绝，或提供宿主生成的结果。没有提供策略时默认拒绝。
+
+## 使用
+
+在已经注册 Session 的运行时的容器上再注册 Agent 服务：
+
+```csharp
+services.AddMochiClientSessions(options =>
+{
+    options.DefaultProfile = backendProfile;
+});
+services.AddMochiClientAgents();
+```
+
+运行一次：
+
+```csharp
+var runner = provider.GetRequiredService<IAgentRunner>();
+var result = await runner.RunAsync(new AgentRunRequest
+{
+    Prompt = "Inspect the project and summarize it.",
+    Profile = new AgentProfile
+    {
+        Instructions = "You are a code review assistant.",
+        AllowedTools = ["read", "listdir", "grep"],
+        Thinking = "high",
+        MaxSteps = 16
+    },
+    ToolPolicy = RunAllowedToolsPolicy.Instance,
+    Observer = myObserver
+}, cancellationToken);
+```
+
+`SessionId` 为 null 会创建新 Session；传入已有 Session ID 会重新打开它并继续其
+持久化历史。`Instructions` 只在该次运行创建新 Session 时作为 system 消息写入，
+不会重复写入已有 Session。
+
+## 循环
+
+每次运行按以下顺序执行：
+
+1. 按 `AllowedTools` 调整当前 Backend 的工具启用状态。
+2. 取消会话中残留的未处理工具调用。
+3. 写入新的用户消息并开始模型帧。
+4. 转发该帧的后端事件，直到 `ChatFrameFinished` 或 `ChatFrameFailed`。
+5. 帧失败时以 `Failed` 结束。否则读取 `GetPendingToolcalls`：
+   - 没有待处理调用：以 `Completed` 结束并带回最后一条助手消息。
+   - 达到 `MaxSteps`：用 `CancelToolcalls` 给待处理调用补上取消结果，以
+     `MaxStepsReached` 结束。
+   - 否则逐个按策略处理调用，再进入下一模型帧。
+
+工具调用按顺序处理：策略返回 `ToolDecision.Run` 使用 `RunToolcall`，`Deny` 使用
+`DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 追加宿主提供的
+文本。工具执行失败由 Backend 转成失败的工具结果，循环继续；策略抛异常或后端命令
+失败会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
+
+## 事件与结果
+
+`AgentRunRequest.Observer` 可选。`IAgentObserver.OnEventAsync` 按顺序收到：
+
+- `RunStarted`、`StepStarted`
+- `BackendEvent`：原始 `GlobalEvent`，用于显示文本分块、消息落盘等后端细节
+- `ToolCallDecided`、`ToolCallCompleted`、`ToolCallCancelled`
+- `RunCompleted`、`RunFailed`、`RunCancelled`：`Result` 字段给出最终结果
+
+`AgentRunResult` 包含 `RunId`、`SessionId`、`Outcome`、模型帧数 `Steps`、最后一条
+助手文本 `Text`、`FinishReason` 以及失败时的 `Error`。`Outcome` 为
+`Completed`、`MaxStepsReached`、`Cancelled` 或 `Failed`。在 driver 打开前取消会
+直接抛出 `OperationCanceledException`；driver 获取后的取消返回 `Cancelled` 结果。

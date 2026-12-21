@@ -95,6 +95,15 @@ namespace Mochi.Client.Sessions
             return new ValueTask(task);
         }
 
+        /// <summary>
+        /// Stops the backend serving this session, even while the driver is still active.
+        /// Other drivers cannot be stopped through this driver.
+        /// </summary>
+        public Task StopBackendAsync(CancellationToken cancellationToken = default)
+        {
+            return _runtime.StopSessionAsync(this, cancellationToken);
+        }
+
         internal void Publish(GlobalEvent ev)
         {
             _events.Writer.TryWrite(ev);

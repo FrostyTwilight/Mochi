@@ -24,6 +24,10 @@
     <BuildType Solution="ExportDebug|*" Project="Release" />
     <BuildType Solution="ExportRelease|*" Project="Release" />
   </Project>
+  <Project Path="Mochi.Client.Agents/Mochi.Client.Agents.csproj">
+    <BuildType Solution="ExportDebug|*" Project="Release" />
+    <BuildType Solution="ExportRelease|*" Project="Release" />
+  </Project>
   <Project Path="Mochi.Protocol/Mochi.Protocol.csproj">
     <BuildType Solution="ExportDebug|*" Project="Release" />
     <BuildType Solution="ExportRelease|*" Project="Release" />

@@ -72,7 +72,10 @@ driver 的 `SendAsync` 与 `BackendController.SendAsync` 参数一致；它的
 
 释放 driver 只放弃驱动权，不停止 Backend：Backend 仍绑定原 Session，cold 时可由
 运行时复用，hot 时只能继续服务原 Session。要停止 Backend 并解除绑定，请在 driver
-释放后调用 `StopSessionAsync`。释放 `ISessionRuntime` 会停止所有 Backend。
+释放后调用 `StopSessionAsync`。driver 仍有驱动权时也可以调用
+`SessionDriver.StopBackendAsync`，它只会停止该 driver 对应的 Backend，不会影响
+同一 Session 或其它 Session 后来获得的 driver。释放 `ISessionRuntime` 会停止所有
+Backend。
 
 Backend 退出会使 driver 失效、结束它的事件流并移除绑定，之后不能再用该 driver
 发送命令。driver 正在执行的发送完成并被等待后，释放才会真正归还驱动权；因此
