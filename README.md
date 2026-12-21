@@ -1,6 +1,8 @@
 # Mochi
 NJUPT SAST 2026 C#/C++ WoC
 
+Client、Backend 和 Session 的对应关系，以及 cold/hot Backend 的复用规则，见[项目架构文档](docs/architecture.md)。
+
 ## Session locking
 
 The backend takes an exclusive OS file lock on
