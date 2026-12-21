@@ -394,6 +394,40 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AddToolcallResultMessageAppendsResultForPendingToolcall()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        var toolCallId = await AppendToolcallAsync(messages, "external");
+        var messageCount = await messages.GetMessagesCountAsync();
+
+        var resultId = (long)(await new AddToolcallResultMessageCommand(tools).Execute(
+            new AddToolcallResultMessageArgs(toolCallId, "external result"),
+            TextWriter.Null, cancellationToken))!;
+
+        var result = await messages.GetMessageByIdAsync(resultId);
+        Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
+        Assert.Equal(toolCallId, result.ToolCallId);
+        Assert.Equal("external result", result.Content);
+        Assert.Equal(messageCount + 1, await messages.GetMessagesCountAsync());
+        Assert.Empty(await messages.GetPendingToolcallsAsync());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new AddToolcallResultMessageCommand(tools).Execute(
+                new AddToolcallResultMessageArgs(toolCallId, "duplicate"),
+                TextWriter.Null, cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new AddToolcallResultMessageCommand(tools).Execute(
+                new AddToolcallResultMessageArgs("missing", "result"),
+                TextWriter.Null, cancellationToken));
+        Assert.Equal(messageCount + 1, await messages.GetMessagesCountAsync());
+    }
+
+    [Fact]
     public async Task RunAppendsEachResultBeforeExecutingTheNextToolcall()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

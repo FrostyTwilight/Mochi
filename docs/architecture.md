@@ -31,13 +31,13 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 类别 | 命令 | 结果 |
 | --- | --- | --- |
 | 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
-| 执行、拒绝或取消工具调用 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls` | 变为 hot |
+| 执行、拒绝或取消工具调用、追加工具结果 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls`、`AddToolcallResultMessage` | 变为 hot |
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
 | 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools` 等 | 保持原有冷热状态 |
 
-`AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
+`AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
 几个判定细节：
 

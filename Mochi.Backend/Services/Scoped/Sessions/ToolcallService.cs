@@ -66,6 +66,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             return results.ToArray();
         }
 
+        public async Task<long> AddResultMessageAsync(string toolCallId, string content,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var toolcalls = await GetUnresolvedToolcallsAsync([toolCallId]);
+            var result = await AppendResultAsync(toolcalls[0], content);
+            return result.Id;
+        }
+
         private async Task<List<Message>> GetUnresolvedToolcallsAsync(string[] toolCallIds)
         {
             if (toolCallIds.Length == 0)

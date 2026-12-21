@@ -234,6 +234,7 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("RunToolcall", commands);
         Assert.Contains("DenyToolcall", commands);
         Assert.Contains("CancelToolcalls", commands);
+        Assert.Contains("AddToolcallResultMessage", commands);
         Assert.Contains("GetPendingToolcalls", commands);
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);

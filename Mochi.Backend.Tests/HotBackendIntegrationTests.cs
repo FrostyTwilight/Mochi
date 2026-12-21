@@ -73,8 +73,8 @@ public sealed class HotBackendIntegrationTests
         string[] hot =
         [
             "QueueRunFrame", "UserAsk", "RunToolcall", "DenyToolcall",
-            "CancelToolcalls", "EnableTool", "DisableTool", "StopFrame",
-            "TemporaryChat"
+            "CancelToolcalls", "AddToolcallResultMessage", "EnableTool",
+            "DisableTool", "StopFrame", "TemporaryChat"
         ];
         string[] cold =
         [
