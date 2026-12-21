@@ -455,6 +455,55 @@ public sealed class AgentLoopTests
         await driver.DisposeAsync();
     }
 
+    [Fact]
+    public async Task IdleCleanupDoesNotReleaseADriverDuringAnAgentRun()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.StreamDelay = TimeSpan.FromSeconds(5);
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory, options =>
+            {
+                options.InactivityTimeout = TimeSpan.FromSeconds(1);
+                options.CleanupInterval = TimeSpan.FromMilliseconds(30);
+            });
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+        using var runCancellation = new CancellationTokenSource();
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new RecordingObserver
+        {
+            OnEvent = ev =>
+            {
+                if (ev.Kind == AgentEventKind.BackendEvent &&
+                    ev.BackendEvent?.Kind ==
+                    GlobalEvent.EventKind.MessageChunkAppended)
+                {
+                    started.TrySetResult();
+                }
+            }
+        };
+
+        var running = runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "first",
+            Profile = new AgentProfile(),
+            Observer = observer
+        }, driver, runCancellation.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(1400), cancellationToken);
+
+        Assert.False(running.IsCompleted);
+        runCancellation.Cancel();
+        var result = await running;
+        Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
+        await driver.DisposeAsync();
+    }
+
     private static BackendProfile CreateProfile(TestWorkspace workspace,
         string baseUrl)
     {
@@ -473,12 +522,17 @@ public sealed class AgentLoopTests
     }
 
     private static ServiceProvider CreateProvider(BackendProfile profile,
-        CountingBackendFactory factory)
+        CountingBackendFactory factory,
+        Action<SessionDriverManagerOptions>? configureDriverManager = null)
     {
         var services = new ServiceCollection();
         services.AddMochiClientSessions(options =>
             options.DefaultProfile = profile);
         services.AddMochiClientAgents();
+        if (configureDriverManager is not null)
+        {
+            services.Configure(configureDriverManager);
+        }
         services.AddSingleton<IBackendFactory>(factory);
         return services.BuildServiceProvider();
     }

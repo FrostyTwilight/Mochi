@@ -1,0 +1,378 @@
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
+
+namespace Mochi.Client.Sessions
+{
+    /// <summary>
+    /// Owns the backends and their session bindings. Allocation is serialized by
+    /// SessionRuntime; this class only protects the state shared with event pumps.
+    /// </summary>
+    internal sealed class SessionBackendPool(
+        IBackendFactory backendFactory,
+        SessionDriverManager driverManager,
+        TimeProvider timeProvider) : IAsyncDisposable
+    {
+        private readonly Lock _stateLock = new();
+        private readonly List<PooledBackend> _backends = [];
+        private readonly List<Task> _pendingCleanups = [];
+        private readonly Dictionary<string, PooledBackend> _sessions =
+            new(StringComparer.Ordinal);
+
+        public PooledBackend? GetBinding(string sessionId)
+        {
+            lock (_stateLock)
+            {
+                _sessions.TryGetValue(sessionId, out var entry);
+                return entry;
+            }
+        }
+
+        public void DetachCurrentSession(PooledBackend entry)
+        {
+            lock (_stateLock)
+            {
+                if (entry.SessionId is { } sessionId &&
+                    _sessions.TryGetValue(sessionId, out var bound) &&
+                    ReferenceEquals(bound, entry))
+                {
+                    _sessions.Remove(sessionId);
+                }
+                entry.SessionId = null;
+            }
+        }
+
+        public SessionDriver BindSession(PooledBackend entry, string sessionId,
+            SessionRuntime runtime)
+        {
+            lock (_stateLock)
+            {
+                if (entry.Removed)
+                {
+                    throw new InvalidOperationException(
+                        "The backend stopped while opening the session.");
+                }
+
+                var driver = new SessionDriver(entry.Controller, runtime,
+                    driverManager, timeProvider, sessionId);
+                entry.SessionId = sessionId;
+                entry.Driver = driver;
+                _sessions[sessionId] = entry;
+                return driver;
+            }
+        }
+
+        public async Task<PooledBackend?> FindColdBackendAsync(string profileKey,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend[] candidates;
+            lock (_stateLock)
+            {
+                candidates = [.. _backends];
+            }
+
+            foreach (var entry in candidates)
+            {
+                lock (_stateLock)
+                {
+                    if (entry.Removed || entry.ProfileKey != profileKey ||
+                        entry.Driver is not null)
+                    {
+                        continue;
+                    }
+                }
+                if (!entry.Controller.IsRunning)
+                {
+                    await DiscardEntryAsync(entry);
+                    continue;
+                }
+
+                BackendStatus status;
+                try
+                {
+                    status = await entry.Controller.GetStatusAsync(cancellationToken);
+                }
+                catch (Exception) when (entry.Removed || !entry.Controller.IsRunning)
+                {
+                    await DiscardEntryAsync(entry);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    continue;
+                }
+
+                if (!status.IsHot)
+                {
+                    return entry;
+                }
+            }
+            return null;
+        }
+
+        public async Task<PooledBackend> StartBackendAsync(BackendProfile profile,
+            string profileKey, CancellationToken cancellationToken)
+        {
+            await new BackendSnapshotService(profile.SnapshotPath)
+                .WriteAsync(profile.Config, cancellationToken);
+            var controller = backendFactory.Create(profile);
+            try
+            {
+                await controller.StartAsync(cancellationToken);
+            }
+            catch
+            {
+                await controller.DisposeAsync();
+                throw;
+            }
+
+            var entry = new PooledBackend(controller, profileKey);
+            entry.PumpTask = PumpAsync(entry);
+            lock (_stateLock)
+            {
+                _backends.Add(entry);
+            }
+            return entry;
+        }
+
+        public async Task DiscardEntryAsync(PooledBackend entry)
+        {
+            SessionDriver? driver = null;
+            Task? cleanup;
+            lock (_stateLock)
+            {
+                if (entry.Removed)
+                {
+                    cleanup = entry.Cleanup.Task;
+                }
+                else
+                {
+                    driver = RemoveEntryLocked(entry, stopping: true);
+                    cleanup = null;
+                }
+            }
+            if (cleanup is not null)
+            {
+                await cleanup;
+                return;
+            }
+
+            driver?.Invalidate(new InvalidOperationException(
+                "The backend serving this session is no longer running."));
+            try
+            {
+                await entry.Controller.DisposeAsync();
+            }
+            finally
+            {
+                entry.Cleanup.TrySetResult();
+            }
+            await entry.PumpTask;
+        }
+
+        public async Task StopSessionAsync(string sessionId,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend? entry;
+            lock (_stateLock)
+            {
+                _sessions.TryGetValue(sessionId, out entry);
+                if (entry is not null)
+                {
+                    if (entry.Driver is not null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Session '{sessionId}' has an active driver. " +
+                            "Dispose the driver before stopping the backend.");
+                    }
+                    RemoveEntryLocked(entry, stopping: true);
+                }
+            }
+            if (entry is null)
+            {
+                await WaitForPendingCleanupsAsync(cancellationToken);
+                return;
+            }
+
+            try
+            {
+                await entry.Controller.DisposeAsync();
+            }
+            finally
+            {
+                entry.Cleanup.TrySetResult();
+            }
+            await entry.PumpTask;
+        }
+
+        public async Task StopSessionAsync(SessionDriver driver,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend? entry;
+            lock (_stateLock)
+            {
+                _sessions.TryGetValue(driver.SessionId, out entry);
+                if (entry is null || !ReferenceEquals(entry.Driver, driver))
+                {
+                    entry = null;
+                }
+                else
+                {
+                    RemoveEntryLocked(entry, stopping: true);
+                }
+            }
+            if (entry is null)
+            {
+                await WaitForPendingCleanupsAsync(cancellationToken);
+                return;
+            }
+
+            driver.Invalidate();
+            try
+            {
+                await entry.Controller.DisposeAsync();
+            }
+            finally
+            {
+                entry.Cleanup.TrySetResult();
+            }
+            await entry.PumpTask;
+        }
+
+        public void ReleaseDriver(SessionDriver driver)
+        {
+            lock (_stateLock)
+            {
+                if (_sessions.TryGetValue(driver.SessionId, out var entry) &&
+                    ReferenceEquals(entry.Driver, driver))
+                {
+                    entry.Driver = null;
+                }
+            }
+        }
+
+        public async Task WaitForPendingCleanupsAsync(
+            CancellationToken cancellationToken)
+        {
+            Task[] tasks;
+            lock (_stateLock)
+            {
+                _pendingCleanups.RemoveAll(task => task.IsCompleted);
+                tasks = [.. _pendingCleanups];
+            }
+            if (tasks.Length != 0)
+            {
+                await Task.WhenAll(tasks).WaitAsync(cancellationToken);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            PooledBackend[] entries;
+            SessionDriver?[] drivers;
+            lock (_stateLock)
+            {
+                entries = [.. _backends];
+                drivers = new SessionDriver?[entries.Length];
+                for (var i = 0; i < entries.Length; i++)
+                {
+                    drivers[i] = RemoveEntryLocked(entries[i], stopping: true);
+                }
+                _sessions.Clear();
+            }
+
+            foreach (var driver in drivers)
+            {
+                driver?.Invalidate();
+            }
+            foreach (var entry in entries)
+            {
+                try
+                {
+                    await entry.Controller.DisposeAsync();
+                }
+                finally
+                {
+                    entry.Cleanup.TrySetResult();
+                }
+                await entry.PumpTask;
+            }
+            await WaitForPendingCleanupsAsync(CancellationToken.None);
+        }
+
+        private async Task BackendEndedAsync(PooledBackend entry, Exception? failure)
+        {
+            SessionDriver? driver;
+            lock (_stateLock)
+            {
+                if (entry.Removed)
+                {
+                    return;
+                }
+                driver = RemoveEntryLocked(entry, stopping: false);
+            }
+
+            driver?.Invalidate(failure);
+            try
+            {
+                await entry.Controller.DisposeAsync();
+            }
+            finally
+            {
+                entry.Cleanup.TrySetResult();
+            }
+        }
+
+        private async Task PumpAsync(PooledBackend entry)
+        {
+            Exception? failure = null;
+            try
+            {
+                await foreach (var ev in entry.Controller.GlobalEvents.ReadAllAsync())
+                {
+                    lock (_stateLock)
+                    {
+                        if (!entry.Removed && entry.SessionId == ev.SessionId)
+                        {
+                            entry.Driver?.Publish(ev);
+                        }
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+            finally
+            {
+                bool stopping;
+                lock (_stateLock)
+                {
+                    stopping = entry.Stopping;
+                }
+                if (!stopping)
+                {
+                    await BackendEndedAsync(entry, failure);
+                }
+            }
+        }
+
+        private SessionDriver? RemoveEntryLocked(PooledBackend entry, bool stopping)
+        {
+            if (entry.Removed)
+            {
+                return null;
+            }
+            entry.Removed = true;
+            entry.Stopping = stopping;
+            if (entry.SessionId is { } sessionId &&
+                _sessions.TryGetValue(sessionId, out var bound) &&
+                ReferenceEquals(bound, entry))
+            {
+                _sessions.Remove(sessionId);
+            }
+            entry.SessionId = null;
+            var driver = entry.Driver;
+            entry.Driver = null;
+            _backends.Remove(entry);
+            _pendingCleanups.Add(entry.Cleanup.Task);
+            return driver;
+        }
+    }
+}

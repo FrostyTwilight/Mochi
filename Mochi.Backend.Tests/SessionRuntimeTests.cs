@@ -273,6 +273,81 @@ public sealed class SessionRuntimeTests
         Assert.DoesNotContain(events, ev => ev.SessionId == firstSessionId);
     }
 
+    [Fact]
+    public async Task RecentDriverActivityPreventsCleanupAndUpdatesLastActivity()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace), factory, options =>
+            {
+                options.InactivityTimeout = TimeSpan.FromMinutes(10);
+                options.CleanupInterval = TimeSpan.FromMinutes(10);
+            });
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var manager = provider.GetRequiredService<SessionDriverManager>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+
+        var initialActivity = driver.LastActivityAt;
+        Assert.NotEqual(default, initialActivity);
+        await Task.Delay(20, cancellationToken);
+        await driver.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+
+        Assert.True(driver.LastActivityAt > initialActivity);
+        Assert.Equal(0, await manager.CleanupInactiveAsync(cancellationToken));
+        await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PeriodicCleanupReleasesInactiveDrivers()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace), factory, options =>
+            {
+                options.InactivityTimeout = TimeSpan.FromMilliseconds(300);
+                options.CleanupInterval = TimeSpan.FromMilliseconds(30);
+            });
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+        var sessionId = driver.SessionId;
+
+        using var timeout =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        SessionDriver? reopened = null;
+        try
+        {
+            while (reopened is null)
+            {
+                try
+                {
+                    reopened = await runtime.OpenSessionAsync(
+                        sessionId, timeout.Token);
+                }
+                catch (InvalidOperationException)
+                {
+                    await Task.Delay(20, timeout.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+            when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "The inactive session driver was not released in time.");
+        }
+
+        Assert.Equal(sessionId, reopened.SessionId);
+        Assert.Equal(1, factory.Created);
+        await reopened.DisposeAsync();
+        await driver.DisposeAsync();
+    }
+
     private static BackendProfile CreateProfile(TestWorkspace workspace,
         string? baseUrl = null, string model = "deepseek-flash", string name = "backend")
     {
@@ -291,11 +366,16 @@ public sealed class SessionRuntimeTests
     }
 
     private static ServiceProvider CreateProvider(BackendProfile profile,
-        CountingBackendFactory factory)
+        CountingBackendFactory factory,
+        Action<SessionDriverManagerOptions>? configureDriverManager = null)
     {
         var services = new ServiceCollection();
         services.AddMochiClientSessions(options =>
             options.DefaultProfile = profile);
+        if (configureDriverManager is not null)
+        {
+            services.Configure(configureDriverManager);
+        }
         services.AddSingleton<IBackendFactory>(factory);
         return services.BuildServiceProvider();
     }

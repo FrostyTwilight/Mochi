@@ -13,7 +13,10 @@ namespace Mochi.Client.Sessions
             ArgumentNullException.ThrowIfNull(configure);
 
             services.AddOptions<SessionRuntimeOptions>().Configure(configure);
+            services.AddOptions<SessionDriverManagerOptions>();
             services.TryAddSingleton<IBackendFactory, BackendFactory>();
+            services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+            services.TryAddSingleton<SessionDriverManager>();
             services.TryAddSingleton<ISessionRuntime, SessionRuntime>();
             return services;
         }
