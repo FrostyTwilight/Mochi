@@ -152,9 +152,9 @@ echo
 `Name`、`Description`、`IsEnabled`、配置项的自定义 `State`，以及 `Read`、`Write`、
 `Danger`、`Shell` 四个工具属性；内置工具的 `State` 为空字符串。
 
-Backend 目前内置 `echo`、`edit`、`read`、`listdir`、`grep` 工具，均默认禁用。`echo`
-的参数为 `{"text":"..."}` 并原样返回 `text`；文件工具只接受 Session `Workspace`
-内的相对路径，参数和输出格式见[工具扩展](tools.md)。
+Backend 目前内置 `echo`、`edit`、`write`、`read`、`listdir`、`grep` 工具，均默认
+禁用。`echo` 的参数为 `{"text":"..."}` 并原样返回 `text`；文件工具只接受 Session
+`Workspace` 内的相对路径，参数和输出格式见[工具扩展](tools.md)。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有

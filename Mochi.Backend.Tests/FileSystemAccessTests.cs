@@ -421,6 +421,35 @@ public sealed class FileSystemAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteToolFollowsWriteRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Directory.CreateDirectory(Path.Combine(_workspace.Root, "out"));
+        Directory.CreateDirectory(Path.Combine(_workspace.Root, "src"));
+        var context = new ToolContext(
+            "session", _workspace.Root, "",
+            new AccessControlledFileSystem(
+                new PhysicalFileSystem(),
+                new FileSystemConfig
+                {
+                    Read = new() { Whitelist = [$"{GlobRoot}/src/**"] },
+                    Write = new() { Whitelist = [$"{GlobRoot}/out/**"] }
+                }));
+        var write = new WriteTool();
+
+        await write.ExecuteAsync(
+            new("out/new.txt", "new"), context, cancellationToken);
+
+        Assert.Equal("new", File.ReadAllText(
+            Path.Combine(_workspace.Root, "out", "new.txt")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => write.ExecuteAsync(
+                new("src/denied.txt", "denied"), context, cancellationToken));
+        Assert.False(File.Exists(
+            Path.Combine(_workspace.Root, "src", "denied.txt")));
+    }
+
+    [Fact]
     public void MatchingPathsOutsideWorkspaceAreAllowed()
     {
         using var outside = new TestWorkspace();
