@@ -14,13 +14,16 @@ namespace Mochi.Backend.Services
         private readonly Dictionary<string, Type> commands = [];
         private readonly AppGlobalContext _context;
         private readonly BackendOutputService _output;
+        private readonly BackendStateService _state;
 
         public CommandExecutorService(
             AppGlobalContext context,
-            BackendOutputService output)
+            BackendOutputService output,
+            BackendStateService state)
         {
             _context = context;
             _output = output;
+            _state = state;
 
             foreach(var v in typeof(CommandExecutorService).Assembly.GetTypes())
             {
@@ -48,6 +51,11 @@ namespace Mochi.Backend.Services
             try
             {
                 var commandType = commands[command.Name.ToLowerOrdinal()];
+                if (commandType.GetCustomAttributes<CommandAttribute>()
+                    .Any(attribute => attribute.Hot))
+                {
+                    _state.MarkHot();
+                }
                 var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
                 var arguments = CommandArgumentParser.Parse(inst.ArgumentsType, command.Args);
                 result = await inst.Execute(arguments, err, cancellationToken);

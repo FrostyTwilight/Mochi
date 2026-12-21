@@ -2,7 +2,7 @@ using Mochi.Backend.Services.Scoped.Sessions;
 
 namespace Mochi.Backend.Commands.Sessions
 {
-    [Command("CancelToolcalls")]
+    [Command("CancelToolcalls", Hot = true)]
     internal class CancelToolcallsCommand(
         ToolcallService _tools
         ) : NoArgumentCommand

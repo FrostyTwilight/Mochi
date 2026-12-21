@@ -188,5 +188,5 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 `ToolCallFuncArgs` 解析为 JSON 对象，再交给 `ToolExecutor`。工具名不存在、调用类型
 不是 `function`，或参数解析失败，都按工具执行失败处理。`ToolExecutor` 自身继续抛出
 这些异常；`ToolcallService` 把非取消异常转成内容以 `Tool execution failed: ` 开头
-的 `ToolcallResult`，并继续处理同批次的其他调用。执行阶段的取消会继续向外传播，
-并且不追加本批次结果。
+的 `ToolcallResult`，每完成一个调用就立即追加它并继续处理同批次的其他调用。执行
+阶段的取消会继续向外传播；已完成调用的结果已保留，当前和之后的调用不追加结果。

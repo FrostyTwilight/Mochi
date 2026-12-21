@@ -264,6 +264,69 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAndDenyRejectBrokenToolcalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        var broken = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "broken",
+            ToolCallFuncName = "echo",
+            ToolCallFuncArgs = """{"text":"ignored"}""",
+            IsBroken = true
+        };
+        await messages.AppendMessageAsync(broken);
+        var messageCount = await messages.GetMessagesCountAsync();
+
+        var runError = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.RunAsync([broken.ToolCallId!], cancellationToken));
+        var denyError = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.DenyAsync([broken.ToolCallId!], cancellationToken));
+
+        Assert.Contains("broken", runError.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("broken", denyError.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
+    }
+
+    [Fact]
+    public async Task RunAppendsEachResultBeforeExecutingTheNextToolcall()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var inspecting = new InspectingTool();
+        await using var provider = CreateProvider(inspecting);
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo", "inspect"], true);
+        var firstId = await AppendToolcallAsync(
+            messages, "first", "echo", """{"text":"first"}""");
+        var secondId = await AppendToolcallAsync(
+            messages, "second", "inspect", """{"text":"second"}""");
+        var firstResultWasAlreadyAppended = false;
+        inspecting.OnExecute = async () =>
+        {
+            firstResultWasAlreadyAppended =
+                await messages.HasToolcallResultAsync(firstId, 0);
+        };
+
+        var results = await tools.RunAsync([firstId, secondId], cancellationToken);
+
+        Assert.True(firstResultWasAlreadyAppended);
+        Assert.Equal(
+            [firstId, secondId], results.Select(result => result.ToolCallId));
+        Assert.Equal("first", results[0].Content);
+        Assert.Equal("inspected", results[1].Content);
+    }
+
+    [Fact]
     public async Task BatchRunAppendsFailureResultAndContinuesAfterAnExecutionFails()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -343,6 +406,27 @@ public sealed class ToolcallServiceTests : IDisposable
         {
             return Task.FromException<string>(
                 new InvalidOperationException(FailureMessage));
+        }
+    }
+
+    private sealed class InspectingTool : ToolBase<InspectingTool.Arguments>
+    {
+        public sealed record Arguments(string Text);
+
+        public Func<Task>? OnExecute { get; set; }
+
+        public override ToolDefinition Definition { get; } = new(
+            "inspect", "Inspects state during execution.",
+            new System.Text.Json.Nodes.JsonObject { ["type"] = "object" });
+
+        public override async Task<string> ExecuteAsync(Arguments arguments,
+            ToolContext context, CancellationToken cancellationToken)
+        {
+            if (OnExecute is not null)
+            {
+                await OnExecute();
+            }
+            return "inspected";
         }
     }
 

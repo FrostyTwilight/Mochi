@@ -8,7 +8,7 @@ namespace Mochi.Backend.Commands.Sessions
 {
     internal sealed record UserAskArgs(string Prompt);
 
-    [Command("UserAsk")]
+    [Command("UserAsk", Hot = true)]
     internal class UserAskCommand(
         SessionMessageManagerService _messages,
         ChatFrameService _frames,

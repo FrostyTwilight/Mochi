@@ -4,6 +4,7 @@ namespace Mochi.Backend.Commands
     internal class CommandAttribute(string name) : Attribute
     {
         public string Name => name;
+        public bool Hot { get; set; }
     }
 
     internal abstract class CommandBase

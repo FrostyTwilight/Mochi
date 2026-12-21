@@ -7,7 +7,7 @@ namespace Mochi.Backend.Commands
         string Prompt,
         ChatReasoningEffort Thinking = ChatReasoningEffort.Low);
 
-    [Command("TemporaryChat")]
+    [Command("TemporaryChat", Hot = true)]
     internal class TemporaryChatCommand(
         TemporaryChatService _chat
         ) : CommandBase<TemporaryChatArgs>

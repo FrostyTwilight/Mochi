@@ -49,6 +49,7 @@ builder.Services.AddOptions<BackendConfig>()
 builder.Services.AddSingleton(new ApiKeyCredential(apiKey));
 builder.Services.AddSingleton<AppGlobalContext>();
 builder.Services.AddSingleton<BackendOutputService>();
+builder.Services.AddSingleton<BackendStateService>();
 builder.Services.AddSingleton<CommandExecutorService>();
 builder.Services.AddSingleton<GlobalEventService>();
 builder.Services.AddSingleton<SessionCatalogService>();

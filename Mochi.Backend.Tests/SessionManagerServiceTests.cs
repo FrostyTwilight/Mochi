@@ -20,6 +20,7 @@ public sealed class SessionManagerServiceTests : IDisposable
         services.AddSingleton<AppGlobalContext>();
         services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();
+        services.AddSingleton<BackendStateService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddSingleton<SessionManagerService>();
         services.AddScoped<SessionFileService>();

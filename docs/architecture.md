@@ -24,7 +24,7 @@ Client 负责分配和记录绑定；Backend 只认自己当前打开的那个 S
 
 ## Cold Backend 与 Hot Backend
 
-Backend 启动时是 **cold**，它是可以改作他用的干净工作进程。只要它运行过进行对话的操作，就成为 **hot**。判定与命令是否成功无关，只与是否已经下发过这样的命令有关。
+Backend 启动时是 **cold**，它是可以改作他用的干净工作进程。只要它运行过进行对话的操作，就成为 **hot**。冷热是 Backend 自己维护的进程状态：`CommandExecutorService` 在分发带 `Hot = true` 的命令属性时、执行命令之前把状态标为 hot；判定与命令是否成功无关，只与是否已经下发过这样的命令有关。`GetBackendStatus` 的 `IsHot` 暴露这个状态。
 
 Hot 的判定范围包括启动、继续或控制对话，以及处理对话中工具调用的命令。当前命令表中的分类是：
 
@@ -41,12 +41,13 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 
 几个判定细节：
 
-- Client 在下发对话命令**之前**把 Backend 标为 hot，不等待结果或流结束。`QueueRunFrame` 会在后台继续接收流，命令返回时对话还没有结束；如果等完成事件再标记，复用逻辑会在一段时间内把它当成 cold。
+- Backend 收到对话命令就立即把自己标为 hot，不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，命令返回时对话还没有结束。
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
 - `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。
 - `EnableTool`、`DisableTool` 只改变当前 Backend 进程内的工具可用性，不修改配置快照。这个状态会随 Backend 复用被带到另一个 Session，所以下发后同样按 hot 处理。
 - Hot 是 Backend 进程的属性，不会随着会话关闭、命令队列清空或错误恢复而消除。只有进程退出后，这个 Backend 才不复存在；重新启动的 Backend 从 cold 开始。
+- Hot Backend 的 `OpenSession` 会被 Backend 直接拒绝并抛出 `InvalidOperationException`，不会释放当前会话；`CreateSession` 同样被拒绝。Cold Backend 仍可通过 `OpenSession` 换绑会话。
 
 Cold 和 hot 与“是否正忙”不是一回事。Cold Backend 可以正在写入消息；hot Backend 也可以没有任何命令在途，甚至已经推送了 `ChatFrameFinished`。同理，是否绑定了 Session 也不决定冷热：cold Backend 可以已经打开一个尚未对话的会话，hot Backend 也可以没有会话绑定。
 
@@ -102,4 +103,4 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 Backend 目前已经保证同一时刻至多加载一个会话：`OpenSession` 释放旧会话作用域后再打开新会话，会话目录由操作系统文件锁独占。会话作用域、增量模型上下文和流式对话任务都是按会话建立的，事件也带有会话 ID。
 
-`BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 在进程退出后会创建新控制器。Client 侧尚未实现 Backend 池、cold/hot 标记和上面的分配规则，Backend 本身也不会拒绝在 hot 状态下执行 `OpenSession`。因此在加入 Client 复用逻辑之前，本文规定的“hot 不得复用”是 Client 必须遵守的约束，不是当前代码会自动检查的条件。
+`BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 在进程退出后会创建新控制器。Client 侧尚未实现 Backend 池和上面的分配规则；Backend 已维护 `IsHot` 状态并拒绝 hot 状态下的 `OpenSession`/`CreateSession`，Client 仍需在分配 Backend 时按冷热规则选择实例。

@@ -4,7 +4,7 @@ namespace Mochi.Backend.Commands
 {
     internal sealed record DisableToolArgs(string[] ToolNames);
 
-    [Command("DisableTool")]
+    [Command("DisableTool", Hot = true)]
     internal sealed class DisableToolCommand(
         ToolRegistry _tools) : CommandBase<DisableToolArgs>
     {

@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
-    [Command("StopFrame")]
+    [Command("StopFrame", Hot = true)]
     internal class StopFrameCommand(
         ChatFrameService _frames
         ) : NoArgumentCommand

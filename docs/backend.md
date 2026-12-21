@@ -120,10 +120,12 @@ CancelToolcalls
 `RunToolcall` 和 `DenyToolcall` 接受一个或多个工具调用 ID，并按参数顺序返回追加的
 `ToolcallResult` 消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，
 将 `ToolCallFuncArgs` 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID
-都会在追加任何结果之前完成校验：工具调用不存在、重复或已处理都会使整个命令失败，
-不追加任何结果。校验通过后，单个工具执行失败仍会追加一条 `ToolcallResult`，其
-`Content` 为 `Tool execution failed: <原因>`；同批次的其他调用继续执行，命令成功
-返回本批次的全部结果。已经发生的工具副作用不会被回滚。
+都会在追加任何结果之前完成校验：工具调用不存在、重复、已处理或 `IsBroken` 为 true
+都会使整个命令失败，不追加任何结果。校验通过后按下发顺序逐个执行，每个调用完成后
+立即追加它的 `ToolcallResult`，再执行下一个调用。单个工具执行失败仍会追加一条
+`ToolcallResult`，其 `Content` 为 `Tool execution failed: <原因>`；同批次的其他
+调用继续执行，命令成功返回本批次的全部结果。已经发生的工具副作用不会被回滚；执行
+阶段被取消时，已完成调用的结果已经保留，当前调用及之后的调用不追加结果。
 
 无参数的 `CancelToolcalls` 放弃当前有效历史中所有尚未处理的工具调用：只处理最近
 一条非 broken 的 `Compact` 消息之后、自身非 broken 且还没有非 broken
@@ -405,8 +407,11 @@ glob；白名单为空表示不限制，黑名单优先，文件与目录使用�
 
 ## Backend 状态
 
-使用 `GetBackendStatus` 查询 Backend 是否空闲，以及当前加载了哪个 Session。
-`IsIdle` 为 true 时，`SessionId` 为空。
+使用 `GetBackendStatus` 查询 Backend 是否空闲、是否曾执行对话类命令（`IsHot`），
+以及当前加载了哪个 Session。`IsIdle` 为 true 时，`SessionId` 为空。`IsHot` 在
+Backend 收到对话类命令时立即变为 true，之后不会重置；hot Backend 的 `OpenSession`
+和 `CreateSession` 会失败并保持当前 Session 不变。对话类命令的分类见
+[架构说明](architecture.md)。
 
 ```text
 GetBackendStatus
@@ -419,6 +424,7 @@ GetBackendStatus
   "ok": 1,
   "result": {
     "IsIdle": false,
+    "IsHot": false,
     "SessionId": "32-character-guid"
   }
 }

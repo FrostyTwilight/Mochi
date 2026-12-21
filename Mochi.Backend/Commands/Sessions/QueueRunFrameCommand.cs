@@ -9,7 +9,7 @@ namespace Mochi.Backend.Commands.Sessions
     internal sealed record QueueRunFrameArgs(
         ChatReasoningEffort Thinking = ChatReasoningEffort.Low);
 
-    [Command("QueueRunFrame")]
+    [Command("QueueRunFrame", Hot = true)]
     internal class QueueRunFrameCommand(
         ChatFrameService _frames
         ) : CommandBase<QueueRunFrameArgs>

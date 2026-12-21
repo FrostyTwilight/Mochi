@@ -14,7 +14,8 @@ namespace Mochi.Backend.Services
         AppGlobalContext _context,
         IServiceProvider _serviceProvider,
         SessionCatalogService _catalog,
-        GlobalEventService _events
+        GlobalEventService _events,
+        BackendStateService _state
         ) : IAsyncDisposable
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -47,6 +48,11 @@ namespace Mochi.Backend.Services
             await _gate.WaitAsync(cancellationToken);
             try
             {
+                if (_state.IsHot)
+                {
+                    throw new InvalidOperationException(
+                        "A hot backend cannot open or switch sessions.");
+                }
                 try
                 {
                     await LoadSessionAsync(sessionId, cancellationToken);
@@ -121,7 +127,8 @@ namespace Mochi.Backend.Services
             return new BackendStatus
             {
                 IsIdle = sessionId.Length == 0,
-                SessionId = sessionId
+                SessionId = sessionId,
+                IsHot = _state.IsHot
             };
         }
 

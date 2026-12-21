@@ -16,13 +16,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             CancellationToken cancellationToken = default)
         {
             var toolcalls = await GetUnresolvedToolcallsAsync(toolCallIds);
-            var contents = new List<string>(toolcalls.Count);
+            var results = new List<Message>(toolcalls.Count);
             foreach (var toolcall in toolcalls)
             {
+                string content;
                 try
                 {
-                    contents.Add(await _executor.ExecuteAsync(
-                        toolcall, cancellationToken));
+                    content = await _executor.ExecuteAsync(
+                        toolcall, cancellationToken);
                 }
                 catch (OperationCanceledException)
                     when (cancellationToken.IsCancellationRequested)
@@ -32,15 +33,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 catch (Exception ex)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    contents.Add(FailedResultPrefix + ex.Message);
+                    content = FailedResultPrefix + ex.Message;
                 }
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var results = new List<Message>(toolcalls.Count);
-            for (var i = 0; i < toolcalls.Count; i++)
-            {
-                results.Add(await AppendResultAsync(toolcalls[i], contents[i]));
+                results.Add(await AppendResultAsync(toolcall, content));
             }
             return results.ToArray();
         }
@@ -98,6 +93,11 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var toolcall = await _messages.GetToolcallAsync(toolCallId)
                 ?? throw new InvalidOperationException(
                     $"Toolcall '{toolCallId}' was not found.");
+            if (toolcall.IsBroken)
+            {
+                throw new InvalidOperationException(
+                    $"Toolcall '{toolCallId}' is broken.");
+            }
             if (await _messages.HasToolcallResultAsync(toolCallId, toolcall.Id))
             {
                 throw new InvalidOperationException(

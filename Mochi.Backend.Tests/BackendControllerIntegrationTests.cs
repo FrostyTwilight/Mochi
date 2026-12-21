@@ -42,6 +42,7 @@ public sealed class BackendControllerIntegrationTests
             responseReader, cancellationToken);
 
         Assert.False(result.IsIdle);
+        Assert.False(result.IsHot);
         Assert.Equal("session-id", result.SessionId);
     }
 

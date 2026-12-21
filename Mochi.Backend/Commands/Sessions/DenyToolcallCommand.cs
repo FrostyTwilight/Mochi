@@ -4,7 +4,7 @@ namespace Mochi.Backend.Commands.Sessions
 {
     internal sealed record DenyToolcallArgs(string[] ToolCallIds);
 
-    [Command("DenyToolcall")]
+    [Command("DenyToolcall", Hot = true)]
     internal class DenyToolcallCommand(
         ToolcallService _tools
         ) : CommandBase<DenyToolcallArgs>

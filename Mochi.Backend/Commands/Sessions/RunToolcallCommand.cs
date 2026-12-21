@@ -4,7 +4,7 @@ namespace Mochi.Backend.Commands.Sessions
 {
     internal sealed record RunToolcallArgs(string[] ToolCallIds);
 
-    [Command("RunToolcall")]
+    [Command("RunToolcall", Hot = true)]
     internal class RunToolcallCommand(
         ToolcallService _tools
         ) : CommandBase<RunToolcallArgs>
