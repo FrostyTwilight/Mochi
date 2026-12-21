@@ -1,5 +1,6 @@
 using Mochi.Protocol.Sessions;
 using Mochi.Protocol.Events;
+using Mochi.Protocol.Messages;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -106,11 +107,86 @@ public sealed class SessionCatalogIntegrationTests
         var error = failed.GetProperty("Error");
         Assert.NotEmpty(error.GetProperty("Type").GetString()!);
         Assert.NotEmpty(error.GetProperty("Message").GetString()!);
+        var failedAssistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal(MessageFinishReasons.Failed,
+            failedAssistant.GetProperty("FinishReason").GetString());
 
         Assert.Equal(1, (await backend.SendAsync("UserAsk", "retry"))
             .GetProperty("ok").GetInt32());
         await WaitForFrameFinishedAsync(backend, cancellationToken);
         Assert.Equal(2, model.RequestCount);
+    }
+
+    [Fact]
+    public async Task AssistantMessageStoresProviderFinishReason()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "hello");
+        var events = await WaitForGlobalEventAsync(backend,
+            GlobalEvent.EventKind.ChatFrameFinished, cancellationToken);
+
+        var assistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal("stop", assistant.GetProperty("FinishReason").GetString());
+        var flushed = Assert.Single(events, ev =>
+            ev.GetProperty("Kind").GetInt32() ==
+                (int)GlobalEvent.EventKind.MessageChunkFlushed);
+        Assert.Equal("stop",
+            flushed.GetProperty("Message").GetProperty("FinishReason").GetString());
+    }
+
+    [Fact]
+    public async Task StoppedChatFrameStoresCancelledFinishReason()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.StreamDelay = TimeSpan.FromSeconds(5);
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "hello");
+        await WaitForAsync(async () =>
+        {
+            var count = await backend.SendAsync("GetMessagesCount");
+            return count.GetProperty("result").GetInt32() >= 2;
+        }, cancellationToken);
+        await backend.SendAsync("StopFrame");
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        var assistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal(MessageFinishReasons.Cancelled,
+            assistant.GetProperty("FinishReason").GetString());
+    }
+
+    [Fact]
+    public async Task StreamWithoutFinishReasonStoresIncomplete()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.FinalFinishReason = null;
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "hello");
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        var assistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal(MessageFinishReasons.Incomplete,
+            assistant.GetProperty("FinishReason").GetString());
     }
 
     [Fact]
@@ -274,6 +350,15 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal(1, response.GetProperty("ok").GetInt32());
         return response.GetProperty("result").GetString()
             ?? throw new InvalidOperationException("The backend returned no session id.");
+    }
+
+    private static async Task<JsonElement[]> GetMessagesAsync(BackendProcess backend)
+    {
+        var response = await backend.SendAsync("GetMessages", "0", "100");
+        Assert.Equal(1, response.GetProperty("ok").GetInt32());
+        return response.GetProperty("result").EnumerateArray()
+            .Select(x => x.Clone())
+            .ToArray();
     }
 
     private static async Task WaitForFrameFinishedAsync(BackendProcess backend,

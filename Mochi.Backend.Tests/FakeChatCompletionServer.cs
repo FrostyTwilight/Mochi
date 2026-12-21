@@ -28,6 +28,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public List<string> RequestBodies { get; } = [];
     public List<string?> AuthorizationHeaders { get; } = [];
     public List<bool> TitleRequested { get; } = [];
+    public TimeSpan StreamDelay { get; set; }
+    public string? FinalFinishReason { get; set; } = "stop";
 
     public void FailNextRequest()
     {
@@ -78,6 +80,27 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             return;
         }
 
+        if (streamRequested && StreamDelay > TimeSpan.Zero)
+        {
+            var (contentChunk, finalChunk) = BuildStreamingChunks(titleRequested);
+            context.Response.ContentType = "text/event-stream";
+            await context.Response.WriteAsync(
+                $"data: {contentChunk}\n\n", context.RequestAborted);
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            try
+            {
+                await Task.Delay(StreamDelay, context.RequestAborted);
+            }
+            catch (OperationCanceledException)
+                when (context.RequestAborted.IsCancellationRequested)
+            {
+                return;
+            }
+            await context.Response.WriteAsync(
+                $"data: {finalChunk}\n\ndata: [DONE]\n\n", context.RequestAborted);
+            return;
+        }
+
         context.Response.ContentType = streamRequested
             ? "text/event-stream"
             : "application/json";
@@ -118,6 +141,13 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     }
 
     private string BuildStreamingResponse(bool titleRequested)
+    {
+        var (contentChunk, finalChunk) = BuildStreamingChunks(titleRequested);
+        return $"data: {contentChunk}\n\ndata: {finalChunk}\n\ndata: [DONE]\n\n";
+    }
+
+    private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
+        bool titleRequested)
     {
         var contentChunk = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
@@ -161,12 +191,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 {
                     ["index"] = 0,
                     ["delta"] = finalDelta,
-                    ["finish_reason"] = "stop"
+                    ["finish_reason"] = FinalFinishReason
                 }
             }
         });
 
-        return $"data: {contentChunk}\n\ndata: {finalChunk}\n\ndata: [DONE]\n\n";
+        return (contentChunk, finalChunk);
     }
 
     public async ValueTask DisposeAsync()

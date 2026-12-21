@@ -123,6 +123,17 @@ new messages; if a new compact message appears, the previously built chat
 messages are discarded when it is encountered. Without a compact message, the
 first build starts from the first message.
 
+## Assistant finish reasons
+
+Assistant messages record why their chat frame ended in `FinishReason`. A
+normally completed stream stores the model provider's `finish_reason` value
+unchanged, such as `stop`, `length`, `tool_calls`, or `content_filter`. The
+backend uses `cancelled` when `StopFrame` stops the frame, `failed` when the
+frame fails, and `incomplete` when the stream ends without a provider finish
+reason. Other message kinds and messages saved without this field leave
+`FinishReason` null. A failed frame still publishes `ChatFrameFailed` with the
+full error details.
+
 ## Global events
 
 The backend has one FIFO event queue shared by all sessions. Use

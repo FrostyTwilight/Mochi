@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
@@ -62,6 +63,59 @@ public sealed class SessionMessageQueryTests : IDisposable
         var reread = await messages.GetMessagesAfterAsync(0);
         Assert.Equal("user", reread.Single(x => x.Id == userId).Content);
         Assert.Equal("toolcall", reread.Single(x => x.Id == toolcallId).Content);
+    }
+
+    [Fact]
+    public async Task ExistingMessageDatabaseGetsFinishReasonColumnAndIndex()
+    {
+        var sessionId = Guid.NewGuid().ToString("N");
+        var firstProvider = CreateProvider();
+        var file = firstProvider.GetRequiredService<SessionFileService>();
+        file.SetId(sessionId);
+        var messages = firstProvider.GetRequiredService<SessionMessageManagerService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "existing"
+        });
+        await firstProvider.DisposeAsync();
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(_workspace.DataRoot, "sessions",
+                sessionId, "messages.db"),
+            Pooling = false
+        }.ToString();
+        using (var connection = new SqliteConnection(connectionString))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "DROP INDEX IX_Messages_Kind_Id; " +
+                "ALTER TABLE Messages DROP COLUMN FinishReason;";
+            command.ExecuteNonQuery();
+        }
+
+        await using var reopenedProvider = CreateProvider();
+        var reopenedFile = reopenedProvider.GetRequiredService<SessionFileService>();
+        reopenedFile.SetId(sessionId);
+        var reopenedMessages =
+            reopenedProvider.GetRequiredService<SessionMessageManagerService>();
+        var existing = Assert.Single(await reopenedMessages.GetMessagesAfterAsync(0));
+        Assert.Null(existing.FinishReason);
+
+        using var verifyConnection = new SqliteConnection(connectionString);
+        verifyConnection.Open();
+        using var verifyColumn = verifyConnection.CreateCommand();
+        verifyColumn.CommandText =
+            "SELECT COUNT(*) FROM pragma_table_info('Messages') " +
+            "WHERE name = 'FinishReason'";
+        Assert.Equal(1L, (long)verifyColumn.ExecuteScalar()!);
+        using var verifyIndex = verifyConnection.CreateCommand();
+        verifyIndex.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' " +
+            "AND name = 'IX_Messages_Kind_Id'";
+        Assert.Equal(1L, (long)verifyIndex.ExecuteScalar()!);
     }
 
     public void Dispose()

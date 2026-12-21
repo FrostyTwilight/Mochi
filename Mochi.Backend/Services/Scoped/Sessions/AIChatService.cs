@@ -258,27 +258,37 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             });
 
             var stopToken = chatStopSource.Token;
+            var parentMessage = new Message()
+            {
+                Kind = Message.MessageKind.Assistant,
+                ContentKind = Message.MessageContentKind.Text
+            };
+            string? streamFinishReason = null;
+            var messageAppended = false;
 
             async Task ReceiveReplyAsync()
             {
-                var parentMessage = new Message()
-                {
-                    Kind = Message.MessageKind.Assistant,
-                    ContentKind = Message.MessageContentKind.Text
-                };
-
                 Dictionary<int, Message> toolcalls = [];
 
                 stopToken.ThrowIfCancellationRequested();
 
                 await _messages.AppendMessageAsync(parentMessage);
+                messageAppended = true;
 
                 await foreach (var v in e)
                 {
                     stopToken.ThrowIfCancellationRequested();
 
-                    if (v.Choices.Count == 0 ||
-                        v.Choices[0].Delta is not { } delta)
+                    if (v.Choices.Count == 0)
+                    {
+                        continue;
+                    }
+                    var choice = v.Choices[0];
+                    if (!string.IsNullOrEmpty(choice.FinishReason))
+                    {
+                        streamFinishReason = choice.FinishReason;
+                    }
+                    if (choice.Delta is not { } delta)
                     {
                         continue;
                     }
@@ -362,16 +372,39 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _curTask = Task.Run(async () =>
             {
                 Exception? failure = null;
+                var cancelled = false;
                 try
                 {
                     await ReceiveReplyAsync();
                 }
                 catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
                 {
+                    cancelled = true;
                 }
                 catch (Exception ex)
                 {
                     failure = ex;
+                }
+
+                string? finishReason = null;
+                if (messageAppended)
+                {
+                    finishReason = failure is not null
+                        ? MessageFinishReasons.Failed
+                        : cancelled
+                            ? MessageFinishReasons.Cancelled
+                            : streamFinishReason ?? MessageFinishReasons.Incomplete;
+                    try
+                    {
+                        await _messages.SetMessageFinishReasonAsync(
+                            parentMessage.Id, finishReason);
+                    }
+                    catch (Exception ex)
+                    {
+                        failure = failure is null
+                            ? ex
+                            : new AggregateException(failure, ex);
+                    }
                 }
 
                 try
@@ -381,6 +414,22 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 catch (Exception ex)
                 {
                     failure = failure is null ? ex : new AggregateException(failure, ex);
+                }
+
+                if (messageAppended && failure is not null &&
+                    finishReason != MessageFinishReasons.Failed)
+                {
+                    try
+                    {
+                        await _messages.SetMessageFinishReasonAsync(
+                            parentMessage.Id, MessageFinishReasons.Failed);
+                    }
+                    catch (Exception ex)
+                    {
+                        failure = failure is null
+                            ? ex
+                            : new AggregateException(failure, ex);
+                    }
                 }
 
                 _events.Publish(new()

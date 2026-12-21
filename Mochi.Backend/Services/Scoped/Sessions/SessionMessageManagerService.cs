@@ -7,6 +7,7 @@ using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Diagnostics;
 using System.Text;
 
@@ -40,22 +41,49 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 .UseSqlite(connectionString)
                 .Options;
 
-            _database = new AsyncMessageContext<MessageContext>(() => new MessageContext(options),
-                database =>
-                {
-                    database.Database.EnsureCreated();
-                    // EnsureCreated does not add new indexes to existing session databases.
-                    database.Database.ExecuteSqlRaw(
-                        "CREATE INDEX IF NOT EXISTS IX_Messages_ToolCallId_Kind " +
-                        "ON Messages (ToolCallId, Kind)");
-                    database.Database.ExecuteSqlRaw(
-                        "CREATE INDEX IF NOT EXISTS IX_Messages_Kind_Id " +
-                        "ON Messages (Kind, Id)");
-                });
+            _database = new AsyncMessageContext<MessageContext>(
+                () => new MessageContext(options), EnsureMessageSchema);
 
             _autoRefresh.Start();
 
             FlushMessageChunksAsync().GetAwaiter().GetResult();
+        }
+
+        private static void EnsureMessageSchema(MessageContext database)
+        {
+            database.Database.EnsureCreated();
+            // EnsureCreated does not update existing session databases.
+            database.Database.ExecuteSqlRaw(
+                "CREATE INDEX IF NOT EXISTS IX_Messages_ToolCallId_Kind " +
+                "ON Messages (ToolCallId, Kind)");
+            database.Database.ExecuteSqlRaw(
+                "CREATE INDEX IF NOT EXISTS IX_Messages_Kind_Id " +
+                "ON Messages (Kind, Id)");
+
+            var connection = (SqliteConnection)database.Database.GetDbConnection();
+            var closeConnection = connection.State != ConnectionState.Open;
+            if (closeConnection)
+            {
+                connection.Open();
+            }
+            try
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "SELECT 1 FROM pragma_table_info('Messages') WHERE name = 'FinishReason'";
+                if (command.ExecuteScalar() is null)
+                {
+                    database.Database.ExecuteSqlRaw(
+                        "ALTER TABLE Messages ADD COLUMN FinishReason TEXT NULL");
+                }
+            }
+            finally
+            {
+                if (closeConnection)
+                {
+                    connection.Close();
+                }
+            }
         }
 
         public string SessionId => _file.SessionId;
@@ -161,6 +189,16 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 .OrderByDescending(x => x.Id)
                 .Select(x => (long?)x.Id)
                 .FirstOrDefault());
+        }
+
+        public Task SetMessageFinishReasonAsync(long id, string finishReason)
+        {
+            return _database.InvokeAsync(database =>
+            {
+                var message = database.Messages.First(x => x.Id == id);
+                message.FinishReason = finishReason;
+                database.SaveChanges();
+            });
         }
 
         public Task FlushMessageChunksAsync()

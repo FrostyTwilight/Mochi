@@ -36,6 +36,7 @@ namespace Mochi.Protocol.Messages
 
         public MessageContentKind ContentKind { get; set; }
         public MessageKind Kind { get; set; }
+        public string? FinishReason { get; set; }
         public string? Content { get; set; }
         public string? ReasoningContent { get; set; }
 
