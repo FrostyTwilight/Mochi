@@ -1,0 +1,49 @@
+using Mochi.Backend.Abstractions;
+using System.Text.Json.Nodes;
+
+namespace Mochi.Backend.Services.Tools
+{
+    internal sealed class ListDirTool : ToolBase<ListDirTool.Arguments>
+    {
+        public sealed record Arguments(string Path);
+
+        public override ToolDefinition Definition { get; } = new(
+            "listdir",
+            "Lists the immediate entries of a directory in the session workspace.",
+            JsonNode.Parse(
+                """
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "A directory path relative to the session workspace."
+                    }
+                  },
+                  "required": ["path"],
+                  "additionalProperties": false
+                }
+                """)!.AsObject());
+
+        public override Task<string> ExecuteAsync(Arguments arguments,
+            ToolContext context, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = WorkspacePath.Resolve(context.Workspace, arguments.Path);
+            var directory = new DirectoryInfo(path);
+            if (!directory.Exists)
+            {
+                throw new DirectoryNotFoundException(
+                    $"Directory '{arguments.Path}' was not found.");
+            }
+
+            var entries = directory.EnumerateFileSystemInfos()
+                .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Name, StringComparer.Ordinal)
+                .Select(entry => entry is DirectoryInfo
+                    ? entry.Name + "/"
+                    : entry.Name);
+            return Task.FromResult(string.Join(Environment.NewLine, entries));
+        }
+    }
+}

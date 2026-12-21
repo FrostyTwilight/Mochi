@@ -95,8 +95,22 @@ Backend 启动时只读取并复制这份配置，不加载程序集。第一次
 
 `Program.cs` 调用 `AddTools`，它会发现 Backend 程序集中所有非抽象的 `ITool` 实现，
 并把它们注册为 Session 作用域的 `ITool`。工具因此可以依赖其他 Session 作用域服务。
-`EchoTool` 是目前的示例实现。配置快照中的外部工具由单例 `ToolCatalog` 懒加载，再与
-内置工具合并到 `ToolRegistry`。
+配置快照中的外部工具由单例 `ToolCatalog` 懒加载，再与内置工具合并到
+`ToolRegistry`。
+
+内置工具如下，全部默认禁用：
+
+| 名称 | 参数 | 返回值 |
+| --- | --- | --- |
+| `echo` | `{"text": string}` | 原样返回 `text` |
+| `read` | `{"path": string}` | 文件的 UTF-8 文本 |
+| `listdir` | `{"path": string}` | 目录的直接子项，每行一个并按名称排序；目录名以 `/` 结尾 |
+| `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
+
+`read`、`listdir`、`grep` 的路径相对于当前 Session 的 `Workspace`，不能是绝对路径
+或指向工作区外。`Workspace` 必须是已存在的绝对路径。`listdir` 要求目标是目录。
+`grep` 的 `path` 可以是文件或目录；搜索目录时递归处理所有文本文件并跳过含 NUL 的
+二进制文件，输出路径使用 `/` 分隔并相对于工作区。
 
 `RunToolcall` 按 `ToolCallFuncName` 从 `ToolRegistry` 查找工具，将
 `ToolCallFuncArgs` 解析为 JSON 对象，再交给 `ToolExecutor`。工具名不存在、调用类型

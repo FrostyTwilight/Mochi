@@ -48,7 +48,10 @@ public sealed class ToolCatalogTests : IDisposable
         var registry = provider.GetRequiredService<ToolRegistry>();
         var initialStatuses = registry.GetTools();
         Assert.Equal(
-            ["echo", "fixture_second", "fixture_state_echo"],
+            [
+                "echo", "fixture_second", "fixture_state_echo",
+                "grep", "listdir", "read"
+            ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
         Assert.Equal("", initialStatuses[0].State);
@@ -168,10 +171,12 @@ public sealed class ToolCatalogTests : IDisposable
         var tools = await backend.SendAsync("GetTools");
         var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
         Assert.Equal(
-            ["echo", "fixture_state_echo"],
+            ["echo", "fixture_state_echo", "grep", "listdir", "read"],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
-        Assert.All(toolStatuses,
-            tool => Assert.True(tool.GetProperty("IsEnabled").GetBoolean()));
+        Assert.True(toolStatuses[0].GetProperty("IsEnabled").GetBoolean());
+        Assert.True(toolStatuses[1].GetProperty("IsEnabled").GetBoolean());
+        Assert.All(toolStatuses[2..],
+            tool => Assert.False(tool.GetProperty("IsEnabled").GetBoolean()));
         Assert.Equal("from-snapshot",
             toolStatuses[1].GetProperty("State").GetString());
 
