@@ -123,6 +123,57 @@ public sealed class SessionMessageQueryTests : IDisposable
         Assert.Equal(1L, (long)verifyIndex.ExecuteScalar()!);
     }
 
+    [Fact]
+    public async Task ExistingIsDeletedColumnIsDropped()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var sessionId = Guid.NewGuid().ToString("N");
+        var firstProvider = CreateProvider();
+        var file = firstProvider.GetRequiredService<SessionFileService>();
+        file.SetId(sessionId);
+        var messages = firstProvider.GetRequiredService<SessionMessageManagerService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "existing"
+        });
+        await firstProvider.DisposeAsync();
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(_workspace.DataRoot, "sessions",
+                sessionId, "messages.db"),
+            Pooling = false
+        }.ToString();
+        using (var connection = new SqliteConnection(connectionString))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "ALTER TABLE Messages ADD COLUMN IsDeleted INTEGER NOT NULL DEFAULT 0;";
+            command.ExecuteNonQuery();
+        }
+
+        await using var reopenedProvider = CreateProvider();
+        var reopenedFile = reopenedProvider.GetRequiredService<SessionFileService>();
+        reopenedFile.SetId(sessionId);
+        var reopenedMessages =
+            reopenedProvider.GetRequiredService<SessionMessageManagerService>();
+        await reopenedMessages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "after migration"
+        });
+        Assert.Equal(2, (await reopenedMessages.GetMessagesAfterAsync(0)).Count);
+
+        using var verifyConnection = new SqliteConnection(connectionString);
+        await verifyConnection.OpenAsync(cancellationToken);
+        await using var verifyColumn = verifyConnection.CreateCommand();
+        verifyColumn.CommandText =
+            "SELECT COUNT(*) FROM pragma_table_info('Messages') WHERE name = 'IsDeleted'";
+        Assert.Equal(0L, (long)(await verifyColumn.ExecuteScalarAsync(cancellationToken))!);
+    }
+
     public void Dispose()
     {
         _workspace.Dispose();

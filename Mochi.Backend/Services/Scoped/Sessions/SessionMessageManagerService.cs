@@ -77,6 +77,13 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     database.Database.ExecuteSqlRaw(
                         "ALTER TABLE Messages ADD COLUMN FinishReason TEXT NULL");
                 }
+                command.CommandText =
+                    "SELECT 1 FROM pragma_table_info('Messages') WHERE name = 'IsDeleted'";
+                if (command.ExecuteScalar() is not null)
+                {
+                    database.Database.ExecuteSqlRaw(
+                        "ALTER TABLE Messages DROP COLUMN IsDeleted");
+                }
             }
             finally
             {
@@ -146,7 +153,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database => database.Messages
                 .AsNoTracking()
-                .Where(x => !x.IsDeleted)
                 .OrderByDescending(x => x.Id)
                 .Skip(skip)
                 .Take(take)
@@ -159,7 +165,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             return _database.InvokeAsync(database => database.Messages
                 .AsNoTracking()
                 .Where(x =>
-                    !x.IsDeleted &&
                     x.Kind == Message.MessageKind.Toolcall &&
                     x.ToolCallId == toolCallId)
                 .OrderByDescending(x => x.Id)
@@ -169,7 +174,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public Task<bool> HasToolcallResultAsync(string toolCallId, long afterId)
         {
             return _database.InvokeAsync(database => database.Messages.Any(x =>
-                !x.IsDeleted &&
                 x.Kind == Message.MessageKind.ToolcallResult &&
                 x.ToolCallId == toolCallId &&
                 x.Id > afterId));
@@ -178,7 +182,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public Task<int> GetMessagesCountAsync()
         {
             return _database.InvokeAsync(database =>
-                database.Messages.Where(x => !x.IsDeleted).Count());
+                database.Messages.Count());
         }
 
         public Task<Message> GetMessageByIdAsync(long id)
@@ -191,7 +195,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database =>
                 database.Messages.AsNoTracking()
-                    .Where(x => x.Id > id && !x.IsDeleted)
+                    .Where(x => x.Id > id)
                     .ToList());
         }
 
@@ -199,7 +203,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database => database.Messages
                 .AsNoTracking()
-                .Where(x => x.Kind == Message.MessageKind.Compact && !x.IsDeleted)
+                .Where(x => x.Kind == Message.MessageKind.Compact)
                 .OrderByDescending(x => x.Id)
                 .Select(x => (long?)x.Id)
                 .FirstOrDefault());

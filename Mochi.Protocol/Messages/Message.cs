@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
@@ -47,7 +47,6 @@ namespace Mochi.Protocol.Messages
         
         public string? ExtraData { get; set; }
 
-        public bool IsDeleted { get; set; }
         public bool IsBroken { get; set; }
     }
 }
