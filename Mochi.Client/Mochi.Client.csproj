@@ -10,4 +10,8 @@
     <ProjectReference Include="..\Mochi.Protocol\Mochi.Protocol.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mochi.Client.Agents" />
+  </ItemGroup>
+
 </Project>

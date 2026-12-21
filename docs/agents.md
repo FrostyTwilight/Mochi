@@ -8,7 +8,8 @@
 - **每个 Session 单运行。** 一次 `RunAsync` 在整次运行期间持有该 Session 的
   `SessionDriver`，同一 Session 的第二个运行会在打开 driver 时失败。`RunId` 只在
   Agent 内部生成并随 `AgentEvent`、`AgentRunResult` 传递，不进入协议；本轮不支持
-  排队运行、steering 或协议级运行关联。
+  排队运行、steering 或协议级运行关联。对于同一个 Session，hot 的 SessionDriver
+  可以在一次运行结束后继续交给下一次运行复用；同一个 driver 同时只允许一个运行。
 - **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会停止正在
   执行的 Backend 命令，并由 driver 调用 `StopBackendAsync` 停止该 Backend。已执行的
   工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
@@ -52,6 +53,19 @@ var result = await runner.RunAsync(new AgentRunRequest
 `SessionId` 为 null 会创建新 Session；传入已有 Session ID 会重新打开它并继续其
 持久化历史。`Instructions` 只在该次运行创建新 Session 时作为 system 消息写入，
 不会重复写入已有 Session。
+
+如果宿主已经持有一个 driver，可以直接把它交给运行，不需要重新获取新的 driver：
+
+```csharp
+var driver = await runtime.OpenSessionAsync(sessionId, cancellationToken);
+var first = await runner.RunAsync(request1, driver, cancellationToken);
+var second = await runner.RunAsync(request2, driver, cancellationToken);
+```
+
+这条路径不会在运行结束后释放 driver，也不添加 `Instructions`（已有 Session 的
+历史由宿主负责）。同一个 driver 上的第二次并发运行会失败；正常完成或失败后可以
+继续复用，取消会停止并使其失效。宿主负责最终释放 driver 或调用
+`SessionDriver.StopBackendAsync`。
 
 ## 循环
 

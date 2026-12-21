@@ -9,7 +9,9 @@ namespace Mochi.Client.Agents
     internal sealed class AgentLoop(
         SessionDriver driver,
         AgentRunRequest request,
-        Guid runId)
+        Guid runId,
+        bool isNewSession,
+        bool ownsDriver)
     {
         private readonly HashSet<string> _allowedTools =
             new(request.Profile.AllowedTools, StringComparer.Ordinal);
@@ -17,13 +19,19 @@ namespace Mochi.Client.Agents
 
         public async Task<AgentRunResult> RunAsync(CancellationToken cancellationToken)
         {
+            if (!driver.TryBeginRun())
+            {
+                throw new InvalidOperationException(
+                    "The session driver already has an active run or is no longer active.");
+            }
+
             var sessionId = driver.SessionId;
             try
             {
                 await EmitAsync(NewEvent(AgentEventKind.RunStarted));
                 await ConfigureToolsAsync(cancellationToken);
                 await CancelPendingToolCallsAsync(sessionId, cancellationToken);
-                if (request.SessionId is null &&
+                if (isNewSession &&
                     !string.IsNullOrWhiteSpace(request.Profile.Instructions))
                 {
                     await driver.SendAsync<long>(
@@ -77,7 +85,11 @@ namespace Mochi.Client.Agents
             }
             finally
             {
-                await driver.DisposeAsync();
+                driver.EndRun();
+                if (ownsDriver)
+                {
+                    await driver.DisposeAsync();
+                }
             }
         }
 

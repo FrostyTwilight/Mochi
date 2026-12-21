@@ -368,6 +368,93 @@ public sealed class AgentLoopTests
         Assert.Equal(1, factory.Created);
     }
 
+    [Fact]
+    public async Task HotDriverCanBeReusedForSequentialRunsOnTheSameSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+
+        var first = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "first",
+            Profile = new AgentProfile()
+        }, driver, cancellationToken);
+        var second = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "second",
+            Profile = new AgentProfile()
+        }, driver, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, first.Outcome);
+        Assert.Equal(AgentRunOutcome.Completed, second.Outcome);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Equal(1, factory.Created);
+        Assert.Equal(driver.SessionId, first.SessionId);
+        Assert.Equal(driver.SessionId, second.SessionId);
+        var status = await driver.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+        Assert.True(status.IsHot);
+        Assert.Equal(driver.SessionId, status.SessionId);
+        await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ConcurrentRunsOnTheSameDriverAreRejected()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.StreamDelay = TimeSpan.FromSeconds(5);
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+        using var runCancellation = new CancellationTokenSource();
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new RecordingObserver
+        {
+            OnEvent = ev =>
+            {
+                if (ev.Kind == AgentEventKind.BackendEvent &&
+                    ev.BackendEvent?.Kind ==
+                    GlobalEvent.EventKind.MessageChunkAppended)
+                {
+                    started.TrySetResult();
+                }
+            }
+        };
+
+        var running = runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "first",
+            Profile = new AgentProfile(),
+            Observer = observer
+        }, driver, runCancellation.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runner.RunAsync(new AgentRunRequest
+            {
+                Prompt = "second",
+                Profile = new AgentProfile()
+            }, driver, cancellationToken));
+
+        runCancellation.Cancel();
+        var result = await running;
+        Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
+        await driver.DisposeAsync();
+    }
+
     private static BackendProfile CreateProfile(TestWorkspace workspace,
         string baseUrl)
     {

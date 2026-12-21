@@ -20,6 +20,7 @@ namespace Mochi.Client.Sessions
                 AllowSynchronousContinuations = false
             });
         private bool _accepting = true;
+        private bool _runActive;
         private int _activeSends;
         private TaskCompletionSource? _sendsDrained;
         private Task? _disposeTask;
@@ -107,6 +108,27 @@ namespace Mochi.Client.Sessions
         internal void Publish(GlobalEvent ev)
         {
             _events.Writer.TryWrite(ev);
+        }
+
+        internal bool TryBeginRun()
+        {
+            lock (_gate)
+            {
+                if (!_accepting || _runActive)
+                {
+                    return false;
+                }
+                _runActive = true;
+                return true;
+            }
+        }
+
+        internal void EndRun()
+        {
+            lock (_gate)
+            {
+                _runActive = false;
+            }
         }
 
         internal void Invalidate(Exception? error = null)
