@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
@@ -283,6 +284,38 @@ public sealed class SessionCatalogTests : IDisposable
         var reopenedManager = reopenedProvider.GetRequiredService<SessionManagerService>();
         var persisted = await reopenedManager.QuerySessionsAsync("plans", cancellationToken);
         Assert.Equal(travelPlans.SessionId, Assert.Single(persisted).SessionId);
+    }
+
+    [Fact]
+    public async Task QuerySessionsOrdersUsingCreatedAtIndex()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var manager = provider.GetRequiredService<SessionManagerService>();
+        await manager.QuerySessionsAsync(cancellationToken: cancellationToken);
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(_workspace.DataRoot, "sessions.db"),
+            Pooling = false
+        }.ToString();
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "EXPLAIN QUERY PLAN SELECT * FROM Sessions " +
+            "ORDER BY CreatedAt DESC, SessionId";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var plan = new List<string>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        Assert.Contains(plan, step =>
+            step.Contains("IX_Sessions_CreatedAt_SessionId", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, step =>
+            step.Contains("TEMP B-TREE", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

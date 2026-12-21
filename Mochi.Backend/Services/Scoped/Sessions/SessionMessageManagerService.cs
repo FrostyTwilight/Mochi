@@ -227,6 +227,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             return _database.InvokeAsync(database =>
                 database.Messages.AsNoTracking()
                     .Where(x => x.Id > id)
+                    .OrderBy(x => x.Id)
                     .ToList());
         }
 
@@ -310,6 +311,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
 
             var chunks = _pendingChunks.ToList();
+            var parentIds = chunks.Select(chunk => chunk.Parent).Distinct().ToArray();
+            var parents = database.Messages
+                .Where(message => parentIds.Contains(message.Id))
+                .ToDictionary(message => message.Id);
             Dictionary<long, (Message parent, 
                 StringBuilder content, 
                 StringBuilder reasoning,
@@ -318,7 +323,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             {
                 if(!contents.TryGetValue(v.Parent, out var ct))
                 {
-                    ct.parent = database.Messages.First(x => x.Id == v.Parent);
+                    ct.parent = parents[v.Parent];
                     ct.content = new();
                     ct.content.Append(ct.parent.Content);
 

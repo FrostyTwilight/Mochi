@@ -26,6 +26,8 @@ namespace Mochi.Backend.Models.Databases
                 entity.Property(x => x.Parent).HasMaxLength(32).IsRequired();
                 entity.Property(x => x.SummaryName).IsRequired();
                 entity.Property(x => x.CreatedAt).IsRequired();
+                entity.HasIndex(x => new { x.CreatedAt, x.SessionId })
+                    .IsDescending(true, false);
             });
         }
     }

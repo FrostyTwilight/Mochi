@@ -25,9 +25,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
             }
 
-            var fetchedMessages = (await _messages.GetMessagesAfterAsync(lastSyncId))
-                                    .OrderBy(x => x.Id)
-                                    .ToList();
+            var fetchedMessages = await _messages.GetMessagesAfterAsync(lastSyncId);
             var messages = fetchedMessages.Where(x => !x.IsBroken).ToList();
 
             var chatMessages = new List<ChatMessage>(_chatMessages);

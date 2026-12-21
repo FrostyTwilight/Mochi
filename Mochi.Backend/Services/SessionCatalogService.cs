@@ -17,7 +17,7 @@ namespace Mochi.Backend.Services
     {
         // The catalog is derived from metadata.json, so a schema change discards it
         // and rebuilds it from every metadata.json on disk.
-        private const string CatalogSchemaVersion = "5";
+        private const string CatalogSchemaVersion = "6";
 
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
