@@ -90,7 +90,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         {
                             var tc = new ToolCall()
                             {
-                                Id = v.ToolCallId,
+                                Id = v.ToolCallId is null
+                                    ? null
+                                    : ToolcallIds.GetProviderId(v.ToolCallId),
                                 Type = v.ToolCallType ?? "function"
                             };
                             if (v.ToolCallType == "function")
@@ -167,7 +169,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     _chatMessages.Add(new()
                     {
                         Role = "tool",
-                        ToolCallId = msg.ToolCallId,
+                        ToolCallId = msg.ToolCallId is null
+                            ? null
+                            : ToolcallIds.GetProviderId(msg.ToolCallId),
                         Content = msg.Content,
                     });
                 }

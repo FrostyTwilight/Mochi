@@ -46,6 +46,8 @@ public sealed class ToolcallServiceTests : IDisposable
         var ownedIdParts = runMessage.ToolCallId!.Split(ToolcallIds.Separator, 2);
         Assert.True(Guid.TryParseExact(ownedIdParts[0], "N", out _));
         Assert.Equal("call-run", ownedIdParts[1]);
+        Assert.Equal("call-run", ToolcallIds.GetProviderId(runMessage.ToolCallId));
+        Assert.Equal("legacy-call", ToolcallIds.GetProviderId("legacy-call"));
         Assert.True(events.TryDequeue(out var toolcallEvent));
         Assert.Equal(GlobalEvent.EventKind.MessageAppended, toolcallEvent.Kind);
         Assert.Equal(file.SessionId, toolcallEvent.SessionId);

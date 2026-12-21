@@ -16,6 +16,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private readonly string _title;
     private int _requestCount;
     private int _failNextRequest;
+    private string? _nextToolCallId;
 
     private FakeChatCompletionServer(WebApplication app, string title)
     {
@@ -34,6 +35,11 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public void FailNextRequest()
     {
         Interlocked.Exchange(ref _failNextRequest, 1);
+    }
+
+    public void ReturnToolCallOnce(string toolCallId)
+    {
+        Volatile.Write(ref _nextToolCallId, toolCallId);
     }
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
@@ -69,6 +75,9 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             TitleRequested.Add(titleRequested);
         }
         Interlocked.Increment(ref _requestCount);
+        var toolCallId = streamRequested
+            ? Interlocked.Exchange(ref _nextToolCallId, null)
+            : null;
 
         if (Interlocked.Exchange(ref _failNextRequest, 0) != 0)
         {
@@ -82,7 +91,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
 
         if (streamRequested && StreamDelay > TimeSpan.Zero)
         {
-            var (contentChunk, finalChunk) = BuildStreamingChunks(titleRequested);
+            var (contentChunk, finalChunk) =
+                BuildStreamingChunks(titleRequested, toolCallId);
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync(
                 $"data: {contentChunk}\n\n", context.RequestAborted);
@@ -105,7 +115,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             ? "text/event-stream"
             : "application/json";
         await context.Response.WriteAsync(streamRequested
-            ? BuildStreamingResponse(titleRequested)
+            ? BuildStreamingResponse(titleRequested, toolCallId)
             : BuildResponse(titleRequested), context.RequestAborted);
     }
 
@@ -140,15 +150,41 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         });
     }
 
-    private string BuildStreamingResponse(bool titleRequested)
+    private string BuildStreamingResponse(bool titleRequested, string? toolCallId)
     {
-        var (contentChunk, finalChunk) = BuildStreamingChunks(titleRequested);
+        var (contentChunk, finalChunk) =
+            BuildStreamingChunks(titleRequested, toolCallId);
         return $"data: {contentChunk}\n\ndata: {finalChunk}\n\ndata: [DONE]\n\n";
     }
 
     private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
-        bool titleRequested)
+        bool titleRequested, string? toolCallId)
     {
+        var delta = new Dictionary<string, object?>
+        {
+            ["role"] = "assistant"
+        };
+        if (toolCallId is null)
+        {
+            delta["content"] = "Here is a reply.";
+        }
+        else
+        {
+            delta["tool_calls"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["index"] = 0,
+                    ["id"] = toolCallId,
+                    ["type"] = "function",
+                    ["function"] = new Dictionary<string, object?>
+                    {
+                        ["name"] = "get_weather",
+                        ["arguments"] = """{"city":"Nanjing"}"""
+                    }
+                }
+            };
+        }
         var contentChunk = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["id"] = "chatcmpl-test",
@@ -160,11 +196,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 new Dictionary<string, object?>
                 {
                     ["index"] = 0,
-                    ["delta"] = new Dictionary<string, object?>
-                    {
-                        ["role"] = "assistant",
-                        ["content"] = "Here is a reply."
-                    },
+                    ["delta"] = delta,
                     ["finish_reason"] = null
                 }
             }
@@ -175,7 +207,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         {
             finalDelta["title"] = _title;
         }
-        else
+        else if (toolCallId is null)
         {
             finalDelta["content"] = "";
         }
@@ -191,7 +223,9 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 {
                     ["index"] = 0,
                     ["delta"] = finalDelta,
-                    ["finish_reason"] = FinalFinishReason
+                    ["finish_reason"] = toolCallId is null
+                        ? FinalFinishReason
+                        : "tool_calls"
                 }
             }
         });

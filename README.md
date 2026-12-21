@@ -117,8 +117,9 @@ appending results.
 
 The stored `ToolCallId` is an owned identifier in the form
 `guid:providerToolCallId`. A new N-format GUID is generated for each stored
-`Toolcall` message, so the identifier is available before the message is
-inserted. Events, commands, and the chat history use this stored identifier.
+`Toolcall` message. Events and commands use this stored identifier; when AIChat
+builds the request history, it removes the GUID prefix and restores
+`providerToolCallId` for both assistant tool calls and tool results.
 
 ## Compact messages
 

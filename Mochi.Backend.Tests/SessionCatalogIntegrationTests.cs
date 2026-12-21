@@ -144,6 +144,42 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
+    public async Task ChatHistoryRestoresProviderToolcallIds()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.ReturnToolCallOnce("call_provider");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "What is the weather?");
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+        var toolcall = Assert.Single(await GetMessagesAsync(backend), message =>
+            message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Toolcall);
+        var storedToolcallId = toolcall.GetProperty("ToolCallId").GetString()!;
+        var storedAssistant = Assert.Single(await GetMessagesAsync(backend), message =>
+            message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal("tool_calls",
+            storedAssistant.GetProperty("FinishReason").GetString());
+        Assert.Equal("call_provider",
+            ToolcallIds.GetProviderId(storedToolcallId));
+
+        Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
+            .GetProperty("ok").GetInt32());
+        await backend.SendAsync("UserAsk", "Thanks");
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+
+        Assert.Equal(2, model.RequestCount);
+        var body = model.RequestBodies[1];
+        Assert.Contains("\"id\":\"call_provider\"", body);
+        Assert.Contains("\"tool_call_id\":\"call_provider\"", body);
+        Assert.DoesNotContain(storedToolcallId, body);
+    }
+
+    [Fact]
     public async Task StoppedChatFrameStoresCancelledFinishReason()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
