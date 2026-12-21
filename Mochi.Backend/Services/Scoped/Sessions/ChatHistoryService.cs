@@ -155,14 +155,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         Content = msg.Content,
                     });
                 }
-                else if (msg.Kind == Message.MessageKind.Reminder)
-                {
-                    chatMessages.Add(new()
-                    {
-                        Role = "latest_reminder",
-                        Content = msg.Content
-                    });
-                }
                 else if (msg.Kind == Message.MessageKind.Compact)
                 {
                     chatMessages.Clear();

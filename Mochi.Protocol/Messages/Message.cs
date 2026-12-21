@@ -9,16 +9,16 @@ namespace Mochi.Protocol.Messages
     {
         public enum MessageKind
         {
-            None,
-            User,
-            System,
-            Assistant,
-            Toolcall,
-            ServerToolCall,
-            ToolcallResult,
-            Reminder,
-            Annotation,
-            Compact
+            // Values are persisted in messages.db and protocol messages.
+            None = 0,
+            User = 1,
+            System = 2,
+            Assistant = 3,
+            Toolcall = 4,
+            ServerToolCall = 5,
+            ToolcallResult = 6,
+            Annotation = 8,
+            Compact = 9
         }
 
         public enum MessageContentKind
