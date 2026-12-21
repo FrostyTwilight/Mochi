@@ -62,24 +62,37 @@ namespace Mochi.Backend.Services.Tools
 
         public bool IsPathAllowed(string path, FileSystemAccess access)
         {
-            return TryResolvePath(path, access, out _);
+            var target = _inner.ResolvePath(path);
+            return GetRule(access).IsAllowed(
+                target, _inner.DirectoryExists(target));
         }
 
         public bool TryResolvePath(
             string path, FileSystemAccess access, out string fullPath)
         {
+            var rule = GetRule(access);
             if (!_inner.TryResolvePath(path, access, out fullPath))
             {
                 fullPath = "";
                 return false;
             }
-            return GetRule(access).IsAllowed(
-                fullPath, _inner.DirectoryExists(fullPath));
+            if (!rule.IsAllowed(fullPath, _inner.DirectoryExists(fullPath)))
+            {
+                fullPath = "";
+                return false;
+            }
+            return true;
         }
 
         private AccessRule GetRule(FileSystemAccess access)
         {
-            return access == FileSystemAccess.Read ? _read : _write;
+            return access switch
+            {
+                FileSystemAccess.Read => _read,
+                FileSystemAccess.Write => _write,
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(access), access, "Unknown filesystem access.")
+            };
         }
 
         public IReadOnlyList<FileSystemEntry> ListDirectory(string path)

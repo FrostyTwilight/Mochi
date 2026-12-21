@@ -358,8 +358,21 @@ public sealed class FileSystemAccessTests : IDisposable
             () => fileSystem.ResolvePath(output, FileSystemAccess.Read));
 
         Assert.False(fileSystem.TryResolvePath(
+            source, FileSystemAccess.Write, out var deniedPath));
+        Assert.Equal("", deniedPath);
+        Assert.False(fileSystem.TryResolvePath(
+            output, FileSystemAccess.Read, out var deniedReadPath));
+        Assert.Equal("", deniedReadPath);
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => fileSystem.IsPathAllowed(
+                source, (FileSystemAccess)int.MaxValue));
+
+        Assert.False(fileSystem.TryResolvePath(
             "bad\0path", FileSystemAccess.Read, out var invalidPath));
         Assert.Equal("", invalidPath);
+        Assert.Throws<ArgumentException>(
+            () => fileSystem.IsPathAllowed(
+                "bad\0path", FileSystemAccess.Read));
     }
 
     [Fact]

@@ -83,12 +83,14 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 `FileExists`、`DirectoryExists`、`OpenRead`、`ListDirectory`、递归枚举文件的
 `EnumerateFiles`，以及解析最终物理路径的 `ResolvePath`。写入使用 `OpenWrite`。
 
-工具还可以用 `IsPathAllowed(path, FileSystemAccess.Read/Write)` 检查读写权限，或者
-用 Try 风格的 `TryResolvePath(path, access, out fullPath)` 同时检查权限并取得解析后
-的完整目标路径。后者在允许时返回 `true`；权限拒绝或路径无效时返回 `false`，并把
+工具还可以用 `IsPathAllowed(path, FileSystemAccess.Read/Write)` 判断读写规则是否
+允许该路径。它只管访问规则，不检查路径是否存在；路径无法解析时按解析错误抛出。
+或者用 Try 风格的 `TryResolvePath(path, access, out fullPath)` 同时检查权限并取得
+解析后的完整目标路径：在允许时返回 `true`；权限拒绝或路径无效时返回 `false`，并把
 `fullPath` 设为空字符串。非 Try 风格的 `ResolvePath(path, access)` 在允许时直接返回
 解析后的完整目标路径，权限拒绝时抛出 `UnauthorizedAccessException`。
-`AccessControlledFileSystem` 的读写和访问检查都依据同一套最终目标路径与 glob 规则。
+`AccessControlledFileSystem` 的读写和访问检查都依据同一套最终目标路径与 glob 规则；
+`FileSystemAccess` 只接受 `Read` 和 `Write`。
 
 Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
 `ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、找到全部工具类型并创建工具实例。
