@@ -58,7 +58,9 @@ builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();
 builder.Services.AddScoped<SessionInstanceService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
-builder.Services.AddScoped<AIChatService>();
+        builder.Services.AddScoped<ChatHistoryService>();
+        builder.Services.AddScoped<ChatFrameReceiver>();
+        builder.Services.AddScoped<ChatFrameService>();
 builder.Services.AddScoped<ToolcallService>();
 
 builder.Services.AddCommands();

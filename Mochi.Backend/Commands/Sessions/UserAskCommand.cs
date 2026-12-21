@@ -8,7 +8,7 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("UserAsk")]
     internal class UserAskCommand(
         SessionMessageManagerService _messages,
-        AIChatService _chat
+        ChatFrameService _frames
         ) : CommandBase
     {
         public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
@@ -18,7 +18,7 @@ namespace Mochi.Backend.Commands.Sessions
                 Kind = Protocol.Messages.Message.MessageKind.User,
                 Content = args[0]
             });
-            await _chat.RunFrameAsync(cancellationToken);
+            await _frames.RunFrameAsync(cancellationToken);
             return null;
         }
     }

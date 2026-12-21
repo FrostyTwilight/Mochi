@@ -1,0 +1,99 @@
+using DeepSeek;
+using DeepSeek.Chat;
+using Microsoft.Extensions.Options;
+using Mochi.Protocol.Backend;
+using System.ClientModel;
+
+namespace Mochi.Backend.Services.Scoped.Sessions
+{
+    internal class ChatFrameService : IAsyncDisposable
+    {
+        private readonly ChatClient _chat;
+        private readonly SessionMetadataService _metadata;
+        private readonly ChatHistoryService _history;
+        private readonly ChatFrameReceiver _receiver;
+
+        private Task? _curTask;
+        private CancellationTokenSource? _chatStopSource = new();
+
+        public ChatFrameService(
+            IOptions<MochiConfig> options,
+            ApiKeyCredential credential,
+            SessionMetadataService metadata,
+            ChatHistoryService history,
+            ChatFrameReceiver receiver)
+        {
+            var client = new DeepSeekClient(
+                credential,
+                new DeepSeekClientOptions()
+                {
+                    Endpoint = new(options.Value.OpenAIEndpointBaseURL),
+                });
+
+            _chat = client.GetChatClient(options.Value.OpenAIModel);
+            _metadata = metadata;
+            _history = history;
+            _receiver = receiver;
+        }
+
+        public async Task StopFrameAsync()
+        {
+            var stopSource = _chatStopSource;
+            var task = _curTask;
+            _chatStopSource = null;
+            _curTask = null;
+            stopSource?.Cancel();
+            try
+            {
+                if (task is not null)
+                {
+                    try
+                    {
+                        await task;
+                    }
+                    catch (OperationCanceledException)
+                        when (stopSource?.IsCancellationRequested == true)
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                stopSource?.Dispose();
+            }
+        }
+
+        public async Task RunFrameAsync(CancellationToken cancellationToken)
+        {
+            await StopFrameAsync();
+
+            var chatMessages = await _history.SyncAsync();
+
+            _chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            var metadata = await _metadata.GetAsync(cancellationToken);
+            var titleRequested = string.IsNullOrWhiteSpace(metadata.SummaryName);
+            var stream = _chat.CompleteChatStreaming(new()
+            {
+                Messages = chatMessages,
+                // DeepSeek returns the conversation title alongside the first answer.
+                // Keep requesting it until a non-empty title is stored.
+                Title = titleRequested ? new() { Enabled = true } : null,
+            },
+            new()
+            {
+                CancellationToken = _chatStopSource.Token
+            });
+
+            var stopToken = _chatStopSource.Token;
+            _curTask = Task.Run(
+                () => _receiver.RunAsync(stream, titleRequested, stopToken),
+                cancellationToken);
+        }
+
+        async ValueTask IAsyncDisposable.DisposeAsync()
+        {
+            await StopFrameAsync();
+        }
+    }
+}
