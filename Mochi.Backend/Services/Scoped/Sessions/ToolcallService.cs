@@ -74,7 +74,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     "At least one toolcall ID is required.", nameof(toolCallIds));
             }
 
-            var toolcalls = new List<Message>(toolCallIds.Length);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var toolCallId in toolCallIds)
             {
@@ -83,27 +82,23 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     throw new InvalidOperationException(
                         $"Toolcall '{toolCallId}' was specified more than once.");
                 }
-                toolcalls.Add(await GetUnresolvedToolcallAsync(toolCallId));
+            }
+
+            var pending = await _messages.GetPendingToolcallsAsync(toolCallIds);
+            var pendingById = pending.ToDictionary(
+                toolcall => toolcall.ToolCallId!, StringComparer.Ordinal);
+            var toolcalls = new List<Message>(toolCallIds.Length);
+            foreach (var toolCallId in toolCallIds)
+            {
+                if (!pendingById.TryGetValue(toolCallId, out var toolcall))
+                {
+                    throw new InvalidOperationException(
+                        $"Toolcall '{toolCallId}' is not an unresolved " +
+                        "toolcall in the active history.");
+                }
+                toolcalls.Add(toolcall);
             }
             return toolcalls;
-        }
-
-        private async Task<Message> GetUnresolvedToolcallAsync(string toolCallId)
-        {
-            var toolcall = await _messages.GetToolcallAsync(toolCallId)
-                ?? throw new InvalidOperationException(
-                    $"Toolcall '{toolCallId}' was not found.");
-            if (toolcall.IsBroken)
-            {
-                throw new InvalidOperationException(
-                    $"Toolcall '{toolCallId}' is broken.");
-            }
-            if (await _messages.HasToolcallResultAsync(toolCallId, toolcall.Id))
-            {
-                throw new InvalidOperationException(
-                    $"Toolcall '{toolCallId}' already has a result.");
-            }
-            return toolcall;
         }
 
         private async Task<Message> AppendResultAsync(Message toolcall, string content)

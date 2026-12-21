@@ -179,7 +179,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 x.Id > afterId));
         }
 
-        public Task<List<Message>> GetPendingToolcallsAsync()
+        public Task<List<Message>> GetPendingToolcallsAsync(
+            string[]? toolCallIds = null)
         {
             return _database.InvokeAsync(database =>
             {
@@ -190,7 +191,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     .OrderByDescending(x => x.Id)
                     .Select(x => (long?)x.Id)
                     .FirstOrDefault() ?? 0;
-                return database.Messages
+                var query = database.Messages
                     .AsNoTracking()
                     .Where(x =>
                         x.Kind == Message.MessageKind.Toolcall &&
@@ -200,9 +201,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                             result.Kind == Message.MessageKind.ToolcallResult &&
                             !result.IsBroken &&
                             result.ToolCallId == x.ToolCallId &&
-                            result.Id > x.Id))
-                    .OrderBy(x => x.Id)
-                    .ToList();
+                            result.Id > x.Id));
+                if (toolCallIds is not null)
+                {
+                    query = query.Where(x => toolCallIds.Contains(x.ToolCallId!));
+                }
+                return query.OrderBy(x => x.Id).ToList();
             });
         }
 

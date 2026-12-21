@@ -296,6 +296,59 @@ public sealed class ToolcallServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAndDenyOnlyAcceptActiveHistoryPendingToolcalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
+
+        var staleId = await AppendToolcallAsync(messages, "stale");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Compact,
+            Content = "summary"
+        });
+        var brokenResultId = await AppendToolcallAsync(messages, "broken-result");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = brokenResultId,
+            Content = "ignored",
+            IsBroken = true
+        });
+        var activeRunId = await AppendToolcallAsync(
+            messages, "active-run", "echo", """{"text":"run"}""");
+        var activeDenyId = await AppendToolcallAsync(
+            messages, "active-deny", "echo", """{"text":"deny"}""");
+        var messageCount = await messages.GetMessagesCountAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.RunAsync([activeRunId, staleId], cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tools.DenyAsync([activeDenyId, staleId], cancellationToken));
+        Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
+
+        var runResult = Assert.Single(
+            await tools.RunAsync([brokenResultId], cancellationToken));
+        var denyResult = Assert.Single(
+            await tools.DenyAsync([activeDenyId], cancellationToken));
+        var secondRunResult = Assert.Single(
+            await tools.RunAsync([activeRunId], cancellationToken));
+
+        Assert.Equal("ok", runResult.Content);
+        Assert.Equal(ToolcallService.DeniedResult, denyResult.Content);
+        Assert.Equal("run", secondRunResult.Content);
+        var allMessages = await messages.GetMessagesAfterAsync(0);
+        Assert.DoesNotContain(allMessages, message =>
+            message.Kind == Message.MessageKind.ToolcallResult &&
+            message.ToolCallId == staleId);
+    }
+
+    [Fact]
     public async Task RunAppendsEachResultBeforeExecutingTheNextToolcall()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

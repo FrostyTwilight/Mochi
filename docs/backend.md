@@ -123,13 +123,16 @@ CancelToolcalls
 
 `RunToolcall` 和 `DenyToolcall` 接受一个或多个工具调用 ID，并按参数顺序返回追加的
 `ToolcallResult` 消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，
-将 `ToolCallFuncArgs` 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID
-都会在追加任何结果之前完成校验：工具调用不存在、重复、已处理或 `IsBroken` 为 true
-都会使整个命令失败，不追加任何结果。校验通过后按下发顺序逐个执行，每个调用完成后
-立即追加它的 `ToolcallResult`，再执行下一个调用。单个工具执行失败仍会追加一条
-`ToolcallResult`，其 `Content` 为 `Tool execution failed: <原因>`；同批次的其他
-调用继续执行，命令成功返回本批次的全部结果。已经发生的工具副作用不会被回滚；执行
-阶段被取消时，已完成调用的结果已经保留，当前调用及之后的调用不追加结果。
+将 `ToolCallFuncArgs` 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。
+`RunToolcall` 和 `DenyToolcall` 只接受与 `CancelToolcalls` 相同的活动历史中尚未
+处理的工具调用：必须在最近一条非 broken `Compact` 之后、自身非 broken 且没有非
+broken `ToolcallResult`。所有 ID 都会在追加任何结果之前完成校验：工具调用不存在、
+重复或不符合上述条件都会使整个命令失败，不追加任何结果。校验通过后按下发顺序逐个
+执行，每个调用完成后立即追加它的 `ToolcallResult`，再执行下一个调用。单个工具执行
+失败仍会追加一条 `ToolcallResult`，其 `Content` 为 `Tool execution failed: <原因>`；
+同批次的其他调用继续执行，命令成功返回本批次的全部结果。已经发生的工具副作用不会
+被回滚；执行阶段被取消时，已完成调用的结果已经保留，当前调用及之后的调用不追加
+结果。
 
 无参数的 `CancelToolcalls` 放弃当前有效历史中所有尚未处理的工具调用：只处理最近
 一条非 broken 的 `Compact` 消息之后、自身非 broken 且还没有非 broken
