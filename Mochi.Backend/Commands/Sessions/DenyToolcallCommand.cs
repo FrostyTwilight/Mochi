@@ -10,7 +10,7 @@ namespace Mochi.Backend.Commands.Sessions
         public override async Task<object?> Execute(string[] args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _tools.DenyAsync(args[0], cancellationToken);
+            return await _tools.DenyAsync(args, cancellationToken);
         }
     }
 }

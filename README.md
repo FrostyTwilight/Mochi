@@ -100,16 +100,20 @@ from the message or global event) and chooses one of these commands:
 ```text
 RunToolcall
 call_123
+call_124
 <blank line>
 DenyToolcall
 call_456
+call_457
 <blank line>
 ```
 
-`RunToolcall` delegates to the placeholder `ToolcallService.ExecuteAsync` and
-appends the returned `ToolcallResult` message. `DenyToolcall` appends a denied
-`ToolcallResult` message. Both commands return the appended result message and
-fail if the toolcall is missing or already has a result.
+Both commands accept one or more toolcall IDs and return the appended
+`ToolcallResult` messages in argument order. `RunToolcall` delegates each call
+to the placeholder `ToolcallService.ExecuteAsync`; `DenyToolcall` appends denied
+results. All IDs are validated before any result is appended: a missing,
+duplicated, or already resolved toolcall fails the whole command without
+appending results.
 
 ## Compact messages
 
