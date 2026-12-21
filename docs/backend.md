@@ -116,16 +116,16 @@ call_457
 ```
 
 两个命令都接受一个或多个工具调用 ID，并按参数顺序返回追加的 `ToolcallResult`
-消息。`RunToolcall` 按 `ToolCallFuncName` 查找已注册工具，将 `ToolCallFuncArgs`
+消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，将 `ToolCallFuncArgs`
 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID 都会在追加任何结果
 之前完成校验：工具调用不存在、重复或已处理都会使整个命令失败，不追加任何结果。
 校验通过后，单个工具执行失败仍会追加一条 `ToolcallResult`，其 `Content` 为
 `Tool execution failed: <原因>`；同批次的其他调用继续执行，命令成功返回本批次的
 全部结果。已经发生的工具副作用不会被回滚。
 
-已注册工具会作为 `function` 定义随聊天补全请求发送给模型。Backend 目前内置
-`echo` 工具，其参数为 `{"text":"..."}`，并原样返回 `text`。新增工具的方法见
-[工具扩展](tools.md)。
+内置工具和快照中配置的工具会作为 `function` 定义随聊天补全请求发送给模型。
+Backend 目前内置 `echo` 工具，其参数为 `{"text":"..."}`，并原样返回 `text`。
+新增工具和配置工具程序集的方法见[工具扩展](tools.md)。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有
@@ -336,15 +336,28 @@ Backend。JSON 文件结构如下：
     "data": "./data",
     "base_url": "https://api.deepseek.com",
     "model": "deepseek-flash",
-    "auto_flush_chunk_time": 1
+    "auto_flush_chunk_time": 1,
+    "tools": [
+      {
+        "assembly": "D:\\tools\\MyTools.dll",
+        "sha": "64-character SHA-256 hex string",
+        "fullname": "MyTools.StateEchoTool",
+        "state": "any custom string"
+      }
+    ]
   }
 }
 ```
 
-此快照是执行配置（`data`、`base_url`、`model` 和 `auto_flush_chunk_time`），不是
-保存的 Backend Session。它只在启动时读取，因此修改文件或期望的配置都需要重启
-Backend。`BackendSnapshotService.WriteAsync(config)` 写入快照；如需用新快照启动
-Backend，请释放当前控制器并创建新控制器。
+此快照是执行配置（`data`、`base_url`、`model`、`auto_flush_chunk_time` 和
+`tools`），不是保存的 Backend Session。`tools` 的默认值为空数组；每一项包含程序集
+绝对路径、SHA-256、类型全名或命名空间以及传给工具的 `state` 字符串，含义见
+[工具扩展](tools.md)。
+
+快照只在启动时读取，运行时的工具集也只使用启动时的那份配置，因此修改文件或期望的
+配置都需要重启 Backend。工具程序集不会在启动时加载，而是在第一次需要工具定义或
+执行工具时再校验并加载。`BackendSnapshotService.WriteAsync(config)` 写入快照；如需
+用新快照启动 Backend，请释放当前控制器并创建新控制器。
 
 ## Backend 状态
 

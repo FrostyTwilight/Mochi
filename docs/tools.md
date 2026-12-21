@@ -1,20 +1,21 @@
 # 工具扩展
 
 工具契约位于 `Mochi.Backend/Abstractions`，命名空间为 `Mochi.Backend.Abstractions`；
-工具实现、注册表和执行器位于 `Mochi.Backend/Services/Tools`。工具实例、
-`ToolRegistry` 和 `ToolExecutor` 都是 Session 作用域的；`ChatFrameService` 会把注册
-的工具定义随聊天补全请求发送给模型。`TemporaryChat` 不发送工具定义。
+工具实现、注册表和执行器位于 `Mochi.Backend/Services/Tools`。内置工具实例、
+`ToolRegistry` 和 `ToolExecutor` 都是 Session 作用域的；外部工具实例由单例
+`ToolCatalog` 缓存。`ChatFrameService` 会把工具定义随聊天补全请求发送给模型。
+`TemporaryChat` 不发送工具定义。内置工具来自 Backend 程序集，外部工具来自配置快照。
 
 ## 定义工具
 
 实现 `ITool` 即可定义工具：
 
 - `Definition` 提供工具名称、说明和参数 JSON Schema。名称不能为空，且在同一个
-  Backend 中必须唯一；重复或为空会在创建工具注册表时失败。
+  Backend 中必须唯一；重复或为空会在使用工具注册表时失败。
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
-- `ToolContext` 包含当前 Session 的 `SessionId` 和 `Workspace`。`Workspace` 来自
-  Session 元数据，可能为空。
+- `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
+  `State`。`Workspace` 来自 Session 元数据，可能为空；内置工具的 `State` 为空字符串。
 
 通常继承 `ToolBase<TArguments>` 更直接。它使用 `System.Text.Json` 的 Web 命名规则
 把参数对象反序列化为 `TArguments`，构造参数缺失或类型不匹配时抛出 `JsonException`，
@@ -22,7 +23,7 @@
 按 `Definition` 中的 JSON Schema 做完整校验，工具定义需要与参数类型保持一致。
 
 ```csharp
-internal sealed class EchoTool : ToolBase<EchoTool.Arguments>
+public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 {
     public sealed record Arguments(string Text);
 
@@ -47,11 +48,44 @@ internal sealed class EchoTool : ToolBase<EchoTool.Arguments>
 }
 ```
 
-## 注册与执行
+## 配置快照中的工具集
+
+外部工具集是 `MochiConfig.Tools` 的子项，对应快照中的 `app.tools`：
+
+```json
+{
+  "app": {
+    "tools": [
+      {
+        "assembly": "D:\\tools\\MyTools.dll",
+        "sha": "64-character SHA-256 hex string",
+        "fullname": "MyTools.StateEchoTool",
+        "state": "any custom string"
+      }
+    ]
+  }
+}
+```
+
+- `assembly` 是程序集的绝对路径。
+- `sha` 是文件字节的 SHA-256 十六进制字符串，比较时不区分大小写。
+- `fullname` 是工具类型的完整名称，只注册这一个类型；也可以是命名空间，此时注册
+  该命名空间下的全部 `ITool` 类型；`*` 表示程序集中的全部 `ITool` 类型。同一配置项
+  的工具共用 `state`。
+- `state` 是任意字符串，通过 `ToolContext.State` 原样传给工具，不解释含义。
+- 工具类型必须实现公开的 `ITool`，并具有公共无参数构造函数。
+
+Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
+`ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、解析类型并创建工具实例。
+配置只读，运行时的工具集不会改变；修改快照后需要重启 Backend。当前没有在运行时
+注册或修改工具集的命令。
+
+## 内置工具与执行
 
 `Program.cs` 调用 `AddTools`，它会发现 Backend 程序集中所有非抽象的 `ITool` 实现，
 并把它们注册为 Session 作用域的 `ITool`。工具因此可以依赖其他 Session 作用域服务。
-`EchoTool` 是目前的示例实现。
+`EchoTool` 是目前的示例实现。配置快照中的外部工具由单例 `ToolCatalog` 懒加载，再与
+内置工具合并到 `ToolRegistry`。
 
 `RunToolcall` 按 `ToolCallFuncName` 从 `ToolRegistry` 查找工具，将
 `ToolCallFuncArgs` 解析为 JSON 对象，再交给 `ToolExecutor`。工具名不存在、调用类型

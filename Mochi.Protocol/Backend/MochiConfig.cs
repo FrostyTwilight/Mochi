@@ -24,5 +24,9 @@ namespace Mochi.Protocol.Backend
         [ConfigurationKeyName("auto_flush_chunk_time")]
         [JsonPropertyName("auto_flush_chunk_time")]
         public double AutoFlushChunkTime { get; set; } = 1;
+
+        [ConfigurationKeyName("tools")]
+        [JsonPropertyName("tools")]
+        public List<ToolConfig> Tools { get; set; } = [];
     }
 }

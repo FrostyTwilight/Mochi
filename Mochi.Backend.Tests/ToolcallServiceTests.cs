@@ -25,6 +25,7 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         services.AddScoped<SessionMessageManagerService>();
+        services.AddSingleton<ToolCatalog>();
         services.AddTools();
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();

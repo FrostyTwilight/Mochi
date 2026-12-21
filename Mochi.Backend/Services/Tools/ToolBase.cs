@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Mochi.Backend.Services.Tools
 {
-    internal abstract class ToolBase<TArguments> : ITool
+    public abstract class ToolBase<TArguments> : ITool
         where TArguments : notnull
     {
         private static readonly JsonSerializerOptions SerializerOptions =

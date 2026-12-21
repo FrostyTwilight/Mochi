@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Abstractions
 {
-    internal interface ITool
+    public interface ITool
     {
         ToolDefinition Definition { get; }
 
@@ -11,10 +11,13 @@ namespace Mochi.Backend.Abstractions
             CancellationToken cancellationToken = default);
     }
 
-    internal sealed record ToolDefinition(
+    public sealed record ToolDefinition(
         string Name,
         string Description,
         JsonObject Parameters);
 
-    internal sealed record ToolContext(string SessionId, string Workspace);
+    public sealed record ToolContext(
+        string SessionId,
+        string Workspace,
+        string State);
 }

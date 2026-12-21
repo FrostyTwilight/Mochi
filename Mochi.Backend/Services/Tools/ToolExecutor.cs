@@ -29,7 +29,7 @@ namespace Mochi.Backend.Services.Tools
                     "The Toolcall message does not specify a function name.");
             }
 
-            var tool = _registry.Get(name);
+            var invocation = _registry.Get(name);
             var arguments = string.IsNullOrWhiteSpace(toolcall.ToolCallFuncArgs)
                 ? "{}"
                 : toolcall.ToolCallFuncArgs;
@@ -41,8 +41,9 @@ namespace Mochi.Backend.Services.Tools
             }
 
             var metadata = await _metadata.GetAsync(cancellationToken);
-            return await tool.ExecuteAsync(document.RootElement,
-                new(metadata.SessionId, metadata.Workspace), cancellationToken);
+            return await invocation.Tool.ExecuteAsync(document.RootElement,
+                new(metadata.SessionId, metadata.Workspace, invocation.State),
+                cancellationToken);
         }
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
@@ -18,11 +19,11 @@ public sealed class ToolSystemTests : IDisposable
     public void RegistryRejectsMissingAndDuplicateNames()
     {
         Assert.Throws<InvalidOperationException>(
-            () => new ToolRegistry([new StubTool("")]));
+            () => CreateRegistry(new StubTool("")));
         Assert.Throws<InvalidOperationException>(
-            () => new ToolRegistry([new StubTool("same"), new StubTool("same")]));
+            () => CreateRegistry(new StubTool("same"), new StubTool("same")));
 
-        var registry = new ToolRegistry([new StubTool("known")]);
+        var registry = CreateRegistry(new StubTool("known"));
         var error = Assert.Throws<InvalidOperationException>(
             () => registry.Get("missing"));
         Assert.Contains("missing", error.Message);
@@ -36,11 +37,10 @@ public sealed class ToolSystemTests : IDisposable
             ["type"] = "object",
             ["description"] = "original"
         };
-        var registry = new ToolRegistry(
-        [
+        var registry = CreateRegistry(
             new StubTool("zeta", "Last"),
             new StubTool("alpha", "First", parameters)
-        ]);
+        );
 
         var chatTools = registry.CreateChatTools();
 
@@ -69,7 +69,7 @@ public sealed class ToolSystemTests : IDisposable
         current.Workspace = @"D:\projects\garden";
         await metadata.SetAsync(current, cancellationToken);
         var tool = new RecordingTool();
-        var executor = new ToolExecutor(new ToolRegistry([tool]), metadata);
+        var executor = new ToolExecutor(CreateRegistry(tool), metadata);
 
         var result = await executor.ExecuteAsync(new Message
         {
@@ -81,6 +81,7 @@ public sealed class ToolSystemTests : IDisposable
 
         Assert.Equal(file.SessionId, tool.Context!.SessionId);
         Assert.Equal(@"D:\projects\garden", tool.Context.Workspace);
+        Assert.Equal("", tool.Context.State);
         Assert.Equal(new RecordingTool.Arguments("hello", 3), tool.ReceivedArguments);
         Assert.Equal("hello:3", result);
     }
@@ -94,7 +95,7 @@ public sealed class ToolSystemTests : IDisposable
         file.SetId(Guid.NewGuid().ToString("N"));
         var metadata = provider.GetRequiredService<SessionMetadataService>();
         var tool = new RecordingTool();
-        var executor = new ToolExecutor(new ToolRegistry([tool]), metadata);
+        var executor = new ToolExecutor(CreateRegistry(tool), metadata);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => executor.ExecuteAsync(Call("missing", "{}"), cancellationToken));
@@ -134,6 +135,13 @@ public sealed class ToolSystemTests : IDisposable
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         return services.BuildServiceProvider();
+    }
+
+    private ToolRegistry CreateRegistry(params ITool[] tools)
+    {
+        var catalog = new ToolCatalog(Options.Create(
+            new MochiConfig { DataRoot = _workspace.DataRoot }));
+        return new(tools, catalog);
     }
 
     private sealed class StubTool(

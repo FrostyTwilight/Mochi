@@ -1,0 +1,209 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Mochi.Backend.Services;
+using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Tests.FixtureTools;
+using Mochi.Client;
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Mochi.Backend.Tests;
+
+public sealed class ToolCatalogTests : IDisposable
+{
+    private const string FixtureNamespace = "Mochi.Backend.Tests.FixtureTools";
+    private readonly TestWorkspace _workspace = new();
+    private readonly string _snapshotPath;
+
+    public ToolCatalogTests()
+    {
+        _snapshotPath = Path.Combine(_workspace.Root, "mochi.backend.conf.json");
+    }
+
+    [Fact]
+    public async Task ConfiguredToolGroupLoadsOnFirstUseAndReceivesCustomState()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var config = new MochiConfig
+        {
+            DataRoot = _workspace.DataRoot,
+            Tools =
+            [
+                new()
+                {
+                    Assembly = typeof(StateEchoTool).Assembly.Location,
+                    Sha = GetFixtureSha(),
+                    FullName = FixtureNamespace,
+                    State = "custom: \"state\""
+                }
+            ]
+        };
+        await new BackendSnapshotService(_snapshotPath).WriteAsync(
+            config, cancellationToken);
+        await using var provider = CreateProvider(ReadSnapshotConfig());
+
+        var registry = provider.GetRequiredService<ToolRegistry>();
+        Assert.Single(ReadSnapshotTools());
+        var names = registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name)
+            .ToArray();
+        Assert.Equal(["echo", "fixture_second", "fixture_state_echo"], names);
+
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var metadata = provider.GetRequiredService<SessionMetadataService>();
+        var sessionMetadata = await metadata.GetAsync(cancellationToken);
+        sessionMetadata.Workspace = @"D:\projects\garden";
+        await metadata.SetAsync(sessionMetadata, cancellationToken);
+        var executor = provider.GetRequiredService<ToolExecutor>();
+
+        var result = await executor.ExecuteAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallType = "function",
+            ToolCallFuncName = "fixture_state_echo",
+            ToolCallFuncArgs = "{}"
+        }, cancellationToken);
+
+        Assert.Equal(
+            $"custom: \"state\"|{file.SessionId}|D:\\projects\\garden",
+            result);
+    }
+
+    [Fact]
+    public async Task InvalidAssemblyShaIsOnlyCheckedOnFirstUse()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var config = new MochiConfig
+        {
+            DataRoot = _workspace.DataRoot,
+            Tools =
+            [
+                new()
+                {
+                    Assembly = typeof(StateEchoTool).Assembly.Location,
+                    Sha = "00",
+                    FullName = typeof(StateEchoTool).FullName!,
+                    State = "state"
+                }
+            ]
+        };
+        await new BackendSnapshotService(_snapshotPath).WriteAsync(
+            config, cancellationToken);
+        await using var provider = CreateProvider(ReadSnapshotConfig());
+
+        var registry = provider.GetRequiredService<ToolRegistry>();
+        var error = Assert.Throws<InvalidOperationException>(
+            () => registry.CreateChatTools());
+
+        Assert.Contains("SHA-256", error.Message);
+        Assert.Equal("00", ReadSnapshotTools().Single().Sha);
+    }
+
+    [Fact]
+    public async Task ExactFullNameSelectsOneConfiguredTool()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var config = new MochiConfig
+        {
+            DataRoot = _workspace.DataRoot,
+            Tools =
+            [
+                new()
+                {
+                    Assembly = typeof(StateEchoTool).Assembly.Location,
+                    Sha = GetFixtureSha(),
+                    FullName = typeof(SecondStateTool).FullName!,
+                    State = "single"
+                }
+            ]
+        };
+        await new BackendSnapshotService(_snapshotPath).WriteAsync(
+            config, cancellationToken);
+        await using var provider = CreateProvider(ReadSnapshotConfig());
+
+        var registry = provider.GetRequiredService<ToolRegistry>();
+        var names = registry.CreateChatTools()
+            .Select(tool => tool.Function!.Name)
+            .ToArray();
+
+        Assert.Equal(["echo", "fixture_second"], names);
+        Assert.Throws<InvalidOperationException>(
+            () => registry.Get("fixture_state_echo"));
+    }
+
+    [Fact]
+    public async Task BackendLoadsConfiguredToolOnFirstChat()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        var toolConfig = new ToolConfig
+        {
+            Assembly = typeof(StateEchoTool).Assembly.Location,
+            Sha = GetFixtureSha(),
+            FullName = typeof(StateEchoTool).FullName!,
+            State = "from-snapshot"
+        };
+        await using var backend = BackendProcess.Start(
+            workspace, model.BaseUrl, [toolConfig]);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "hello");
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (model.RequestCount == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline,
+                "The model did not receive the chat request in time.");
+            await Task.Delay(25, cancellationToken);
+        }
+
+        using var request = JsonDocument.Parse(model.RequestBodies[0]);
+        var names = request.RootElement
+            .GetProperty("tools")
+            .EnumerateArray()
+            .Select(tool => tool.GetProperty("function").GetProperty("name").GetString()!)
+            .ToArray();
+        Assert.Equal(["echo", "fixture_state_echo"], names);
+    }
+
+    private ServiceProvider CreateProvider(MochiConfig config)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
+        services.AddSingleton<ToolCatalog>();
+        services.AddTools();
+        services.AddScoped<ToolRegistry>();
+        services.AddScoped<ToolExecutor>();
+        services.AddSingleton<SessionCatalogService>();
+        services.AddScoped<SessionFileService>();
+        services.AddScoped<SessionMetadataService>();
+        return services.BuildServiceProvider();
+    }
+
+    private MochiConfig ReadSnapshotConfig()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(_snapshotPath));
+        return document.RootElement.GetProperty("app").Deserialize<MochiConfig>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    }
+
+    private ToolConfig[] ReadSnapshotTools()
+    {
+        return [.. ReadSnapshotConfig().Tools];
+    }
+
+    private static string GetFixtureSha()
+    {
+        return Convert.ToHexString(SHA256.HashData(
+            File.ReadAllBytes(typeof(StateEchoTool).Assembly.Location)));
+    }
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+    }
+}
