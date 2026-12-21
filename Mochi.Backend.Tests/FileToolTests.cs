@@ -8,7 +8,8 @@ public sealed class FileToolTests : IDisposable
 {
     private readonly TestWorkspace _workspace = new();
     private ToolContext Context =>
-        new("session", _workspace.Root, "custom-state", new PhysicalFileSystem());
+        new("session", _workspace.Root, "custom-state",
+            new PhysicalFileSystem(), new TestCustomEventEmitter());
 
     [Fact]
     public async Task FileToolsUseTheFilesystemFromToolContext()
@@ -16,7 +17,8 @@ public sealed class FileToolTests : IDisposable
         var cancellationToken = TestContext.Current.CancellationToken;
         var fileSystem = new FakeFileSystem();
         var context = new ToolContext(
-            "session", FakeFileSystem.Root, "state", fileSystem);
+            "session", FakeFileSystem.Root, "state", fileSystem,
+            new TestCustomEventEmitter());
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();

@@ -15,7 +15,8 @@ namespace Mochi.Protocol.Events
             ChatFrameFinished,
             ChatFrameFailed,
             TemporaryChatFinished,
-            TemporaryChatFailed
+            TemporaryChatFailed,
+            Custom
         }
 
         public required EventKind Kind { get; set; }
@@ -25,6 +26,9 @@ namespace Mochi.Protocol.Events
         public string? RequestId { get; set; }
         public string? Result { get; set; }
         public BackendError? Error { get; set; }
+        public string? CustomType { get; set; }
+        public string? CustomId { get; set; }
+        public string? CustomPayload { get; set; }
         public long CreatedAt { get; set; } = DateTime.UtcNow.ToBinary();
     }
 }

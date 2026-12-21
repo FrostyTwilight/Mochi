@@ -19,8 +19,13 @@
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
-  `State`，以及 `IFileSystem FileSystem`。`Workspace` 来自 Session 元数据，可能为空；
-  内置工具的 `State` 为空字符串。
+  `State`，以及 `IFileSystem FileSystem` 和
+  `ICustomEventEmitter CustomEventEmitter`。`Workspace` 来自 Session 元数据，可能
+  为空；内置工具的 `State` 为空字符串。
+- 工具可以调用 `context.CustomEventEmitter.Emit(customType, customId,
+  customPayload)` 发布自定义全局事件。事件到达时 `Kind` 为 `Custom`，`SessionId`
+  为工具所在 Session，三个字符串分别位于 `CustomType`、`CustomId` 和
+  `CustomPayload`，并遵守全局事件队列和输出模式。
 
 通常继承 `ToolBase<TArguments>` 更直接。它使用 `System.Text.Json` 的 Web 命名规则
 把参数对象反序列化为 `TArguments`，构造参数缺失或类型不匹配时抛出 `JsonException`，

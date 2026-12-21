@@ -236,6 +236,9 @@ true`），事件会排队等待手动检查。使用带数量的 `QueryGlobalEv
   请求 ID，`Result` 是助手文本，`SessionId` 为空。
 - `TemporaryChatFailed`：后台的临时对话请求失败；`RequestId` 对应命令返回的请求
   ID，`Error` 描述失败原因，`SessionId` 为空。
+- `Custom`：工具通过 `ToolContext.CustomEventEmitter` 发布的自定义事件；
+  `CustomType`、`CustomId` 和 `CustomPayload` 为工具提供的字符串。`SessionId`
+  为发布工具的 Session，`CustomType` 和 `CustomId` 可用于前端路由。
 
 ## Backend 协议与控制器
 

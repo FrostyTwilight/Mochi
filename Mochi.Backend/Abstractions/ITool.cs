@@ -24,5 +24,6 @@ namespace Mochi.Backend.Abstractions
         string SessionId,
         string Workspace,
         string State,
-        IFileSystem FileSystem);
+        IFileSystem FileSystem,
+        ICustomEventEmitter CustomEventEmitter);
 }

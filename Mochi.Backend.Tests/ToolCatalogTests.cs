@@ -212,6 +212,8 @@ public sealed class ToolCatalogTests : IDisposable
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();
         services.AddSingleton<SessionCatalogService>();
+        services.AddSingleton<BackendOutputService>();
+        services.AddSingleton<GlobalEventService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         return services.BuildServiceProvider();

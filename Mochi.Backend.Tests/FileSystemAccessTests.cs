@@ -88,7 +88,9 @@ public sealed class FileSystemAccessTests : IDisposable
                     Blacklist = ["**/blocked.txt", "**/.env"]
                 }
             });
-        var context = new ToolContext("session", _workspace.Root, "", fileSystem);
+        var context = new ToolContext(
+            "session", _workspace.Root, "", fileSystem,
+            new TestCustomEventEmitter());
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();
@@ -190,7 +192,9 @@ public sealed class FileSystemAccessTests : IDisposable
         };
         var fileSystem = new AccessControlledFileSystem(
             new PhysicalFileSystem(), config);
-        var context = new ToolContext("session", _workspace.Root, "", fileSystem);
+        var context = new ToolContext(
+            "session", _workspace.Root, "", fileSystem,
+            new TestCustomEventEmitter());
         var read = new ReadTool();
         var listdir = new ListDirTool();
         var grep = new GrepTool();
@@ -227,7 +231,8 @@ public sealed class FileSystemAccessTests : IDisposable
                 }
             });
         var blockedContext = new ToolContext(
-            "session", _workspace.Root, "", blockedFileSystem);
+            "session", _workspace.Root, "", blockedFileSystem,
+            new TestCustomEventEmitter());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => read.ExecuteAsync(
                 new("alias-allowed.txt"), blockedContext, cancellationToken));
@@ -236,7 +241,8 @@ public sealed class FileSystemAccessTests : IDisposable
             new PhysicalFileSystem(), new FileSystemConfig());
         var allMatches = await grep.ExecuteAsync(
             new("needle", "."),
-            new ToolContext("session", _workspace.Root, "", unrestricted),
+            new ToolContext("session", _workspace.Root, "", unrestricted,
+                new TestCustomEventEmitter()),
             cancellationToken);
         Assert.Contains("needle secret", allMatches);
         Assert.DoesNotContain("escape-dir", allMatches);
@@ -261,7 +267,9 @@ public sealed class FileSystemAccessTests : IDisposable
                         Whitelist = [GlobRoot, $"{GlobRoot}/src/**"]
                     }
                 });
-            var context = new ToolContext("session", linkRoot, "", fileSystem);
+            var context = new ToolContext(
+                "session", linkRoot, "", fileSystem,
+                new TestCustomEventEmitter());
 
             var content = await new ReadTool().ExecuteAsync(
                 new("src/ok.txt"), context, cancellationToken);
@@ -398,7 +406,8 @@ public sealed class FileSystemAccessTests : IDisposable
                         Whitelist = [$"{GlobRoot}/src/**"],
                         Blacklist = [$"{GlobRoot}/src/no-write.txt"]
                     }
-                }));
+                }),
+            new TestCustomEventEmitter());
         var edit = new EditTool();
 
         await edit.ExecuteAsync(
@@ -434,7 +443,8 @@ public sealed class FileSystemAccessTests : IDisposable
                 {
                     Read = new() { Whitelist = [$"{GlobRoot}/src/**"] },
                     Write = new() { Whitelist = [$"{GlobRoot}/out/**"] }
-                }));
+                }),
+            new TestCustomEventEmitter());
         var write = new WriteTool();
 
         await write.ExecuteAsync(
@@ -497,6 +507,8 @@ public sealed class FileSystemAccessTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
         services.AddSingleton<SessionCatalogService>();
+        services.AddSingleton<BackendOutputService>();
+        services.AddSingleton<GlobalEventService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         services.AddSingleton<ToolCatalog>();

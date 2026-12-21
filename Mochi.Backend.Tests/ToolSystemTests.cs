@@ -6,6 +6,7 @@ using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -154,7 +155,8 @@ public sealed class ToolSystemTests : IDisposable
         var registry = CreateRegistry(tool);
         registry.SetEnabled([tool.Definition.Name], true);
         var executor = new ToolExecutor(registry, metadata,
-            new PhysicalFileSystem(), Options.Create(new MochiConfig()));
+            new PhysicalFileSystem(), Options.Create(new MochiConfig()),
+            new GlobalEventService(new BackendOutputService()));
 
         var result = await executor.ExecuteAsync(new Message
         {
@@ -183,7 +185,8 @@ public sealed class ToolSystemTests : IDisposable
         var registry = CreateRegistry(tool);
         registry.SetEnabled(["record"], true);
         var executor = new ToolExecutor(registry, metadata,
-            new PhysicalFileSystem(), Options.Create(new MochiConfig()));
+            new PhysicalFileSystem(), Options.Create(new MochiConfig()),
+            new GlobalEventService(new BackendOutputService()));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => executor.ExecuteAsync(Call("missing", "{}"), cancellationToken));
@@ -201,6 +204,35 @@ public sealed class ToolSystemTests : IDisposable
                 cancellationToken));
 
         Assert.Null(tool.Context);
+    }
+
+    [Fact]
+    public async Task ExecutorExposesCustomEventEmitterToTools()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var metadata = provider.GetRequiredService<SessionMetadataService>();
+        var events = new GlobalEventService(new BackendOutputService());
+        var tool = new EmittingTool();
+        var registry = CreateRegistry(tool);
+        registry.SetEnabled(["emit_custom"], true);
+        var executor = new ToolExecutor(registry, metadata,
+            new PhysicalFileSystem(), Options.Create(new MochiConfig()), events);
+
+        var result = await executor.ExecuteAsync(Call("emit_custom",
+            """{"customType":"progress","customId":"call-1","customPayload":"50%"}"""),
+            cancellationToken);
+
+        Assert.Equal("emitted", result);
+        Assert.True(events.TryDequeue(out var emitted));
+        Assert.Equal(GlobalEvent.EventKind.Custom, emitted.Kind);
+        Assert.Equal(file.SessionId, emitted.SessionId);
+        Assert.Equal("progress", emitted.CustomType);
+        Assert.Equal("call-1", emitted.CustomId);
+        Assert.Equal("50%", emitted.CustomPayload);
+        Assert.False(events.TryDequeue(out _));
     }
 
     private static Message Call(string name, string arguments,
@@ -268,6 +300,23 @@ public sealed class ToolSystemTests : IDisposable
             ReceivedArguments = arguments;
             Context = context;
             return Task.FromResult($"{arguments.Text}:{arguments.Count}");
+        }
+    }
+
+    private sealed class EmittingTool : ToolBase<EmittingTool.Arguments>
+    {
+        public sealed record Arguments(
+            string CustomType, string CustomId, string CustomPayload);
+
+        public override ToolDefinition Definition { get; } = new(
+            "emit_custom", "Emits a custom event.", new JsonObject { ["type"] = "object" });
+
+        public override Task<string> ExecuteAsync(Arguments arguments,
+            ToolContext context, CancellationToken cancellationToken)
+        {
+            context.CustomEventEmitter.Emit(
+                arguments.CustomType, arguments.CustomId, arguments.CustomPayload);
+            return Task.FromResult("emitted");
         }
     }
 

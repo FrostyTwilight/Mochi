@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
@@ -11,7 +12,8 @@ namespace Mochi.Backend.Services.Tools
         ToolRegistry _registry,
         SessionMetadataService _metadata,
         IFileSystem _fileSystem,
-        IOptions<MochiConfig> _options)
+        IOptions<MochiConfig> _options,
+        GlobalEventService _events)
     {
         public async Task<string> ExecuteAsync(Message toolcall,
             CancellationToken cancellationToken = default)
@@ -48,9 +50,11 @@ namespace Mochi.Backend.Services.Tools
             var metadata = await _metadata.GetAsync(cancellationToken);
             var fileSystem = new AccessControlledFileSystem(
                 _fileSystem, _options.Value.FileSystem);
+            var customEvents = new CustomEventEmitter(
+                _events, metadata.SessionId);
             return await invocation.Tool.ExecuteAsync(document.RootElement,
                 new(metadata.SessionId, metadata.Workspace, invocation.State,
-                    fileSystem),
+                    fileSystem, customEvents),
                 cancellationToken);
         }
     }
