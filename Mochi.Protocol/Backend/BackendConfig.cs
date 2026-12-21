@@ -7,7 +7,7 @@ namespace Mochi.Protocol.Backend
     /// The backend execution configuration used when the backend starts. Changes
     /// take effect only after the backend is restarted.
     /// </summary>
-    public sealed class MochiConfig
+    public sealed class BackendConfig
     {
         [ConfigurationKeyName("data")]
         [JsonPropertyName("data")]

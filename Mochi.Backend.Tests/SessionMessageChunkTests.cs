@@ -15,7 +15,7 @@ public sealed class SessionMessageChunkTests : IDisposable
     private ServiceProvider CreateProvider(double autoFlushChunkTime = 60)
     {
         var services = new ServiceCollection();
-        services.Configure<MochiConfig>(config =>
+        services.Configure<BackendConfig>(config =>
         {
             config.DataRoot = _workspace.DataRoot;
             config.AutoFlushChunkTime = autoFlushChunkTime;

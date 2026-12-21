@@ -305,7 +305,7 @@ public sealed class BackendControllerIntegrationTests
         await using var controller = CreateController(workspace, snapshotPath);
 
         var snapshotService = new BackendSnapshotService(snapshotPath);
-        await snapshotService.WriteAsync(new MochiConfig
+        await snapshotService.WriteAsync(new BackendConfig
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = firstModel.BaseUrl,
@@ -322,7 +322,7 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("\"model\":\"model-one\"", firstModel.RequestBodies[0]);
 
         await controller.DisposeAsync();
-        await snapshotService.WriteAsync(new MochiConfig
+        await snapshotService.WriteAsync(new BackendConfig
         {
             DataRoot = workspace.DataRoot,
             OpenAIEndpointBaseURL = secondModel.BaseUrl,

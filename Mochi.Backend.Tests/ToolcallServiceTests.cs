@@ -18,7 +18,7 @@ public sealed class ToolcallServiceTests : IDisposable
     private ServiceProvider CreateProvider(params ITool[] tools)
     {
         var services = new ServiceCollection();
-        services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();

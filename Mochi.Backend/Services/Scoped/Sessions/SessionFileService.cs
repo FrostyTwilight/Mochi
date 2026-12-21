@@ -7,7 +7,7 @@ using System.Text;
 namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal class SessionFileService(
-        IOptions<MochiConfig> _config
+        IOptions<BackendConfig> _config
         ) : IDisposable
     {
         public string SessionId { get; private set; } = "";

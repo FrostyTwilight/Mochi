@@ -115,7 +115,7 @@ namespace Mochi.Client
         {
             if (!File.Exists(_snapshotPath))
             {
-                await _snapshotService.WriteAsync(new MochiConfig(), cancellationToken);
+                await _snapshotService.WriteAsync(new BackendConfig(), cancellationToken);
             }
 
             var startInfo = new ProcessStartInfo(_backendExecutablePath)

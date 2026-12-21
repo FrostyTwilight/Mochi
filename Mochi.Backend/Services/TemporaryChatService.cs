@@ -18,7 +18,7 @@ namespace Mochi.Backend.Services
         private bool _disposed;
 
         public TemporaryChatService(
-            IOptions<MochiConfig> options,
+            IOptions<BackendConfig> options,
             ApiKeyCredential credential,
             GlobalEventService events)
         {

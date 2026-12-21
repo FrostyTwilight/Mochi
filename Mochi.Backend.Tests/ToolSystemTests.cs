@@ -155,7 +155,7 @@ public sealed class ToolSystemTests : IDisposable
         var registry = CreateRegistry(tool);
         registry.SetEnabled([tool.Definition.Name], true);
         var executor = new ToolExecutor(registry, metadata,
-            new PhysicalFileSystem(), Options.Create(new MochiConfig()),
+            new PhysicalFileSystem(), Options.Create(new BackendConfig()),
             new GlobalEventService(new BackendOutputService()));
 
         var result = await executor.ExecuteAsync(new Message
@@ -185,7 +185,7 @@ public sealed class ToolSystemTests : IDisposable
         var registry = CreateRegistry(tool);
         registry.SetEnabled(["record"], true);
         var executor = new ToolExecutor(registry, metadata,
-            new PhysicalFileSystem(), Options.Create(new MochiConfig()),
+            new PhysicalFileSystem(), Options.Create(new BackendConfig()),
             new GlobalEventService(new BackendOutputService()));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -219,7 +219,7 @@ public sealed class ToolSystemTests : IDisposable
         var registry = CreateRegistry(tool);
         registry.SetEnabled(["emit_custom"], true);
         var executor = new ToolExecutor(registry, metadata,
-            new PhysicalFileSystem(), Options.Create(new MochiConfig()), events);
+            new PhysicalFileSystem(), Options.Create(new BackendConfig()), events);
 
         var result = await executor.ExecuteAsync(Call("emit_custom",
             """{"customType":"progress","customId":"call-1","customPayload":"50%"}"""),
@@ -250,7 +250,7 @@ public sealed class ToolSystemTests : IDisposable
     private ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection();
-        services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<SessionCatalogService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
@@ -260,7 +260,7 @@ public sealed class ToolSystemTests : IDisposable
     private ToolRegistry CreateRegistry(params ITool[] tools)
     {
         var catalog = new ToolCatalog(Options.Create(
-            new MochiConfig { DataRoot = _workspace.DataRoot }));
+            new BackendConfig { DataRoot = _workspace.DataRoot }));
         return new(tools, catalog, new ToolActivation());
     }
 

@@ -12,7 +12,7 @@ namespace Mochi.Client
 
         private readonly string _snapshotPath = Path.GetFullPath(snapshotPath);
 
-        public async Task WriteAsync(MochiConfig snapshot,
+        public async Task WriteAsync(BackendConfig snapshot,
             CancellationToken cancellationToken = default)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_snapshotPath)!);

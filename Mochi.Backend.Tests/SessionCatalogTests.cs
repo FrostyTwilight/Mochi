@@ -16,7 +16,7 @@ public sealed class SessionCatalogTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<AppGlobalContext>();
         services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();

@@ -20,7 +20,7 @@ namespace Mochi.Backend.Services.Tools
         private List<ToolConfig> _configs;
         private List<ConfiguredTool>? _tools;
 
-        public ToolCatalog(IOptions<MochiConfig> options)
+        public ToolCatalog(IOptions<BackendConfig> options)
         {
             _configs = [.. options.Value.Tools.Select(ToolConfigNormalizer.Normalize)];
         }

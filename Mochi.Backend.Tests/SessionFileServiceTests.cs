@@ -10,7 +10,7 @@ public sealed class SessionFileServiceTests : IDisposable
 
     private SessionFileService CreateService()
     {
-        return new(Options.Create(new MochiConfig { DataRoot = _workspace.DataRoot }));
+        return new(Options.Create(new BackendConfig { DataRoot = _workspace.DataRoot }));
     }
 
     [Fact]

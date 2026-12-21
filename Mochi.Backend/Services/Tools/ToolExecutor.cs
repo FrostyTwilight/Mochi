@@ -12,7 +12,7 @@ namespace Mochi.Backend.Services.Tools
         ToolRegistry _registry,
         SessionMetadataService _metadata,
         IFileSystem _fileSystem,
-        IOptions<MochiConfig> _options,
+        IOptions<BackendConfig> _options,
         GlobalEventService _events)
     {
         public async Task<string> ExecuteAsync(Message toolcall,

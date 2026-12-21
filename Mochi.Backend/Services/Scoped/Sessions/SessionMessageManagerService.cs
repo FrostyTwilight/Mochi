@@ -15,7 +15,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal class SessionMessageManagerService : IAsyncDisposable
     {
-        private readonly IOptions<MochiConfig> _options;
+        private readonly IOptions<BackendConfig> _options;
         private readonly SessionFileService _file;
         private readonly GlobalEventService _events;
         private readonly SessionMetadataService _metadata;
@@ -25,7 +25,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         private readonly Stopwatch _autoRefresh = new();
         public SessionMessageManagerService(SessionFileService file,
-            IOptions<MochiConfig> _options,
+            IOptions<BackendConfig> _options,
             GlobalEventService events,
             SessionMetadataService metadata)
         {

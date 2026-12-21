@@ -27,7 +27,7 @@ public sealed class ToolCatalogTests : IDisposable
     public async Task ConfiguredToolGroupLoadsOnFirstUseAndReceivesCustomState()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var config = new MochiConfig
+        var config = new BackendConfig
         {
             DataRoot = _workspace.DataRoot,
             Tools =
@@ -90,7 +90,7 @@ public sealed class ToolCatalogTests : IDisposable
     public async Task InvalidAssemblyShaIsOnlyCheckedOnFirstUse()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var config = new MochiConfig
+        var config = new BackendConfig
         {
             DataRoot = _workspace.DataRoot,
             Tools =
@@ -119,8 +119,8 @@ public sealed class ToolCatalogTests : IDisposable
     public async Task AssemblyWithoutToolsFailsOnFirstUse()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var assemblyPath = typeof(MochiConfig).Assembly.Location;
-        var config = new MochiConfig
+        var assemblyPath = typeof(BackendConfig).Assembly.Location;
+        var config = new BackendConfig
         {
             DataRoot = _workspace.DataRoot,
             Tools =
@@ -201,10 +201,10 @@ public sealed class ToolCatalogTests : IDisposable
         Assert.Equal(["echo", "fixture_state_echo"], names);
     }
 
-    private ServiceProvider CreateProvider(MochiConfig config)
+    private ServiceProvider CreateProvider(BackendConfig config)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
+        services.AddSingleton<IOptions<BackendConfig>>(Options.Create(config));
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
         services.AddSingleton<ToolActivation>();
@@ -219,10 +219,10 @@ public sealed class ToolCatalogTests : IDisposable
         return services.BuildServiceProvider();
     }
 
-    private MochiConfig ReadSnapshotConfig()
+    private BackendConfig ReadSnapshotConfig()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(_snapshotPath));
-        return document.RootElement.GetProperty("app").Deserialize<MochiConfig>(
+        return document.RootElement.GetProperty("app").Deserialize<BackendConfig>(
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     }
 

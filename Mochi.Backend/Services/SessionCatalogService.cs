@@ -23,7 +23,7 @@ namespace Mochi.Backend.Services
         private readonly DbContextOptions<SessionCatalogContext> _databaseOptions;
         private readonly SemaphoreSlim _gate = new(1, 1);
 
-        public SessionCatalogService(IOptions<MochiConfig> config)
+        public SessionCatalogService(IOptions<BackendConfig> config)
         {
             _dataRoot = Path.GetFullPath(config.Value.DataRoot);
             _sessionsRoot = Path.Combine(_dataRoot, "sessions");

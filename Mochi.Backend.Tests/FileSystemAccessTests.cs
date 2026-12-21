@@ -20,7 +20,7 @@ public sealed class FileSystemAccessTests : IDisposable
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var snapshotPath = Path.Combine(_workspace.Root, "snapshot.json");
-        var config = new MochiConfig
+        var config = new BackendConfig
         {
             DataRoot = _workspace.DataRoot,
             FileSystem = new()
@@ -59,7 +59,7 @@ public sealed class FileSystemAccessTests : IDisposable
             .GetString());
 
         var restored = document.RootElement.GetProperty("app")
-            .Deserialize<MochiConfig>(
+            .Deserialize<BackendConfig>(
                 new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal([$"{GlobRoot}/src/**"],
             restored.FileSystem.Read.Whitelist);
@@ -125,7 +125,7 @@ public sealed class FileSystemAccessTests : IDisposable
         var cancellationToken = TestContext.Current.CancellationToken;
         WriteFile("src/ok.txt", "allowed");
         WriteFile("other.txt", "denied");
-        var config = new MochiConfig
+        var config = new BackendConfig
         {
             DataRoot = _workspace.DataRoot,
             FileSystem = new()
@@ -502,10 +502,10 @@ public sealed class FileSystemAccessTests : IDisposable
         File.WriteAllText(path, content);
     }
 
-    private static ServiceProvider CreateProvider(MochiConfig config)
+    private static ServiceProvider CreateProvider(BackendConfig config)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IOptions<MochiConfig>>(Options.Create(config));
+        services.AddSingleton<IOptions<BackendConfig>>(Options.Create(config));
         services.AddSingleton<SessionCatalogService>();
         services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();

@@ -60,7 +60,7 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 
 ## 配置快照中的工具集
 
-外部工具集是 `MochiConfig.Tools` 的子项，对应快照中的 `app.tools`：
+外部工具集是 `BackendConfig.Tools` 的子项，对应快照中的 `app.tools`：
 
 ```json
 {
@@ -105,7 +105,7 @@ Backend 启动时只读取并复制这份配置，不加载程序集。第一次
 
 ## 文件系统访问控制
 
-`MochiConfig.FileSystem` 对应快照中的 `app.filesystem`，包含 `read` 和 `write`
+`BackendConfig.FileSystem` 对应快照中的 `app.filesystem`，包含 `read` 和 `write`
 两组规则，每组都有 `whitelist` 和 `blacklist`：
 
 ```json

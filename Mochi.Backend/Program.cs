@@ -42,7 +42,7 @@ builder.Configuration.AddJsonFile(
     new PhysicalFileProvider(Path.GetDirectoryName(configPath)!),
     Path.GetFileName(configPath), false, false);
 
-builder.Services.AddOptions<MochiConfig>()
+builder.Services.AddOptions<BackendConfig>()
     .BindConfiguration("app")
     .ValidateOnStart();
 

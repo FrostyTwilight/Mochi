@@ -21,7 +21,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
 
         public ChatFrameService(
-            IOptions<MochiConfig> options,
+            IOptions<BackendConfig> options,
             ApiKeyCredential credential,
             SessionMetadataService metadata,
             ChatHistoryService history,

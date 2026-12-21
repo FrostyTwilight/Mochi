@@ -350,7 +350,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend "QuerySessions 'garden
 
 ## Backend 配置快照
 
-Backend 和控制器共享 `MochiConfig` 模型。Backend 只读取一次配置，来源是
+Backend 和控制器共享 `BackendConfig` 模型。Backend 只读取一次配置，来源是
 `MOCHI_BACKEND_CONFIG` 环境变量指定的 JSON 文件；未设置该变量时，读取工作目录中的
 `mochi.backend.conf.json`。模型 API 密钥在 Backend 启动时从
 `MOCHI_BACKEND_API_KEY` 环境变量读取：
