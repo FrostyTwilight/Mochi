@@ -273,9 +273,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         async ValueTask IAsyncDisposable.DisposeAsync()
         {
             await _database.DisposeAsync();
-            // A backend has at most one open session, so clearing all pools only
-            // releases this session's pooled connections when the scope closes.
-            SqliteConnection.ClearAllPools();
         }
     }
 }

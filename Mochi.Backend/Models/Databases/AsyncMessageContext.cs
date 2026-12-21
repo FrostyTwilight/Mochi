@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 
@@ -21,8 +22,8 @@ namespace Mochi.Backend.Models.Databases
         private int _disposed;
 
         /// <summary>
-        /// Creates the context on the dedicated thread and runs the optional initialization
-        /// whenever a context is created. The constructor waits until initialization has completed.
+        /// Creates the first context on the dedicated thread and runs the optional initialization
+        /// once. The constructor waits until initialization has completed.
         /// </summary>
         public AsyncMessageContext(
             Func<TContext> contextFactory,
@@ -137,6 +138,9 @@ namespace Mochi.Backend.Models.Databases
             _queue.CompleteAdding();
 
             await Task.Run(_thread.Join).ConfigureAwait(false);
+            // Pooled connections outlive their disposed DbContext, so release them
+            // after the worker has disposed the context it owned.
+            SqliteConnection.ClearAllPools();
         }
 
         public void Dispose()
@@ -151,6 +155,7 @@ namespace Mochi.Backend.Models.Databases
             private readonly int _rebuildAfterOperations;
             private TContext? _context;
             private int _operationsSinceRebuild;
+            private bool _initialized;
 
             public ContextHolder(
                 Func<TContext> contextFactory,
@@ -186,9 +191,14 @@ namespace Mochi.Backend.Models.Databases
             private TContext CreateContext()
             {
                 var context = _contextFactory();
+                if (_initialized)
+                {
+                    return context;
+                }
                 try
                 {
                     _initialize?.Invoke(context);
+                    _initialized = true;
                     return context;
                 }
                 catch

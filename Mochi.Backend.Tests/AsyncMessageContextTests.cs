@@ -34,49 +34,35 @@ public sealed class AsyncMessageContextTests
             Assert.NotSame(firstThree[0], fourth);
             Assert.Equal(1, disposed);
             Assert.Equal(2, created);
-            Assert.Equal(2, initialized);
+            Assert.Equal(1, initialized);
         }
 
         Assert.Equal(2, disposed);
     }
 
     [Fact]
-    public async Task RebuildInitializeFailureIsReportedAndRetriedOnNextOperation()
+    public void InitializationFailureIsReportedByConstructor()
     {
         var contexts = new List<TrackingContext>();
-        var initializeAttempts = 0;
         var disposed = 0;
-        await using (var context = new AsyncMessageContext<TrackingContext>(
-            () =>
-            {
-                var trackingContext = new TrackingContext(
-                    () => Interlocked.Increment(ref disposed));
-                contexts.Add(trackingContext);
-                return trackingContext;
-            },
-            _ =>
-            {
-                if (++initializeAttempts == 2)
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new AsyncMessageContext<TrackingContext>(
+                () =>
+                {
+                    var trackingContext = new TrackingContext(
+                        () => Interlocked.Increment(ref disposed));
+                    contexts.Add(trackingContext);
+                    return trackingContext;
+                },
+                _ =>
                 {
                     throw new InvalidOperationException("Initialization failed.");
-                }
-            },
-            rebuildAfterOperations: 1))
-        {
-            var first = await context.InvokeAsync(c => c);
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => context.InvokeAsync(c => c));
+                },
+                rebuildAfterOperations: 1));
 
-            Assert.Equal("Initialization failed.", error.Message);
-            Assert.Equal(2, contexts.Count);
-            Assert.Equal(2, disposed);
-
-            var third = await context.InvokeAsync(c => c);
-            Assert.NotSame(first, third);
-            Assert.Same(contexts[2], third);
-        }
-
-        Assert.Equal(3, disposed);
+        Assert.Equal("Initialization failed.", error.Message);
+        Assert.Single(contexts);
+        Assert.Equal(1, disposed);
     }
 
     [Fact]
@@ -86,7 +72,7 @@ public sealed class AsyncMessageContextTests
         var connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(workspace.Root, "messages.db"),
-            Pooling = false
+            Pooling = true
         }.ToString();
         var options = new DbContextOptionsBuilder<MessageContext>()
             .UseSqlite(connectionString)
