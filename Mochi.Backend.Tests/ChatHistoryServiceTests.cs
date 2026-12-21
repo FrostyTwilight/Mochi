@@ -183,6 +183,51 @@ public sealed class ChatHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BrokenMessagesAreSkippedWhenSyncingHistory()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "first"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "partial",
+            IsBroken = true
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "second"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "complete"
+        });
+
+        var chatMessages = await history.SyncAsync();
+
+        Assert.NotNull(chatMessages);
+        Assert.Equal(["user", "assistant"], chatMessages.Select(x => x.Role));
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "third"
+        });
+        var nextMessages = await history.SyncAsync();
+
+        Assert.NotNull(nextMessages);
+        Assert.Equal(["user", "assistant", "user"],
+            nextMessages.Select(x => x.Role));
+    }
+
+    [Fact]
     public async Task CompactMessageDiscardsUnpairedEarlierToolcalls()
     {
         await using var provider = CreateProvider();

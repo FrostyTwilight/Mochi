@@ -20,6 +20,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             };
             string? streamFinishReason = null;
             var messageAppended = false;
+            List<long> frameMessageIds = [];
+
+            async Task AppendFrameMessageAsync(Message message)
+            {
+                message.IsBroken = true;
+                await _messages.AppendMessageAsync(message);
+                frameMessageIds.Add(message.Id);
+            }
 
             async Task ReceiveReplyAsync()
             {
@@ -27,7 +35,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                 stopToken.ThrowIfCancellationRequested();
 
-                await _messages.AppendMessageAsync(parentMessage);
+                await AppendFrameMessageAsync(parentMessage);
                 messageAppended = true;
 
                 await foreach (var v in stream)
@@ -72,7 +80,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         foreach (var call in delta.ServerToolCalls)
                         {
                             stopToken.ThrowIfCancellationRequested();
-                            await _messages.AppendMessageAsync(new()
+                            await AppendFrameMessageAsync(new()
                             {
                                 Kind = Message.MessageKind.ServerToolCall,
                                 Content = call.ToString()
@@ -84,7 +92,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         foreach (var ann in delta.Annotations)
                         {
                             stopToken.ThrowIfCancellationRequested();
-                            await _messages.AppendMessageAsync(new()
+                            await AppendFrameMessageAsync(new()
                             {
                                 Kind = Message.MessageKind.Annotation,
                                 Content = ann.ToString()
@@ -107,7 +115,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                                 };
                                 toolcalls.Add(call.Index ?? 0, tcParent);
                                 stopToken.ThrowIfCancellationRequested();
-                                await _messages.AppendMessageAsync(tcParent);
+                                await AppendFrameMessageAsync(tcParent);
                             }
                             if (!string.IsNullOrEmpty(call.Function?.Arguments))
                             {
@@ -178,6 +186,18 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             catch (Exception ex)
             {
                 failure = failure is null ? ex : new AggregateException(failure, ex);
+            }
+
+            if (failure is null)
+            {
+                try
+                {
+                    await _messages.SetMessagesBrokenAsync([.. frameMessageIds], false);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
             }
 
             if (messageAppended && failure is not null &&

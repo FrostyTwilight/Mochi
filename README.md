@@ -153,6 +153,12 @@ Session 作用域中的首次聊天构建从最新的 Compact 消息开始，而
 保存时没有该字段的消息，`FinishReason` 为 null。失败的对话帧仍会发布
 `ChatFrameFailed`，并带上完整错误详情。
 
+对话帧创建的助手消息，以及该帧生成的工具调用、服务器工具调用和标注消息，在帧
+进行期间 `IsBroken` 为 true。帧结束时如果没有失败，这些消息的 `IsBroken` 会清除为
+false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true 的消息，因此失败帧
+留下的消息不会进入后续模型请求。历史同步不会在对话帧接收流期间进行：`RunFrame`
+会先等待上一帧停止，再构建历史并启动新的接收任务。
+
 ## 全局事件
 
 Backend 有一条由所有 Session 共享的事件流。默认的人类可读模式下（`SetHumanOutput

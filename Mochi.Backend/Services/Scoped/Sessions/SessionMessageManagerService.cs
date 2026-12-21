@@ -203,7 +203,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database => database.Messages
                 .AsNoTracking()
-                .Where(x => x.Kind == Message.MessageKind.Compact)
+                .Where(x => x.Kind == Message.MessageKind.Compact && !x.IsBroken)
                 .OrderByDescending(x => x.Id)
                 .Select(x => (long?)x.Id)
                 .FirstOrDefault());
@@ -215,6 +215,23 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             {
                 var message = database.Messages.First(x => x.Id == id);
                 message.FinishReason = finishReason;
+                database.SaveChanges();
+            });
+        }
+
+        public Task SetMessagesBrokenAsync(long[] ids, bool isBroken)
+        {
+            if (ids.Length == 0)
+            {
+                return Task.CompletedTask;
+            }
+
+            return _database.InvokeAsync(database =>
+            {
+                foreach (var message in database.Messages.Where(x => ids.Contains(x.Id)))
+                {
+                    message.IsBroken = isBroken;
+                }
                 database.SaveChanges();
             });
         }

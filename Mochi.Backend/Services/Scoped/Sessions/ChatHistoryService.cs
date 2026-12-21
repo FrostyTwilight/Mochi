@@ -25,9 +25,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
             }
 
-            var messages = (await _messages.GetMessagesAfterAsync(lastSyncId))
-                            .OrderBy(x => x.Id)
-                            .ToList();
+            var fetchedMessages = (await _messages.GetMessagesAfterAsync(lastSyncId))
+                                    .OrderBy(x => x.Id)
+                                    .ToList();
+            var messages = fetchedMessages.Where(x => !x.IsBroken).ToList();
 
             var chatMessages = new List<ChatMessage>(_chatMessages);
             var unmatchedToolcalls = new Dictionary<string, long>(_unmatchedToolcalls);
@@ -178,7 +179,11 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     throw new NotImplementedException();
                 }
 
-                lastSyncId = msg.Id;
+            }
+
+            if (fetchedMessages.Count > 0)
+            {
+                lastSyncId = fetchedMessages[^1].Id;
             }
 
             _chatMessages = chatMessages;

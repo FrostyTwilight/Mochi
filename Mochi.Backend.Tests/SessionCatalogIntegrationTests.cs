@@ -112,6 +112,7 @@ public sealed class SessionCatalogIntegrationTests
                 (int)Message.MessageKind.Assistant);
         Assert.Equal(MessageFinishReasons.Failed,
             failedAssistant.GetProperty("FinishReason").GetString());
+        Assert.True(failedAssistant.GetProperty("IsBroken").GetBoolean());
         Assert.False((await backend.SendAsync("GetMetadata"))
             .GetProperty("result").GetProperty("IsInvalid").GetBoolean());
 
@@ -138,6 +139,7 @@ public sealed class SessionCatalogIntegrationTests
             message => message.GetProperty("Kind").GetInt32() ==
                 (int)Message.MessageKind.Assistant);
         Assert.Equal("stop", assistant.GetProperty("FinishReason").GetString());
+        Assert.False(assistant.GetProperty("IsBroken").GetBoolean());
         var flushed = Assert.Single(events, ev =>
             ev.GetProperty("Kind").GetInt32() ==
                 (int)GlobalEvent.EventKind.MessageChunkFlushed);
@@ -166,6 +168,8 @@ public sealed class SessionCatalogIntegrationTests
                 (int)Message.MessageKind.Assistant);
         Assert.Equal("tool_calls",
             storedAssistant.GetProperty("FinishReason").GetString());
+        Assert.False(toolcall.GetProperty("IsBroken").GetBoolean());
+        Assert.False(storedAssistant.GetProperty("IsBroken").GetBoolean());
         Assert.Equal("call_provider",
             ToolcallIds.GetProviderId(storedToolcallId));
 
@@ -231,6 +235,10 @@ public sealed class SessionCatalogIntegrationTests
             var count = await backend.SendAsync("GetMessagesCount");
             return count.GetProperty("result").GetInt32() >= 2;
         }, cancellationToken);
+        var streamingAssistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.True(streamingAssistant.GetProperty("IsBroken").GetBoolean());
         await backend.SendAsync("StopFrame");
         await WaitForFrameFinishedAsync(backend, cancellationToken);
 
@@ -239,6 +247,7 @@ public sealed class SessionCatalogIntegrationTests
                 (int)Message.MessageKind.Assistant);
         Assert.Equal(MessageFinishReasons.Cancelled,
             assistant.GetProperty("FinishReason").GetString());
+        Assert.False(assistant.GetProperty("IsBroken").GetBoolean());
     }
 
     [Fact]
