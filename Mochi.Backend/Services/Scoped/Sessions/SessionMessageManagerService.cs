@@ -20,6 +20,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly GlobalEventService _events;
         private readonly SessionMetadataService _metadata;
         private readonly AsyncMessageContext<MessageContext> _database;
+        private readonly List<MessageContentChunk> _pendingChunks = [];
+        private long _nextChunkId;
 
         private readonly Stopwatch _autoRefresh = new();
         public SessionMessageManagerService(SessionFileService file,
@@ -46,8 +48,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 () => new MessageContext(options), EnsureMessageSchema);
 
             _autoRefresh.Start();
-
-            FlushMessageChunksAsync().GetAwaiter().GetResult();
         }
 
         private static void EnsureMessageSchema(MessageContext database)
@@ -124,8 +124,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         {
             return _database.InvokeAsync(database =>
             {
-                database.Chunks.Add(chunk);
-                database.SaveChanges();
+                chunk.Id = ++_nextChunkId;
+                _pendingChunks.Add(chunk);
 
                 _events.Publish(new()
                 {
@@ -222,7 +222,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         private void FlushMessageChunks(MessageContext database)
         {
-            var chunks = database.Chunks.OrderBy(x => x.Id).ToList();
+            if (_pendingChunks.Count == 0)
+            {
+                return;
+            }
+
+            var chunks = _pendingChunks.ToList();
             Dictionary<long, (Message parent, 
                 StringBuilder content, 
                 StringBuilder reasoning,
@@ -247,8 +252,6 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 ct.content.Append(v.ChunkContent);
                 ct.reasoning.Append(v.ChunkReasoningContent);
                 ct.tcfArgs.Append(v.ToolCallFunctionArgs);
-
-                database.Chunks.Remove(v);
             }
 
             foreach((var p, (var parent, var c, var r, var tcfArgs)) in contents)
@@ -259,6 +262,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 parent.ToolCallFuncArgs = tcfArgs.ToString();
             }
             database.SaveChanges();
+            _pendingChunks.RemoveRange(0, chunks.Count);
             foreach((_, (var parent, _, _, _)) in contents)
             {
                 _events.Publish(new()

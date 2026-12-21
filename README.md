@@ -158,6 +158,17 @@ new messages; if a new compact message appears, the previously built chat
 messages are discarded when it is encountered. Without a compact message, the
 first build starts from the first message.
 
+## Streaming message chunks
+
+Streaming chunks are tracked in memory for the open session and are not stored
+in `messages.db`. Each chunk receives a session-scoped increasing `Id` and emits
+`MessageChunkAppended`. Flushing appends each parent message's pending content,
+reasoning, and toolcall arguments to its message row and emits
+`MessageChunkFlushed`. Appending another message, passing the
+`auto_flush_chunk_time` interval, calling `FlushMessageChunk`, building chat
+history, or finishing a frame flushes pending chunks. Unflushed chunks do not
+survive Backend process exit.
+
 ## Assistant finish reasons
 
 Assistant messages record why their chat frame ended in `FinishReason`. A
