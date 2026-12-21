@@ -5,9 +5,9 @@ namespace Mochi.Backend.Commands.Events
     [Command("ClearGlobalEvents")]
     internal class ClearGlobalEventsCommand(
         GlobalEventService _events
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override Task<object?> Execute(string[] args, TextWriter err,
+        public override Task<object?> Execute(TextWriter err,
             CancellationToken cancellationToken)
         {
             _events.Clear();

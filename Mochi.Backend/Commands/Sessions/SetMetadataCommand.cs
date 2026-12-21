@@ -1,19 +1,19 @@
 using Mochi.Backend.Services;
 using Mochi.Protocol.Sessions;
-using System.Text.Json;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record SetMetadataArgs(SessionMetadata Metadata);
+
     [Command("SetMetadata")]
     internal class SetMetadataCommand(
         SessionManagerService _manager
-        ) : CommandBase
+        ) : CommandBase<SetMetadataArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(SetMetadataArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            var metadata = JsonSerializer.Deserialize<SessionMetadata>(args[0])!;
-            return await _manager.SetMetadataAsync(metadata, cancellationToken);
+            return await _manager.SetMetadataAsync(args.Metadata, cancellationToken);
         }
     }
 }

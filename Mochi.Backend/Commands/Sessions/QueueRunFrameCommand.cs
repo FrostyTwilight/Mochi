@@ -1,4 +1,4 @@
-using Mochi.Backend.Services;
+using DeepSeek.Chat;
 using Mochi.Backend.Services.Scoped.Sessions;
 using System;
 using System.Collections.Generic;
@@ -6,15 +6,17 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record QueueRunFrameArgs(
+        ChatReasoningEffort Thinking = ChatReasoningEffort.Low);
+
     [Command("QueueRunFrame")]
     internal class QueueRunFrameCommand(
         ChatFrameService _frames
-        ) : CommandBase
+        ) : CommandBase<QueueRunFrameArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(QueueRunFrameArgs args, TextWriter err, CancellationToken cancellationToken)
         {
-            var thinking = ThinkingLevel.Parse(args.Length > 0 ? args[0] : null);
-            await _frames.QueueRunFrameAsync(thinking, cancellationToken);
+            await _frames.QueueRunFrameAsync(args.Thinking, cancellationToken);
             return null;
         }
     }

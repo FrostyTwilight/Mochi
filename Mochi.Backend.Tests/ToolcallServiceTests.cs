@@ -57,7 +57,7 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.Equal(runMessage.ToolCallId, toolcallId);
 
         var result = Assert.Single((Message[])(await new RunToolcallCommand(tools).Execute(
-            [toolcallId], TextWriter.Null, cancellationToken))!);
+            new RunToolcallArgs([toolcallId]), TextWriter.Null, cancellationToken))!);
         Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
         Assert.Equal(toolcallId, result.ToolCallId);
         Assert.Equal(ToolcallService.PlaceholderResult, result.Content);
@@ -76,7 +76,7 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.True(events.TryDequeue(out var denyEvent));
         var denyId = denyEvent.Message!.ToolCallId!;
         var denied = Assert.Single((Message[])(await new DenyToolcallCommand(tools).Execute(
-            [denyId], TextWriter.Null, cancellationToken))!);
+            new DenyToolcallArgs([denyId]), TextWriter.Null, cancellationToken))!);
         Assert.Equal(Message.MessageKind.ToolcallResult, denied.Kind);
         Assert.Equal(denyId, denied.ToolCallId);
         Assert.Equal(ToolcallService.DeniedResult, denied.Content);
@@ -146,7 +146,7 @@ public sealed class ToolcallServiceTests : IDisposable
         }
 
         var runResults = (Message[])(await new RunToolcallCommand(tools).Execute(
-            [toolCallIds["run-1"], toolCallIds["run-2"]],
+            new RunToolcallArgs([toolCallIds["run-1"], toolCallIds["run-2"]]),
             TextWriter.Null, cancellationToken))!;
         Assert.Equal(
             [toolCallIds["run-1"], toolCallIds["run-2"]],
@@ -158,7 +158,7 @@ public sealed class ToolcallServiceTests : IDisposable
         });
 
         var denyResults = (Message[])(await new DenyToolcallCommand(tools).Execute(
-            [toolCallIds["deny-1"], toolCallIds["deny-2"]],
+            new DenyToolcallArgs([toolCallIds["deny-1"], toolCallIds["deny-2"]]),
             TextWriter.Null, cancellationToken))!;
         Assert.Equal(
             [toolCallIds["deny-1"], toolCallIds["deny-2"]],

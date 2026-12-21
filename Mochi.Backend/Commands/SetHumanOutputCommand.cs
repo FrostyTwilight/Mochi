@@ -2,16 +2,18 @@ using Mochi.Backend.Services;
 
 namespace Mochi.Backend.Commands
 {
+    internal sealed record SetHumanOutputArgs(bool Enabled);
+
     [Command("SetHumanOutput")]
     [Command("SetHunmanOutput")]
     internal class SetHumanOutputCommand(
         GlobalEventService _events
-        ) : CommandBase
+        ) : CommandBase<SetHumanOutputArgs>
     {
-        public override Task<object?> Execute(string[] args, TextWriter err,
+        public override Task<object?> Execute(SetHumanOutputArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            var b = bool.Parse(args[0]);
+            var b = args.Enabled;
             _events.SetHumanReadable(b);
             return Task.FromResult<object?>(b);
         }

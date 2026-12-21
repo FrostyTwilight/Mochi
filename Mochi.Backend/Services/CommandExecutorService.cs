@@ -49,7 +49,8 @@ namespace Mochi.Backend.Services
             {
                 var commandType = commands[command.Name.ToLowerOrdinal()];
                 var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
-                result = await inst.Execute(command.Args, err, cancellationToken);
+                var arguments = CommandArgumentParser.Parse(inst.ArgumentsType, command.Args);
+                result = await inst.Execute(arguments, err, cancellationToken);
             }
             catch (Exception ex)
             {

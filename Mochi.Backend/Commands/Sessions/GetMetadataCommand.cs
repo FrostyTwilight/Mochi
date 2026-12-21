@@ -5,9 +5,9 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("GetMetadata")]
     internal class GetMetadataCommand(
         SessionManagerService _manager
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(TextWriter err,
             CancellationToken cancellationToken)
         {
             return await _manager.GetMetadataAsync(cancellationToken);

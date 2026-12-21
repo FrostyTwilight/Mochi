@@ -6,18 +6,20 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record AddUserTextArgs(string Text);
+
     [Command("AddUserText")]
     internal class AddUserTextCommand(
         SessionMessageManagerService _messages
-        ) : CommandBase
+        ) : CommandBase<AddUserTextArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(AddUserTextArgs args, TextWriter err, CancellationToken cancellationToken)
         {
             var msg = new Message()
             {
                 Kind = Protocol.Messages.Message.MessageKind.User,
                 ContentKind = Protocol.Messages.Message.MessageContentKind.Text,
-                Content = args[0]
+                Content = args.Text
             };
             await _messages.AppendMessageAsync(msg);
             return msg.Id;

@@ -5,16 +5,17 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record OpenSessionArgs(string SessionId);
+
     [Command("OpenSession")]
     internal class OpenSessionCommand(
         SessionManagerService _manager
-        ) : CommandBase
+        ) : CommandBase<OpenSessionArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(OpenSessionArgs args, TextWriter err, CancellationToken cancellationToken)
         {
-            var id = args[0];
-            await _manager.OpenSessionAsync(id, cancellationToken);
-            return id;
+            await _manager.OpenSessionAsync(args.SessionId, cancellationToken);
+            return args.SessionId;
         }
     }
 }

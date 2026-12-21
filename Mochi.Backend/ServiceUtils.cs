@@ -1,7 +1,8 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Commands;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 
 namespace Mochi.Backend
@@ -12,7 +13,8 @@ namespace Mochi.Backend
         {
             foreach(var v in typeof(ServiceUtils).Assembly.GetTypes())
             {
-                if (v.IsSubclassOf(typeof(CommandBase)))
+                if (v.IsSubclassOf(typeof(CommandBase)) &&
+                    v.GetCustomAttributes<CommandAttribute>().Any())
                 {
                     collection.AddTransient(v);
                 }

@@ -6,18 +6,20 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record AddUserImageArgs(string Image);
+
     [Command("AddUserImage")]
     internal class AddUserImageCommand(
         SessionMessageManagerService _messages
-        ) : CommandBase
+        ) : CommandBase<AddUserImageArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(AddUserImageArgs args, TextWriter err, CancellationToken cancellationToken)
         {
             var msg = new Message()
             {
                 Kind = Message.MessageKind.User,
                 ContentKind = Message.MessageContentKind.Image,
-                Content = args[0]
+                Content = args.Image
             };
             await _messages.AppendMessageAsync(msg);
             return msg.Id;

@@ -8,9 +8,9 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("StopFrame")]
     internal class StopFrameCommand(
         ChatFrameService _frames
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(TextWriter err, CancellationToken cancellationToken)
         {
             await _frames.StopFrameAsync();
             return null;

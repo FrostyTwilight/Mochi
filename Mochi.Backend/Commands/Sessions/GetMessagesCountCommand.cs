@@ -8,9 +8,9 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("GetMessagesCount")]
     internal class GetMessagesCountCommand(
         SessionMessageManagerService _message
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(TextWriter err, CancellationToken cancellationToken)
         {
             return (await _message.GetMessagesCountAsync());
         }

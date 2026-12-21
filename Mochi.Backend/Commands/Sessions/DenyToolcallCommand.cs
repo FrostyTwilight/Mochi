@@ -2,15 +2,17 @@ using Mochi.Backend.Services.Scoped.Sessions;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record DenyToolcallArgs(string[] ToolCallIds);
+
     [Command("DenyToolcall")]
     internal class DenyToolcallCommand(
         ToolcallService _tools
-        ) : CommandBase
+        ) : CommandBase<DenyToolcallArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(DenyToolcallArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _tools.DenyAsync(args, cancellationToken);
+            return await _tools.DenyAsync(args.ToolCallIds, cancellationToken);
         }
     }
 }

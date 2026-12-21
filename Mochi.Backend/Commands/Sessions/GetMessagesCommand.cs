@@ -5,16 +5,16 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record GetMessagesArgs(int Skip, int Count);
+
     [Command("GetMessages")]
     internal class GetMessagesCommand(
         SessionMessageManagerService _message
-        ) : CommandBase
+        ) : CommandBase<GetMessagesArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(GetMessagesArgs args, TextWriter err, CancellationToken cancellationToken)
         {
-            var skip = int.Parse(args[0]);
-            var count = int.Parse(args[1]);
-            var array = await _message.GetLastMessagesAsync(skip, count);
+            var array = await _message.GetLastMessagesAsync(args.Skip, args.Count);
             return array;
         }
     }

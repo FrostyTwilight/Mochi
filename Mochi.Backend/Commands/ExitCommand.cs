@@ -8,12 +8,12 @@ namespace Mochi.Backend.Commands
     [Command("Exit")]
     internal class ExitCommand(
         IHostApplicationLifetime _lifetime
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override Task<object?> Execute(TextWriter err, CancellationToken cancellationToken)
         {
             _lifetime.StopApplication();
-            return null;
+            return Task.FromResult<object?>(null);
         }
     }
 }

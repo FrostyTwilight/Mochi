@@ -2,15 +2,17 @@ using Mochi.Backend.Services;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record GetSessionMetadataArgs(string SessionId);
+
     [Command("GetSessionMetadata")]
     internal class GetSessionMetadataCommand(
         SessionManagerService _manager
-        ) : CommandBase
+        ) : CommandBase<GetSessionMetadataArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(GetSessionMetadataArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _manager.GetSessionMetadataAsync(args[0], cancellationToken);
+            return await _manager.GetSessionMetadataAsync(args.SessionId, cancellationToken);
         }
     }
 }

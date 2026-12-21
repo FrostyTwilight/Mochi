@@ -8,9 +8,9 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("FlushMessageChunk")]
     internal class FlushMessageChunkCommand(
         SessionMessageManagerService _message
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(TextWriter err, CancellationToken cancellationToken)
         {
             await _message.FlushMessageChunksAsync();
             return null;

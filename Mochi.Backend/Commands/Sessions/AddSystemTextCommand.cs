@@ -6,16 +6,18 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record AddSystemTextArgs(string Text);
+
     [Command("AddSystemText")]
     internal class AddSystemTextCommand(
         SessionMessageManagerService _message
-        ) : CommandBase
+        ) : CommandBase<AddSystemTextArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(AddSystemTextArgs args, TextWriter err, CancellationToken cancellationToken)
         {
             var msg = new Message()
             {
-                Content = args[0],
+                Content = args.Text,
                 Kind = Message.MessageKind.System
             };
             await _message.AppendMessageAsync(msg);

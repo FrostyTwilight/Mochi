@@ -1,4 +1,4 @@
-﻿using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Backend.Services.Scoped.Sessions;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -8,11 +8,11 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("GetSessionId")]
     internal class GetSessionIdCommand(
         SessionInstanceService _session
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override Task<object?> Execute(TextWriter err, CancellationToken cancellationToken)
         {
-            return _session.CurrentSessionId;
+            return Task.FromResult<object?>(_session.CurrentSessionId);
         }
     }
 }

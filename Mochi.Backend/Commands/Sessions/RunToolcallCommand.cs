@@ -2,15 +2,17 @@ using Mochi.Backend.Services.Scoped.Sessions;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record RunToolcallArgs(string[] ToolCallIds);
+
     [Command("RunToolcall")]
     internal class RunToolcallCommand(
         ToolcallService _tools
-        ) : CommandBase
+        ) : CommandBase<RunToolcallArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(RunToolcallArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _tools.RunAsync(args, cancellationToken);
+            return await _tools.RunAsync(args.ToolCallIds, cancellationToken);
         }
     }
 }

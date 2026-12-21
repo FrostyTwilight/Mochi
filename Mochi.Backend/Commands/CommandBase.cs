@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
-
 namespace Mochi.Backend.Commands
 {
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
@@ -9,8 +5,41 @@ namespace Mochi.Backend.Commands
     {
         public string Name => name;
     }
+
     internal abstract class CommandBase
     {
-        public abstract Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken);
+        public abstract Type ArgumentsType { get; }
+
+        public abstract Task<object?> Execute(object arguments, TextWriter err,
+            CancellationToken cancellationToken);
     }
+
+    internal abstract class CommandBase<TArguments> : CommandBase
+        where TArguments : notnull
+    {
+        public sealed override Type ArgumentsType => typeof(TArguments);
+
+        public sealed override Task<object?> Execute(object arguments, TextWriter err,
+            CancellationToken cancellationToken)
+        {
+            return Execute((TArguments)arguments, err, cancellationToken);
+        }
+
+        public abstract Task<object?> Execute(TArguments arguments, TextWriter err,
+            CancellationToken cancellationToken);
+    }
+
+    internal abstract class NoArgumentCommand : CommandBase<NoArguments>
+    {
+        public sealed override Task<object?> Execute(NoArguments arguments, TextWriter err,
+            CancellationToken cancellationToken)
+        {
+            return Execute(err, cancellationToken);
+        }
+
+        public abstract Task<object?> Execute(TextWriter err,
+            CancellationToken cancellationToken);
+    }
+
+    internal sealed record NoArguments;
 }

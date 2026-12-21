@@ -3,17 +3,19 @@ using Mochi.Protocol.Messages;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record AddCompactTextArgs(string Text);
+
     [Command("AddCompactText")]
     internal class AddCompactTextCommand(
         SessionMessageManagerService _message
-        ) : CommandBase
+        ) : CommandBase<AddCompactTextArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err,
+        public override async Task<object?> Execute(AddCompactTextArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
             var msg = new Message()
             {
-                Content = args[0],
+                Content = args.Text,
                 Kind = Message.MessageKind.Compact,
                 ContentKind = Message.MessageContentKind.Text
             };

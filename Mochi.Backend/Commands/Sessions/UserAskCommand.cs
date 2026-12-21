@@ -1,4 +1,4 @@
-using Mochi.Backend.Services;
+using DeepSeek.Chat;
 using Mochi.Backend.Services.Scoped.Sessions;
 using System;
 using System.Collections.Generic;
@@ -6,22 +6,24 @@ using System.Text;
 
 namespace Mochi.Backend.Commands.Sessions
 {
+    internal sealed record UserAskArgs(string Prompt);
+
     [Command("UserAsk")]
     internal class UserAskCommand(
         SessionMessageManagerService _messages,
         ChatFrameService _frames,
         SessionMetadataService _metadata
-        ) : CommandBase
+        ) : CommandBase<UserAskArgs>
     {
-        public override async Task<object?> Execute(string[] args, TextWriter err, CancellationToken cancellationToken)
+        public override async Task<object?> Execute(UserAskArgs args, TextWriter err, CancellationToken cancellationToken)
         {
             await _metadata.EnsureValidAsync(cancellationToken);
             await _messages.AppendMessageAsync(new()
             {
                 Kind = Protocol.Messages.Message.MessageKind.User,
-                Content = args[0]
+                Content = args.Prompt
             });
-            await _frames.QueueRunFrameAsync(ThinkingLevel.Default, cancellationToken);
+            await _frames.QueueRunFrameAsync(ChatReasoningEffort.Low, cancellationToken);
             return null;
         }
     }

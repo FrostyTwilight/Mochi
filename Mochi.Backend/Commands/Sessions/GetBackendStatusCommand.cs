@@ -5,9 +5,9 @@ namespace Mochi.Backend.Commands.Sessions
     [Command("GetBackendStatus")]
     internal class GetBackendStatusCommand(
         SessionManagerService _manager
-        ) : CommandBase
+        ) : NoArgumentCommand
     {
-        public override Task<object?> Execute(string[] args, TextWriter err,
+        public override Task<object?> Execute(TextWriter err,
             CancellationToken cancellationToken)
         {
             return Task.FromResult<object?>(_manager.GetStatus());

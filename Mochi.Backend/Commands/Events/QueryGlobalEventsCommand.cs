@@ -3,15 +3,17 @@ using Mochi.Protocol.Events;
 
 namespace Mochi.Backend.Commands.Events
 {
+    internal sealed record QueryGlobalEventsArgs(int Count);
+
     [Command("QueryGlobalEvents")]
     internal class QueryGlobalEventsCommand(
         GlobalEventService _events
-        ) : CommandBase
+        ) : CommandBase<QueryGlobalEventsArgs>
     {
-        public override Task<object?> Execute(string[] args, TextWriter err,
+        public override Task<object?> Execute(QueryGlobalEventsArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            var count = int.Parse(args[0]);
+            var count = args.Count;
             var list = new List<GlobalEvent>();
             for (var i = 0; i < count; i++)
             {
