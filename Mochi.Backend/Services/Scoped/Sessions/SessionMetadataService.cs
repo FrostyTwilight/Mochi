@@ -72,6 +72,35 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
+        /// <summary>
+        /// Writes metadata for a fork created by the owning manager. The destination session
+        /// must already be locked and must not have metadata yet.
+        /// </summary>
+        public async Task<SessionMetadata> CreateForkAsync(SessionMetadata source,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                var metadata = new SessionMetadata
+                {
+                    SessionId = _file.SessionId,
+                    SummaryName = source.SummaryName,
+                    Workspace = source.Workspace,
+                    CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                };
+                await SessionMetadataFile.WriteAsync(GetMetadataPath(), metadata,
+                    cancellationToken);
+                await _catalog.UpsertSessionAsync(metadata, cancellationToken);
+                _metadata = metadata;
+                return metadata;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async Task EnsureValidAsync(CancellationToken cancellationToken = default)
         {
             var metadata = await GetAsync(cancellationToken);
@@ -97,6 +126,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         "SessionId and CreatedAt cannot be changed.");
                 }
 
+                current.Parent = metadata.Parent;
                 current.SummaryName = metadata.SummaryName;
                 current.Workspace = metadata.Workspace;
                 // IsInvalid is controlled by the backend and cannot be changed this way.

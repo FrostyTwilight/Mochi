@@ -230,6 +230,36 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     .ToList());
         }
 
+        /// <summary>
+        /// Flushes pending chunks and returns every persisted message, including messages
+        /// before Compact messages. The returned messages are detached and can be imported
+        /// into another session.
+        /// </summary>
+        public Task<List<Message>> GetMessagesSnapshotAsync()
+        {
+            return _database.InvokeAsync(database =>
+            {
+                FlushMessageChunks(database);
+                return database.Messages
+                    .AsNoTracking()
+                    .OrderBy(x => x.Id)
+                    .ToList();
+            });
+        }
+
+        /// <summary>
+        /// Atomically inserts detached messages into this session without firing append
+        /// events. Message IDs and ownership-bearing toolcall IDs are preserved.
+        /// </summary>
+        public Task ImportMessagesAsync(IReadOnlyList<Message> messages)
+        {
+            return _database.InvokeAsync(database =>
+            {
+                database.Messages.AddRange(messages);
+                database.SaveChanges();
+            });
+        }
+
         public Task<long?> GetLastCompactMessageIdAsync()
         {
             return _database.InvokeAsync(database => database.Messages

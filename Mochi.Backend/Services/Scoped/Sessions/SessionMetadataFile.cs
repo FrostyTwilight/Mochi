@@ -39,6 +39,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
 
             if (metadata.SessionId != sessionId ||
+                metadata.Parent is null ||
                 metadata.SummaryName is null ||
                 metadata.Workspace is null ||
                 metadata.CreatedAt <= 0)

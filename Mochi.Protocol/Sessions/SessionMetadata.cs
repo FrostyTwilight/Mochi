@@ -7,6 +7,11 @@ namespace Mochi.Protocol.Sessions
         [Key]
         public string SessionId { get; set; } = "";
 
+        /// <summary>
+        /// The session this session was forked from, or an empty string for a root session.
+        /// </summary>
+        public string Parent { get; set; } = "";
+
         public string SummaryName { get; set; } = "";
 
         public string Workspace { get; set; } = "";

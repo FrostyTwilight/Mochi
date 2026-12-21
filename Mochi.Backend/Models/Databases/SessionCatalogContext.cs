@@ -23,6 +23,7 @@ namespace Mochi.Backend.Models.Databases
                 entity.ToTable("Sessions");
                 entity.HasKey(x => x.SessionId);
                 entity.Property(x => x.SessionId).HasMaxLength(32).IsRequired();
+                entity.Property(x => x.Parent).HasMaxLength(32).IsRequired();
                 entity.Property(x => x.SummaryName).IsRequired();
                 entity.Property(x => x.CreatedAt).IsRequired();
             });

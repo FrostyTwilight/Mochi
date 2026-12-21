@@ -41,6 +41,29 @@ namespace Mochi.Backend.Services
             return sessionId;
         }
 
+        /// <summary>
+        /// Creates a new session containing a copy of the current session's title, workspace,
+        /// and message history through the optional message boundary.
+        /// </summary>
+        public async Task<string> ForkSessionAsync(long? messageId = null,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_sessionScope is null)
+                {
+                    throw new InvalidOperationException(
+                        "A session must be open before forking it.");
+                }
+                return await ForkFromScopeAsync(_sessionScope, messageId, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async Task OpenSessionAsync(string guid, CancellationToken cancellationToken = default)
         {
             var sessionId = Guid.Parse(guid).ToString("N");
@@ -78,6 +101,37 @@ namespace Mochi.Backend.Services
             {
                 _gate.Release();
             }
+        }
+
+        private async Task<string> ForkFromScopeAsync(IServiceScope sourceScope,
+            long? messageId,
+            CancellationToken cancellationToken)
+        {
+            var services = sourceScope.ServiceProvider;
+            var sourceMetadata = await services.GetRequiredService<SessionMetadataService>()
+                .GetAsync(cancellationToken);
+            var messages = await services.GetRequiredService<SessionMessageManagerService>()
+                .GetMessagesSnapshotAsync();
+            if (messageId is not null)
+            {
+                var boundaryIndex = messages.FindIndex(message => message.Id == messageId);
+                if (boundaryIndex < 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Message {messageId} does not exist in the source session.");
+                }
+                messages = messages.GetRange(0, boundaryIndex + 1);
+            }
+
+            var sessionId = Guid.NewGuid().ToString("N");
+            await using var destinationScope = _serviceProvider.CreateAsyncScope();
+            var destinationServices = destinationScope.ServiceProvider;
+            destinationServices.GetRequiredService<SessionFileService>().SetId(sessionId);
+            await destinationServices.GetRequiredService<SessionMessageManagerService>()
+                .ImportMessagesAsync(messages);
+            await destinationServices.GetRequiredService<SessionMetadataService>()
+                .CreateForkAsync(sourceMetadata, cancellationToken);
+            return sessionId;
         }
 
         private async Task LoadSessionAsync(string sessionId, CancellationToken cancellationToken)

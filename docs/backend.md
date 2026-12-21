@@ -21,12 +21,17 @@ Session 数据目录只能通过 Backend 访问。直接读写 Session 文件会
 ```json
 {
   "SessionId": "32-character-guid",
+  "Parent": "",
   "SummaryName": "Garden planning",
   "Workspace": "D:\\projects\\garden",
   "CreatedAt": 1766230000000,
   "IsInvalid": false
 }
 ```
+
+`Parent` 是当前 Session 的父 Session ID；没有父 Session 时为空字符串。它用于记录
+sub agent Session 的归属，通过 `SetMetadata` 设置。`ForkSession` 与 sub agent 无关，
+不设置也不继承 `Parent`。
 
 `SummaryName` 初始为空。只要它为空，Backend 就会在聊天补全请求中启用 DeepSeek
 的会话标题选项（`Title.Enabled`），并保存最后一个流式分块返回的标题
@@ -44,12 +49,12 @@ true。此标记为 true 时，`QueueRunFrame` 和 `UserAsk` 会在本地失败�
 继续。`SetMetadata` 不能修改 `IsInvalid`。
 
 会话表存储在 `<data>/sessions.db`（SQLite，表名 `Sessions`），包含每个 Session 的
-`SessionId`、`SummaryName`、`Workspace`、`CreatedAt` 和 `IsInvalid`。Session 创建、
+`SessionId`、`Parent`、`SummaryName`、`Workspace`、`CreatedAt` 和 `IsInvalid`。Session 创建、
 打开或通过 Backend 修改元数据时会添加或更新条目。目录数据库不存在、schema 版本文件
 不存在或版本变化时会重建目录：扫描 `<data>/sessions/` 下所有 Session 目录的
 `metadata.json`，把有效的元数据写入目录后才写入当前 schema 版本。Session 目录名必须
 是规范形式的小写 32 位十六进制 GUID；目录名不符合约定，或缺少 `metadata.json`、JSON
-无法解析、`SessionId` 与目录名不一致、`SummaryName` 或 `Workspace` 为 null、
+无法解析、`SessionId` 与目录名不一致、`Parent`、`SummaryName` 或 `Workspace` 为 null、
 `CreatedAt` 不大于零的 Session 会被跳过，不影响其他 Session。
 
 使用 `QuerySessions` 命令查询该表。平时它只读取数据库，不会扫描或核对磁盘上的
@@ -65,7 +70,7 @@ garden
 ```
 
 使用 `GetMetadata` 读取当前打开的 Session 的元数据，使用 `SetMetadata` 写入从
-`GetMetadata` 获得、修改了 `SummaryName` 或 `Workspace` 的元数据对象。
+`GetMetadata` 获得、修改了 `Parent`、`SummaryName` 或 `Workspace` 的元数据对象。
 `SessionId` 和 `CreatedAt` 不可变，`IsInvalid` 由 Backend 控制、通过 `SetMetadata`
 也不可变。两个命令都返回结果元数据。
 
@@ -76,10 +81,37 @@ garden
 GetMetadata
 <空行>
 SetMetadata
-{"SessionId":"32-character-guid","SummaryName":"Garden planning","Workspace":"D:\\projects\\garden","CreatedAt":1766230000000,"IsInvalid":false}
+{"SessionId":"32-character-guid","Parent":"","SummaryName":"Garden planning","Workspace":"D:\\projects\\garden","CreatedAt":1766230000000,"IsInvalid":false}
 <空行>
 GetSessionMetadata
 32-character-guid
+<空行>
+```
+
+### Fork Session
+
+`ForkSession` 从当前打开的 Session 创建一个新 Session，复制消息历史并返回新 Session
+ID。没有参数时复制全部持久化消息；传入一个消息 ID 时，只复制 ID 小于等于该边界的
+消息，边界消息本身也会复制。边界 ID 必须存在于来源 Session 中，否则命令失败，不创建
+新 Session。
+
+分叉不会切换或重新加载当前 Session，因此 hot Backend 也可以执行。复制包含最近一条
+Compact 之前的消息，也包含 Compact 之后的消息，不会在 Compact 处截断；待刷新的分块
+会先刷新并进入副本。边界只限制消息范围，不改变 Compact 在新 Session 生效的方式。
+新 Session 拥有独立的消息数据库，消息 ID、时间、结束原因、broken 标记和工具调用
+所有者标识都保持不变，后续修改不会影响来源 Session。
+
+新 Session 复制来源的 `SummaryName` 和 `Workspace`，生成自己的 `SessionId` 和
+`CreatedAt`，`IsInvalid` 初始为 false。`Parent` 保持为空：分叉不是 sub agent，
+不会写入或复制父 Session 元数据。分叉创建的是 Session 本身，不会改变 Backend 当前
+绑定，也不会发布 `SessionLoaded` 或逐条 `MessageAppended` 事件。需要继续对话时，
+由另一个 Backend 通过 `OpenSession` 打开新 Session。
+
+```text
+ForkSession
+<空行>
+ForkSession
+123
 <空行>
 ```
 
@@ -328,7 +360,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend
 ```text
 > QuerySessions garden notes
 > AddUserText "hello world"
-> SetMetadata '{"SessionId":"...","SummaryName":"...","Workspace":"...","CreatedAt":1}'
+> SetMetadata '{"SessionId":"...","Parent":"","SummaryName":"...","Workspace":"...","CreatedAt":1}'
 ```
 
 命令结果会以缩进的 JSON 输出，Backend 推送的事件会自动以缩进的 `type: event`

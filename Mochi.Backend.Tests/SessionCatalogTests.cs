@@ -25,6 +25,7 @@ public sealed class SessionCatalogTests : IDisposable
         services.AddSingleton<SessionManagerService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
+        services.AddScoped<SessionMessageManagerService>();
         return services.BuildServiceProvider();
     }
 
@@ -62,6 +63,7 @@ public sealed class SessionCatalogTests : IDisposable
         Assert.True(File.Exists(GetMetadataPath(sessionId)));
         var metadata = await ReadMetadataAsync(sessionId);
         Assert.Equal(sessionId, metadata.SessionId);
+        Assert.Equal("", metadata.Parent);
         Assert.Equal("", metadata.SummaryName);
         Assert.Equal("", metadata.Workspace);
         Assert.True(metadata.CreatedAt > 0);
