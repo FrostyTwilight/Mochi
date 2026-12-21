@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
-var outputLock = new object();
+Lock outputLock = new();
 const string AutoRestartStoppedNotice =
     "Backend keeps exiting without any command; automatic restart stopped. Send a command or use :restart.";
 CliOptions options = null!;

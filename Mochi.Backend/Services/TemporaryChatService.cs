@@ -12,7 +12,7 @@ namespace Mochi.Backend.Services
     {
         private readonly ChatClient _chat;
         private readonly GlobalEventService _events;
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly HashSet<Task> _tasks = [];
         private readonly CancellationTokenSource _stopSource = new();
         private bool _disposed;

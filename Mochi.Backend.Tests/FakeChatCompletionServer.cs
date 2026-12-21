@@ -14,6 +14,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly string _title;
+    private readonly Lock _requestBodiesLock = new();
     private int _requestCount;
     private int _failNextRequest;
     private int _failNextRequestWithInputLimit;
@@ -75,7 +76,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             titleProperty.TryGetProperty("enabled", out var enabledProperty) &&
             enabledProperty.ValueKind == JsonValueKind.True;
 
-        lock (RequestBodies)
+        lock (_requestBodiesLock)
         {
             RequestBodies.Add(root.GetRawText());
             AuthorizationHeaders.Add(context.Request.Headers.Authorization.ToString());

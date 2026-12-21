@@ -6,7 +6,7 @@ namespace Mochi.Backend.Services
 {
     internal sealed class BackendOutputService
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private TextWriter? _writer;
         private bool _humanReadable = true;
         private JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };

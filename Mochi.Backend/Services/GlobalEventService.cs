@@ -5,7 +5,7 @@ namespace Mochi.Backend.Services
 {
     internal sealed class GlobalEventService
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly BackendOutputService _output;
         private readonly Queue<GlobalEvent> _events = [];
 
