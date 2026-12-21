@@ -322,8 +322,8 @@ await using (var controller = new BackendController(options))
 `Mochi.Backend.dll`。默认情况下，控制器创建两个匿名管道，并通过
 `MOCHI_BACKEND_INPUT_HANDLE` 和 `MOCHI_BACKEND_OUTPUT_HANDLE` 将管道客户端句柄和
 端点传给 Backend。设置 `PipeName` 可以改用一条双工命名管道：控制器创建管道服务端，
-并以 `MOCHI_BACKEND_PIPE` 启动 Backend；Backend 连接该管道传输所有协议流量。CLI
-通过 `--pipe <name>` 暴露这一选项。双方的 `BackendChannelService` 各自负责通道
+并以 `MOCHI_BACKEND_PIPE` 启动 Backend；Backend 连接该管道传输所有协议流量。
+双方的 `BackendChannelService` 各自负责通道
 建立和协议 I/O，控制器只负责进程生命周期和快照处理。未设置任一通道环境变量而直接
 启动的 Backend 仍使用 stdin/stdout。
 
@@ -338,8 +338,8 @@ await using (var controller = new BackendController(options))
 
 一个 `BackendController` 代表一次 Backend 运行，不能复用：`StartAsync` 只能成功
 一次；在退出、`StopAsync` 或 `DisposeAsync` 之后再次调用会抛出异常。退出或停止后
-如需重启，释放旧控制器，并用相同选项创建新的 `BackendController`。CLI 会自动完成
-这种替换。
+如需重启，释放旧控制器，并用相同选项创建新的 `BackendController`。Client 的
+Session 运行时会在需要时创建新的控制器。
 
 如果命令抛出异常，Backend 会写入错误结果，并继续处理后续命令。响应包含
 `type: "result"`、`ok: 0`，以及带异常类型、消息和堆栈跟踪的 `error` 对象。
@@ -348,54 +348,48 @@ await using (var controller = new BackendController(options))
 会抛出携带该 `BackendError` 的 `BackendCommandException`；控制器和 CLI 会呈现
 它的消息，CLI 还会在消息未包含堆栈时单独输出可用堆栈。
 
-## 手动 CLI
+## CLI
 
-`Mochi.Cli` 是构建在控制器之上的手动测试客户端。在仓库根目录下，以 Backend 工作
-目录交互式运行：
+`Mochi.Cli` 是基于 Agent loop 的对话客户端，通过 `AddMochiClientSessions` 和
+`AddMochiClientAgents` 构建 Session 运行时与 Agent Runner。它读取 Backend 配置
+快照，并以 `AgentRunner.RunAsync` 驱动每个输入提示。
 
 ```powershell
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend
+dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,grep "Summarize this directory"
 ```
 
-每行输入一条 Backend 命令。参数使用 shell 风格引号，因此 JSON 参数可以用单引号
-传入，文本参数可以在双引号内包含空格：
+带提示词时只运行一次 Agent 循环然后退出；结果为 `Completed` 时退出码为 0，其它
+结果退出码为 1。不带提示词时逐行读取 stdin，每个非内置命令的行都是同一 Session 的
+新提示词。新建 Session 的 ID 会打印到 stderr，可以用 `--session <id>` 继续。
+助手文本流式写到 stdout，工具决策和错误写到 stderr。
 
-```text
-> QuerySessions garden notes
-> AddUserText "hello world"
-> SetMetadata '{"SessionId":"...","Parent":"","SummaryName":"...","Workspace":"...","CreatedAt":1}'
-```
+选项包括：
 
-命令结果会以缩进的 JSON 输出，Backend 推送的事件会自动以缩进的 `type: event`
-消息输出。如果带有剩余参数，CLI 只运行一条命令然后退出；不带参数时，它会持续读取
-stdin，直到 EOF 或 `:quit`。已由调用 shell 拆分的参数会原样传递；若要让 CLI 的
-shell 解析器处理，请传入一个带引号的整段命令行字符串。未闭合的引号和末尾反斜杠会
-像 bash 一样从下一行输入继续。使用 Backend 命令 `GetCommands` 列出所有已注册的
-命令。
+- `--backend <apphost>`：Backend 程序路径；
+- `--workdir <dir>`：Backend 工作目录，默认当前目录；
+- `--snapshot <file>`：配置快照，默认 `<workdir>/mochi.backend.conf.json`；
+- `--session <id>`：继续已有 Session；
+- `--tools <names>`：逗号分隔的允许工具，默认不允许工具；
+- `--thinking <effort>`：`low`、`high`、`max` 或 `none`，默认 `low`；
+- `--max-steps <n>`：每个提示词允许的最大模型帧数，默认 32；
+- `--`：后续参数全部作为提示词。
 
-交互模式下，如果 Backend 退出，CLI 会自动重启它。如果 10 秒内 Backend 连续退出
-3 次且期间没有用户命令，自动重启会暂停并打印提示；发送命令或输入 `:restart` 可
-恢复重启。
+允许的工具由 `RunAllowedToolsPolicy` 自动执行。默认 Backend apphost 位于 CLI 构建
+输出旁的 `Mochi.Backend/bin/<configuration>/<tfm>/Mochi.Backend.exe`。
+提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Backend。
 
-每次替换 Backend 时（包括手动 `:restart` 和自动重启），CLI 会先向 stderr 输出
-`Restarting backend...`。
+交互模式的内置命令：
 
-Backend 返回命令错误时，CLI 只打印错误，不会因此重启 Backend。
+- `:new`：下一个提示词创建新 Session；
+- `:session [id]`：显示或切换当前 Session；
+- `:restart`：停止当前 Session 的 Backend，下一个提示词会启动新的 Backend；
+- `:help`：显示帮助；
+- `:quit` / `:exit`：退出。
 
-```powershell
-dotnet run --project Mochi.Cli -- --workdir Mochi.Backend GetBackendStatus
-dotnet run --project Mochi.Cli -- --workdir Mochi.Backend "QuerySessions 'garden notes'"
-```
-
-选项包括 `--backend <apphost>`、`--workdir <dir>`、`--snapshot <file>` 和
-`--pipe <name>`；使用 `--` 结束 CLI 选项。默认 Backend apphost 位于 CLI 构建输出旁
-的 `Mochi.Backend/bin/<configuration>/<tfm>/Mochi.Backend.exe`，默认工作目录为当前
-目录，默认快照为 `<workdir>/mochi.backend.conf.json`。内置命令为 `:restart`、
-`:help` 和 `:quit`。
-
-命令行拆分器支持单引号、双引号（含 `$`、反引号、`"`、`\` 和换行前的反斜杠转义
-规则）、引号外的反斜杠转义、相邻引号片段、空引号参数，以及位于单词开头的 `#`
-注释。它不展开变量、通配符或命令替换，也不实现管道或 `;` 等 shell 运算符。
+Backend 失败会作为 Agent 运行失败打印，不会终止交互式 CLI；下一次提示词仍通过
+Session 运行时打开 Session，必要时自动启动新的 Backend。Backend 退出后的重启由
+Session 运行时处理，不再有单独的自动重启策略。
 
 ## Backend 配置快照
 

@@ -5,8 +5,11 @@ namespace Mochi.Cli
         public string BackendExecutablePath { get; init; } = "";
         public string WorkingDirectory { get; init; } = "";
         public string SnapshotPath { get; init; } = "";
-        public string? PipeName { get; init; }
-        public string? CommandLine { get; init; }
+        public string? SessionId { get; init; }
+        public string[] Tools { get; init; } = [];
+        public string Thinking { get; init; } = "low";
+        public int MaxSteps { get; init; } = 32;
+        public string? Prompt { get; init; }
         public bool ShowHelp { get; init; }
 
         public static CliOptions Parse(string[] args)
@@ -14,8 +17,11 @@ namespace Mochi.Cli
             string? backendPath = null;
             string? workingDirectory = null;
             string? snapshotPath = null;
-            string? pipeName = null;
-            var commandParts = new List<string>();
+            string? sessionId = null;
+            string? tools = null;
+            string? thinking = null;
+            int? maxSteps = null;
+            var promptParts = new List<string>();
             var optionsEnded = false;
 
             for (var i = 0; i < args.Length; i++)
@@ -23,7 +29,7 @@ namespace Mochi.Cli
                 var arg = args[i];
                 if (optionsEnded)
                 {
-                    commandParts.Add(arg);
+                    promptParts.Add(arg);
                     continue;
                 }
 
@@ -44,12 +50,27 @@ namespace Mochi.Cli
                     case "--snapshot":
                         snapshotPath = ReadValue(args, ref i, arg);
                         break;
-                    case "--pipe":
-                        pipeName = ReadValue(args, ref i, arg);
+                    case "--session":
+                        sessionId = ReadValue(args, ref i, arg);
+                        break;
+                    case "--tools":
+                        tools = ReadValue(args, ref i, arg);
+                        break;
+                    case "--thinking":
+                        thinking = ReadValue(args, ref i, arg);
+                        break;
+                    case "--max-steps":
+                        var value = ReadValue(args, ref i, arg);
+                        if (!int.TryParse(value, out var parsed) || parsed <= 0)
+                        {
+                            throw new ArgumentException(
+                                "--max-steps requires a positive integer.");
+                        }
+                        maxSteps = parsed;
                         break;
                     default:
                         optionsEnded = true;
-                        commandParts.Add(arg);
+                        promptParts.Add(arg);
                         break;
                 }
             }
@@ -63,24 +84,25 @@ namespace Mochi.Cli
             var resolvedSnapshotPath = snapshotPath is null
                 ? Path.Combine(resolvedWorkingDirectory, "mochi.backend.conf.json")
                 : Path.GetFullPath(snapshotPath);
+            string[] parsedTools = tools is null
+                ? []
+                : tools.Split(',',
+                    StringSplitOptions.RemoveEmptyEntries |
+                    StringSplitOptions.TrimEntries);
 
             return new CliOptions
             {
                 BackendExecutablePath = resolvedBackendPath,
                 WorkingDirectory = resolvedWorkingDirectory,
                 SnapshotPath = resolvedSnapshotPath,
-                PipeName = pipeName,
-                CommandLine = commandParts.Count == 0
+                SessionId = sessionId,
+                Tools = parsedTools,
+                Thinking = thinking ?? "low",
+                MaxSteps = maxSteps ?? 32,
+                Prompt = promptParts.Count == 0
                     ? null
-                    : commandParts.Count == 1
-                        ? commandParts[0]
-                        : string.Join(' ', commandParts.Select(QuoteArgument))
+                    : string.Join(' ', promptParts)
             };
-        }
-
-        private static string QuoteArgument(string value)
-        {
-            return "'" + value.Replace("'", "'\\''") + "'";
         }
 
         private static string ReadValue(string[] args, ref int index, string option)
