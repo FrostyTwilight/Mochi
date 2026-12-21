@@ -54,6 +54,11 @@ var result = await runner.RunAsync(new AgentRunRequest
 持久化历史。`Instructions` 只在该次运行创建新 Session 时作为 system 消息写入，
 不会重复写入已有 Session。
 
+`AgentRunRequest.BackendProfile` 可以指定运行需要打开或创建 Session 时使用的
+Backend 配置档；为 null 时使用 Session 运行时的默认配置档。已有 Session 绑定的
+Backend 配置档与请求不一致时，运行会失败。传入已有 `SessionDriver` 的
+`RunAsync` 重载不接受 `BackendProfile`，因为配置档已由该 driver 的 Session 决定。
+
 如果宿主已经持有一个 driver，可以直接把它交给运行，不需要重新获取新的 driver：
 
 ```csharp

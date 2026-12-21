@@ -16,9 +16,22 @@ namespace Mochi.Client.Agents
         {
             ValidateRequest(request);
 
-            var driver = request.SessionId is null
-                ? await _runtime.CreateSessionAsync(cancellationToken)
-                : await _runtime.OpenSessionAsync(request.SessionId, cancellationToken);
+            SessionDriver driver;
+            if (request.SessionId is null)
+            {
+                driver = request.BackendProfile is null
+                    ? await _runtime.CreateSessionAsync(cancellationToken)
+                    : await _runtime.CreateSessionAsync(
+                        request.BackendProfile, cancellationToken);
+            }
+            else
+            {
+                driver = request.BackendProfile is null
+                    ? await _runtime.OpenSessionAsync(
+                        request.SessionId, cancellationToken)
+                    : await _runtime.OpenSessionAsync(
+                        request.SessionId, request.BackendProfile, cancellationToken);
+            }
             try
             {
                 var loop = new AgentLoop(driver, request, Guid.NewGuid(),
@@ -38,6 +51,12 @@ namespace Mochi.Client.Agents
         {
             ArgumentNullException.ThrowIfNull(driver);
             ValidateRequest(request);
+            if (request.BackendProfile is not null)
+            {
+                throw new ArgumentException(
+                    "BackendProfile cannot be used with a supplied driver.",
+                    nameof(request));
+            }
             if (request.SessionId is not null &&
                 Guid.Parse(request.SessionId).ToString("N") != driver.SessionId)
             {

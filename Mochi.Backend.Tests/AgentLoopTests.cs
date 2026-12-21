@@ -66,6 +66,81 @@ public sealed class AgentLoopTests
     }
 
     [Fact]
+    public async Task RequestBackendProfileSelectsTheSessionBackend()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var defaultModel =
+            await FakeChatCompletionServer.StartAsync("Default");
+        await using var selectedModel =
+            await FakeChatCompletionServer.StartAsync("Selected");
+        var defaultProfile = CreateProfile(workspace, defaultModel.BaseUrl);
+        var selectedProfile = new BackendProfile
+        {
+            BackendExecutablePath = BackendProcess.ExecutablePath,
+            WorkingDirectory = workspace.Root,
+            SnapshotPath = Path.Combine(workspace.Root, "selected-snapshot.json"),
+            Config = new BackendConfig
+            {
+                DataRoot = workspace.DataRoot,
+                OpenAIEndpointBaseURL = selectedModel.BaseUrl,
+                OpenAIModel = "selected-model"
+            }
+        };
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(defaultProfile, factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "hello",
+            Profile = new AgentProfile(),
+            BackendProfile = selectedProfile
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        Assert.Equal(0, defaultModel.RequestCount);
+        Assert.Equal(1, selectedModel.RequestCount);
+        Assert.Contains("\"model\":\"selected-model\"",
+            selectedModel.RequestBodies[0]);
+        Assert.Equal(1, factory.Created);
+
+        var next = await runner.RunAsync(new AgentRunRequest
+        {
+            SessionId = result.SessionId,
+            Prompt = "again",
+            Profile = new AgentProfile(),
+            BackendProfile = selectedProfile
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, next.Outcome);
+        Assert.Equal(2, selectedModel.RequestCount);
+        Assert.Equal(0, defaultModel.RequestCount);
+        Assert.Equal(1, factory.Created);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runner.RunAsync(new AgentRunRequest
+            {
+                SessionId = result.SessionId,
+                Prompt = "wrong profile",
+                Profile = new AgentProfile(),
+                BackendProfile = defaultProfile
+            }, cancellationToken));
+
+        var driver = await runtime.OpenSessionAsync(
+            result.SessionId, cancellationToken);
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => runner.RunAsync(new AgentRunRequest
+            {
+                Prompt = "driver",
+                Profile = new AgentProfile(),
+                BackendProfile = selectedProfile
+            }, driver, cancellationToken));
+        await driver.DisposeAsync();
+    }
+
+    [Fact]
     public async Task AllowedToolRunsAndItsResultContinuesTheLoop()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

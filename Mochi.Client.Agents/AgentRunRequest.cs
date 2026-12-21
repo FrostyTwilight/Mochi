@@ -1,3 +1,5 @@
+using Mochi.Client.Sessions;
+
 namespace Mochi.Client.Agents
 {
     public sealed class AgentRunRequest
@@ -6,6 +8,13 @@ namespace Mochi.Client.Agents
         /// An existing session to open. When null, the run creates a new session.
         /// </summary>
         public string? SessionId { get; init; }
+
+        /// <summary>
+        /// The backend configuration profile to use when this run has to open or
+        /// create a session. When null, the session runtime's default profile is used.
+        /// A session that is already bound to another profile cannot be reopened with it.
+        /// </summary>
+        public BackendProfile? BackendProfile { get; init; }
 
         public required string Prompt { get; init; }
         public required AgentProfile Profile { get; init; }
