@@ -1,8 +1,10 @@
+using Mochi.Backend.Abstractions;
+
 namespace Mochi.Backend.Services.Tools
 {
     internal static class WorkspacePath
     {
-        public static string GetRoot(string workspace)
+        public static string GetRoot(string workspace, IFileSystem fileSystem)
         {
             if (string.IsNullOrWhiteSpace(workspace))
             {
@@ -16,7 +18,7 @@ namespace Mochi.Backend.Services.Tools
             }
 
             var root = Path.GetFullPath(workspace);
-            if (!Directory.Exists(root))
+            if (!fileSystem.DirectoryExists(root))
             {
                 throw new DirectoryNotFoundException(
                     $"Workspace directory '{root}' does not exist.");
@@ -24,7 +26,8 @@ namespace Mochi.Backend.Services.Tools
             return root;
         }
 
-        public static string Resolve(string workspace, string path)
+        public static string Resolve(string workspace, string path,
+            IFileSystem fileSystem)
         {
             if (string.IsNullOrWhiteSpace(path))
             {
@@ -36,7 +39,7 @@ namespace Mochi.Backend.Services.Tools
                     "Tool paths must be relative to the session workspace.");
             }
 
-            var root = GetRoot(workspace);
+            var root = GetRoot(workspace, fileSystem);
             var fullPath = Path.GetFullPath(Path.Combine(root, path));
             var relativePath = Path.GetRelativePath(root, fullPath);
             if (relativePath == ".." ||

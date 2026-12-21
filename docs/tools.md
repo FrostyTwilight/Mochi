@@ -18,7 +18,8 @@
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
-  `State`。`Workspace` 来自 Session 元数据，可能为空；内置工具的 `State` 为空字符串。
+  `State`，以及 `IFileSystem FileSystem`。`Workspace` 来自 Session 元数据，可能为空；
+  内置工具的 `State` 为空字符串。
 
 通常继承 `ToolBase<TArguments>` 更直接。它使用 `System.Text.Json` 的 Web 命名规则
 把参数对象反序列化为 `TArguments`，构造参数缺失或类型不匹配时抛出 `JsonException`，
@@ -75,6 +76,12 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
   `state`。程序集中没有 `ITool` 类型时，首次加载会失败。
 - `state` 是任意字符串，通过 `ToolContext.State` 原样传给工具，不解释含义。
 - 工具类型必须实现公开的 `ITool`，并具有公共无参数构造函数。
+
+`IFileSystem` 定义在 `Mochi.Backend.Abstractions`，由 `ToolExecutor` 放进
+`ToolContext` 后传给工具。默认实例是 `PhysicalFileSystem`，通过 DI 注册。文件工具
+不直接调用 `System.IO.File` 或 `Directory`，而是使用 `context.FileSystem` 的
+`FileExists`、`DirectoryExists`、`OpenRead`、`ListDirectory` 和递归枚举文件的
+`EnumerateFiles`。
 
 Backend 启动时只读取并复制这份配置，不加载程序集。第一次需要工具定义或执行工具时，
 `ToolCatalog` 才按配置检查文件 SHA-256、加载程序集、找到全部工具类型并创建工具实例。

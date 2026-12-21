@@ -23,5 +23,6 @@ namespace Mochi.Backend.Abstractions
     public sealed record ToolContext(
         string SessionId,
         string Workspace,
-        string State);
+        string State,
+        IFileSystem FileSystem);
 }

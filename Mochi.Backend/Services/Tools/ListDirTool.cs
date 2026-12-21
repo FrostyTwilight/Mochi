@@ -30,18 +30,18 @@ namespace Mochi.Backend.Services.Tools
             ToolContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var path = WorkspacePath.Resolve(context.Workspace, arguments.Path);
-            var directory = new DirectoryInfo(path);
-            if (!directory.Exists)
+            var path = WorkspacePath.Resolve(
+                context.Workspace, arguments.Path, context.FileSystem);
+            if (!context.FileSystem.DirectoryExists(path))
             {
                 throw new DirectoryNotFoundException(
                     $"Directory '{arguments.Path}' was not found.");
             }
 
-            var entries = directory.EnumerateFileSystemInfos()
+            var entries = context.FileSystem.ListDirectory(path)
                 .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(entry => entry.Name, StringComparer.Ordinal)
-                .Select(entry => entry is DirectoryInfo
+                .Select(entry => entry.IsDirectory
                     ? entry.Name + "/"
                     : entry.Name);
             return Task.FromResult(string.Join(Environment.NewLine, entries));

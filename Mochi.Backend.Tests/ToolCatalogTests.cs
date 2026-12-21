@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
@@ -204,6 +205,7 @@ public sealed class ToolCatalogTests : IDisposable
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
         services.AddSingleton<ToolActivation>();
+        services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();
         services.AddSingleton<SessionCatalogService>();

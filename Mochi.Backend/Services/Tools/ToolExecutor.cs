@@ -1,3 +1,4 @@
+using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Messages;
 using System.Text.Json;
@@ -6,7 +7,8 @@ namespace Mochi.Backend.Services.Tools
 {
     internal sealed class ToolExecutor(
         ToolRegistry _registry,
-        SessionMetadataService _metadata)
+        SessionMetadataService _metadata,
+        IFileSystem _fileSystem)
     {
         public async Task<string> ExecuteAsync(Message toolcall,
             CancellationToken cancellationToken = default)
@@ -42,7 +44,8 @@ namespace Mochi.Backend.Services.Tools
 
             var metadata = await _metadata.GetAsync(cancellationToken);
             return await invocation.Tool.ExecuteAsync(document.RootElement,
-                new(metadata.SessionId, metadata.Workspace, invocation.State),
+                new(metadata.SessionId, metadata.Workspace, invocation.State,
+                    _fileSystem),
                 cancellationToken);
         }
     }

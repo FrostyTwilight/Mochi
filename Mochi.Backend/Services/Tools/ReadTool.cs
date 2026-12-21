@@ -29,13 +29,17 @@ namespace Mochi.Backend.Services.Tools
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
-            var path = WorkspacePath.Resolve(context.Workspace, arguments.Path);
-            if (!File.Exists(path))
+            var path = WorkspacePath.Resolve(
+                context.Workspace, arguments.Path, context.FileSystem);
+            if (!context.FileSystem.FileExists(path))
             {
                 throw new FileNotFoundException(
                     $"File '{arguments.Path}' was not found.", path);
             }
-            return await File.ReadAllTextAsync(path, cancellationToken);
+            using var stream = context.FileSystem.OpenRead(path);
+            using var reader = new StreamReader(
+                stream, detectEncodingFromByteOrderMarks: true);
+            return await reader.ReadToEndAsync(cancellationToken);
         }
     }
 }

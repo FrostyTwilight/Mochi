@@ -6,6 +6,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mochi.Backend;
+using Mochi.Backend.Abstractions;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
@@ -56,6 +57,7 @@ builder.Services.AddSingleton<BackendChannelService>();
 builder.Services.AddSingleton<TemporaryChatService>();
 
 builder.Services.AddTools();
+builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();
 builder.Services.AddSingleton<ToolActivation>();
 builder.Services.AddSingleton<ToolCatalog>();
 builder.Services.AddScoped<SessionFileService>();

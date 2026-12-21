@@ -34,19 +34,20 @@ namespace Mochi.Backend.Services.Tools
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
-            var root = WorkspacePath.GetRoot(context.Workspace);
-            var target = WorkspacePath.Resolve(context.Workspace, arguments.Path);
+            var fileSystem = context.FileSystem;
+            var root = WorkspacePath.GetRoot(context.Workspace, fileSystem);
+            var target = WorkspacePath.Resolve(
+                context.Workspace, arguments.Path, fileSystem);
             var regex = new Regex(arguments.Pattern, RegexOptions.CultureInvariant);
 
             IEnumerable<string> files;
-            if (File.Exists(target))
+            if (fileSystem.FileExists(target))
             {
                 files = [target];
             }
-            else if (Directory.Exists(target))
+            else if (fileSystem.DirectoryExists(target))
             {
-                files = Directory.EnumerateFiles(
-                    target, "*", SearchOption.AllDirectories);
+                files = fileSystem.EnumerateFiles(target);
             }
             else
             {
@@ -63,7 +64,9 @@ namespace Mochi.Backend.Services.Tools
                 var fileMatches = new List<string>();
                 var lineNumber = 0;
                 var isBinary = false;
-                using var reader = new StreamReader(file, detectEncodingFromByteOrderMarks: true);
+                using var stream = fileSystem.OpenRead(file);
+                using var reader = new StreamReader(
+                    stream, detectEncodingFromByteOrderMarks: true);
                 while (await reader.ReadLineAsync(cancellationToken) is { } line)
                 {
                     lineNumber++;

@@ -28,6 +28,7 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
         services.AddSingleton<ToolActivation>();
+        services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddScoped<ToolRegistry>();
         services.AddScoped<ToolExecutor>();
         services.AddScoped<ToolcallService>();

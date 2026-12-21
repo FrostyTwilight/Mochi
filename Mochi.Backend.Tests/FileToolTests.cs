@@ -1,5 +1,6 @@
 using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services.Tools;
+using System.Text;
 
 namespace Mochi.Backend.Tests;
 
@@ -7,7 +8,30 @@ public sealed class FileToolTests : IDisposable
 {
     private readonly TestWorkspace _workspace = new();
     private ToolContext Context =>
-        new("session", _workspace.Root, "custom-state");
+        new("session", _workspace.Root, "custom-state", new PhysicalFileSystem());
+
+    [Fact]
+    public async Task FileToolsUseTheFilesystemFromToolContext()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var fileSystem = new FakeFileSystem();
+        var context = new ToolContext(
+            "session", FakeFileSystem.Root, "state", fileSystem);
+        var read = new ReadTool();
+        var listdir = new ListDirTool();
+        var grep = new GrepTool();
+
+        var content = await read.ExecuteAsync(
+            new("notes.txt"), context, cancellationToken);
+        var listing = await listdir.ExecuteAsync(
+            new("."), context, cancellationToken);
+        var matches = await grep.ExecuteAsync(
+            new("hello", "."), context, cancellationToken);
+
+        Assert.Equal("hello\nworld\n", content);
+        Assert.Equal($"notes.txt{Environment.NewLine}sub/", listing);
+        Assert.Equal("notes.txt:1: hello", matches);
+    }
 
     [Fact]
     public void FileReadToolsAreMarkedReadOnly()
@@ -141,6 +165,61 @@ public sealed class FileToolTests : IDisposable
         var path = Path.Combine(_workspace.Root, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
+    }
+
+    private sealed class FakeFileSystem : IFileSystem
+    {
+        public const string Root = @"C:\workspace";
+
+        private readonly Dictionary<string, byte[]> _files =
+            new(StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.Combine(Root, "notes.txt")] = Encoding.UTF8.GetBytes(
+                    "hello\nworld\n"),
+                [Path.Combine(Root, "sub", "match.txt")] = Encoding.UTF8.GetBytes(
+                    "nothing")
+            };
+        private readonly HashSet<string> _directories =
+            new(StringComparer.OrdinalIgnoreCase)
+            {
+                Root,
+                Path.Combine(Root, "sub")
+            };
+
+        public bool FileExists(string path)
+        {
+            return _files.ContainsKey(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return _directories.Contains(path);
+        }
+
+        public Stream OpenRead(string path)
+        {
+            return new MemoryStream(_files[path], writable: false);
+        }
+
+        public IReadOnlyList<FileSystemEntry> ListDirectory(string path)
+        {
+            return [.. _files.Keys
+                .Where(file => Path.GetDirectoryName(file) == path)
+                .Select(file => new FileSystemEntry(
+                    Path.GetFileName(file), IsDirectory: false))
+                .Concat(_directories
+                    .Where(directory => directory != Root &&
+                        Path.GetDirectoryName(directory) == path)
+                    .Select(directory => new FileSystemEntry(
+                        Path.GetFileName(directory), IsDirectory: true)))];
+        }
+
+        public IEnumerable<string> EnumerateFiles(string path)
+        {
+            var prefix = path + Path.DirectorySeparatorChar;
+            return _files.Keys.Where(file =>
+                file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     public void Dispose()
