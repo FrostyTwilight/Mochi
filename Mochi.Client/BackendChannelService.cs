@@ -10,6 +10,8 @@ namespace Mochi.Client
 {
     internal sealed class BackendChannelService
     {
+        private const int PipeBufferSize = 64 * 1024;
+
         private readonly string? _pipeName;
         private readonly SemaphoreSlim _sendGate = new(1, 1);
         private readonly Channel<GlobalEvent> _events = Channel.CreateUnbounded<GlobalEvent>(
@@ -41,7 +43,8 @@ namespace Mochi.Client
             {
                 _pipe = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    PipeBufferSize, PipeBufferSize);
                 startInfo.Environment[BackendProtocol.PipeEnvironmentVariable] = _pipeName;
                 startInfo.Environment.Remove(BackendProtocol.InputHandleEnvironmentVariable);
                 startInfo.Environment.Remove(BackendProtocol.OutputHandleEnvironmentVariable);
@@ -51,9 +54,9 @@ namespace Mochi.Client
             }
 
             _anonymousInput = new AnonymousPipeServerStream(
-                PipeDirection.Out, HandleInheritability.Inheritable);
+                PipeDirection.Out, HandleInheritability.Inheritable, PipeBufferSize);
             _anonymousOutput = new AnonymousPipeServerStream(
-                PipeDirection.In, HandleInheritability.Inheritable);
+                PipeDirection.In, HandleInheritability.Inheritable, PipeBufferSize);
             startInfo.Environment[BackendProtocol.InputHandleEnvironmentVariable] =
                 _anonymousInput.GetClientHandleAsString();
             startInfo.Environment[BackendProtocol.OutputHandleEnvironmentVariable] =
@@ -72,11 +75,11 @@ namespace Mochi.Client
                 input.DisposeLocalCopyOfClientHandle();
                 output.DisposeLocalCopyOfClientHandle();
                 _reader = new StreamReader(output, Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: false, bufferSize: 4096,
+                    detectEncodingFromByteOrderMarks: false, bufferSize: PipeBufferSize,
                     leaveOpen: true);
                 _writer = new StreamWriter(input,
                     new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                    bufferSize: 4096, leaveOpen: true)
+                    bufferSize: PipeBufferSize, leaveOpen: true)
                 {
                     AutoFlush = true
                 };
@@ -86,11 +89,11 @@ namespace Mochi.Client
 
             await WaitForPipeConnectionAsync(process, cancellationToken);
             _reader = new StreamReader(_pipe, Encoding.UTF8,
-                detectEncodingFromByteOrderMarks: false, bufferSize: 4096,
+                detectEncodingFromByteOrderMarks: false, bufferSize: PipeBufferSize,
                 leaveOpen: true);
             _writer = new StreamWriter(_pipe,
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                bufferSize: 4096, leaveOpen: true)
+                bufferSize: PipeBufferSize, leaveOpen: true)
             {
                 AutoFlush = true
             };
