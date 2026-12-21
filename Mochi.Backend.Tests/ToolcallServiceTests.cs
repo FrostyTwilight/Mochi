@@ -18,7 +18,9 @@ public sealed class ToolcallServiceTests : IDisposable
         services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
         services.AddSingleton<BackendOutputService>();
         services.AddSingleton<GlobalEventService>();
+        services.AddSingleton<SessionCatalogService>();
         services.AddScoped<SessionFileService>();
+        services.AddScoped<SessionMetadataService>();
         services.AddScoped<SessionMessageManagerService>();
         services.AddScoped<ToolcallService>();
         return services.BuildServiceProvider();

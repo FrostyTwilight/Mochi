@@ -56,12 +56,14 @@ public sealed class SessionCatalogTests : IDisposable
         Assert.Equal("", metadata.SummaryName);
         Assert.Equal("", metadata.Workspace);
         Assert.True(metadata.CreatedAt > 0);
+        Assert.False(metadata.IsInvalid);
 
         var sessions = await manager.QuerySessionsAsync(cancellationToken: cancellationToken);
         var session = Assert.Single(sessions);
         Assert.Equal(sessionId, session.SessionId);
         Assert.Equal("", session.SummaryName);
         Assert.Equal("", session.Workspace);
+        Assert.False(session.IsInvalid);
     }
 
     [Fact]

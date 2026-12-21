@@ -137,6 +137,17 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             catch (Exception ex)
             {
                 failure = ex;
+                if (InputLimitError.IsExceeded(ex))
+                {
+                    try
+                    {
+                        await _metadata.SetInvalidAsync(true, CancellationToken.None);
+                    }
+                    catch (Exception markException)
+                    {
+                        failure = new AggregateException(failure, markException);
+                    }
+                }
             }
 
             string? finishReason = null;

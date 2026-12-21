@@ -67,6 +67,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public async Task RunFrameAsync(CancellationToken cancellationToken)
         {
             await StopFrameAsync();
+            await _metadata.EnsureValidAsync(cancellationToken);
 
             var chatMessages = await _history.SyncAsync();
             if (chatMessages is null)

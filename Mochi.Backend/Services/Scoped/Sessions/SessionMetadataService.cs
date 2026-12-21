@@ -49,6 +49,40 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
+        public async Task SetInvalidAsync(bool isInvalid,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                var metadata = await GetCoreAsync(cancellationToken);
+                if (metadata.IsInvalid == isInvalid)
+                {
+                    return;
+                }
+
+                metadata.IsInvalid = isInvalid;
+                await SessionMetadataFile.WriteAsync(GetMetadataPath(), metadata,
+                    cancellationToken);
+                await _catalog.UpsertSessionAsync(metadata, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public async Task EnsureValidAsync(CancellationToken cancellationToken = default)
+        {
+            var metadata = await GetAsync(cancellationToken);
+            if (metadata.IsInvalid)
+            {
+                throw new InvalidOperationException(
+                    "The session is invalid because the model input limit was exceeded. " +
+                    "Add a compact message with AddCompactText before continuing.");
+            }
+        }
+
         public async Task<SessionMetadata> SetAsync(SessionMetadata metadata,
             CancellationToken cancellationToken = default)
         {
@@ -65,6 +99,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                 current.SummaryName = metadata.SummaryName;
                 current.Workspace = metadata.Workspace;
+                // IsInvalid is controlled by the backend and cannot be changed this way.
                 await SessionMetadataFile.WriteAsync(GetMetadataPath(), current,
                     cancellationToken);
                 await _catalog.UpsertSessionAsync(current, cancellationToken);

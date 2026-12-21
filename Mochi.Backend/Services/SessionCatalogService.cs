@@ -16,7 +16,7 @@ namespace Mochi.Backend.Services
     {
         // The catalog is derived from metadata.json, so a schema change discards it.
         // Sessions repopulate their entries when they are opened or their metadata is updated.
-        private const string CatalogSchemaVersion = "2";
+        private const string CatalogSchemaVersion = "3";
 
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
@@ -59,6 +59,7 @@ namespace Mochi.Backend.Services
                     entry.SummaryName = metadata.SummaryName;
                     entry.Workspace = metadata.Workspace;
                     entry.CreatedAt = metadata.CreatedAt;
+                    entry.IsInvalid = metadata.IsInvalid;
                 }
             }, cancellationToken);
         }

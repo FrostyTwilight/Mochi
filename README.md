@@ -26,7 +26,8 @@ Every opened or created session has a `<data>/sessions/<session-id>/metadata.jso
   "SessionId": "32-character-guid",
   "SummaryName": "Garden planning",
   "Workspace": "D:\\projects\\garden",
-  "CreatedAt": 1766230000000
+  "CreatedAt": 1766230000000,
+  "IsInvalid": false
 }
 ```
 
@@ -42,11 +43,18 @@ next request asks for it again.
 changed through `SetMetadata`; the backend does not infer it from the process
 working directory.
 
+`IsInvalid` starts false. If the model rejects a `RunFrame` or `UserAsk` request
+because the input exceeds its limit, the backend still reports the failure as a
+`ChatFrameFailed` event and sets `IsInvalid` to true. While it is true,
+`RunFrame` and `UserAsk` fail locally without calling the model. `AddCompactText`
+appends a `Compact` message and clears `IsInvalid`, allowing subsequent frames to
+continue. `SetMetadata` cannot change `IsInvalid`.
+
 The session table is stored in `<data>/sessions.db` (SQLite, table `Sessions`)
-and contains every session's `SessionId`, `SummaryName`, `Workspace`, and
-`CreatedAt`. Entries are added or updated when sessions are created, opened, or
-their metadata is changed through the backend. When the table's schema changes,
-it is discarded and entries are repopulated as sessions are opened.
+and contains every session's `SessionId`, `SummaryName`, `Workspace`, `CreatedAt`,
+and `IsInvalid`. Entries are added or updated when sessions are created, opened,
+or their metadata is changed through the backend. When the table's schema
+changes, it is discarded and entries are repopulated as sessions are opened.
 
 Use the `QuerySessions` command to query the table. It reads only the database
 and does not scan or reconcile `metadata.json` files on disk. With no arguments
@@ -64,7 +72,8 @@ garden
 Use `GetMetadata` to read the metadata of the currently open session, and
 `SetMetadata` to write a metadata object returned by `GetMetadata` after changing
 its `SummaryName` or `Workspace`. `SessionId` and `CreatedAt` are immutable. Both
-commands return the resulting metadata.
+commands return the resulting metadata. `IsInvalid` is controlled by the backend
+and is also immutable through `SetMetadata`.
 
 Use `GetSessionMetadata` with a session ID to read another session's metadata
 without opening or locking it. This leaves the currently open session unchanged
@@ -74,7 +83,7 @@ and also works when no session is open.
 GetMetadata
 <blank line>
 SetMetadata
-{"SessionId":"32-character-guid","SummaryName":"Garden planning","Workspace":"D:\\projects\\garden","CreatedAt":1766230000000}
+{"SessionId":"32-character-guid","SummaryName":"Garden planning","Workspace":"D:\\projects\\garden","CreatedAt":1766230000000,"IsInvalid":false}
 <blank line>
 GetSessionMetadata
 32-character-guid

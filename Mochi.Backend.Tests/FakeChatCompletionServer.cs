@@ -16,6 +16,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private readonly string _title;
     private int _requestCount;
     private int _failNextRequest;
+    private int _failNextRequestWithInputLimit;
     private string? _nextToolCallId;
 
     private FakeChatCompletionServer(WebApplication app, string title)
@@ -35,6 +36,11 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public void FailNextRequest()
     {
         Interlocked.Exchange(ref _failNextRequest, 1);
+    }
+
+    public void FailNextRequestWithInputLimit()
+    {
+        Interlocked.Exchange(ref _failNextRequestWithInputLimit, 1);
     }
 
     public void ReturnToolCallOnce(string toolCallId)
@@ -85,6 +91,16 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(
                 """{"error":{"message":"Simulated chat failure."}}""",
+                context.RequestAborted);
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _failNextRequestWithInputLimit, 0) != 0)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                """{"error":{"message":"This model's maximum context length is 131072 tokens. However, you requested 131080 tokens (131080 in the messages, 0 in the completion).","type":"invalid_request_error","param":null,"code":"context_length_exceeded"}}""",
                 context.RequestAborted);
             return;
         }

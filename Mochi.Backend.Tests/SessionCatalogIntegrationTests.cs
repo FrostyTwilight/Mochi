@@ -112,6 +112,8 @@ public sealed class SessionCatalogIntegrationTests
                 (int)Message.MessageKind.Assistant);
         Assert.Equal(MessageFinishReasons.Failed,
             failedAssistant.GetProperty("FinishReason").GetString());
+        Assert.False((await backend.SendAsync("GetMetadata"))
+            .GetProperty("result").GetProperty("IsInvalid").GetBoolean());
 
         Assert.Equal(1, (await backend.SendAsync("UserAsk", "retry"))
             .GetProperty("ok").GetInt32());

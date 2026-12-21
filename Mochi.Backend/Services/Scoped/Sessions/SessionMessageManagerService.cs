@@ -18,24 +18,25 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly IOptions<MochiConfig> _options;
         private readonly SessionFileService _file;
         private readonly GlobalEventService _events;
+        private readonly SessionMetadataService _metadata;
         private readonly AsyncMessageContext<MessageContext> _database;
 
         private readonly Stopwatch _autoRefresh = new();
         public SessionMessageManagerService(SessionFileService file,
             IOptions<MochiConfig> _options,
-            GlobalEventService events)
+            GlobalEventService events,
+            SessionMetadataService metadata)
         {
             _file = file;
             this._options = _options;
             _events = events;
+            _metadata = metadata;
 
             var dbPath = file.GetFullPath("messages.db");
             var connectionString = new SqliteConnectionStringBuilder
             {
                 DataSource = dbPath,
-                // The context lives for the whole session, so pooling would only
-                // keep the database file open after the session has been closed.
-                Pooling = false
+                Pooling = true
             }.ToString();
             var options = new DbContextOptionsBuilder<MessageContext>()
                 .UseSqlite(connectionString)
@@ -88,9 +89,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public string SessionId => _file.SessionId;
 
-        public Task AppendMessageAsync(Message msg)
+        public async Task AppendMessageAsync(Message msg)
         {
-            return _database.InvokeAsync(database =>
+            await _database.InvokeAsync(database =>
             {
                 FlushMessageChunks(database);
 
@@ -113,6 +114,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     Message = msg
                 });
             });
+            if (msg.Kind == Message.MessageKind.Compact)
+            {
+                await _metadata.SetInvalidAsync(false);
+            }
         }
 
         public Task AppendMessageChunkAsync(MessageContentChunk chunk)
@@ -268,6 +273,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         async ValueTask IAsyncDisposable.DisposeAsync()
         {
             await _database.DisposeAsync();
+            // A backend has at most one open session, so clearing all pools only
+            // releases this session's pooled connections when the scope closes.
+            SqliteConnection.ClearAllPools();
         }
     }
 }
