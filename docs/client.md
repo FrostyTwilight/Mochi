@@ -1,0 +1,85 @@
+# Client Session 运行时
+
+`Mochi.Client.Sessions` 管理一个 Client 拥有的 Backend 进程池，执行
+[架构文档](architecture.md)中的 Session 与 Backend 绑定规则。它为每个 Session
+提供一个独占的 `SessionDriver`，由该 driver 发送会话命令并读取路由后的全局事件。
+
+## 注册与解析
+
+在 `IServiceCollection` 上调用 `AddMochiClientSessions`：
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Mochi.Client.Sessions;
+using Mochi.Protocol.Backend;
+
+services.AddMochiClientSessions(options =>
+{
+    options.DefaultProfile = new BackendProfile
+    {
+        BackendExecutablePath = @"D:\apps\Mochi.Backend.exe",
+        WorkingDirectory = @"D:\work",
+        SnapshotPath = @"D:\work\mochi.backend.conf.json",
+        Config = new BackendConfig
+        {
+            DataRoot = @"D:\work\data",
+            OpenAIEndpointBaseURL = "http://127.0.0.1:8080",
+            OpenAIModel = "deepseek-flash"
+        }
+    };
+});
+```
+
+然后从容器解析 `ISessionRuntime`：
+
+```csharp
+var runtime = provider.GetRequiredService<ISessionRuntime>();
+await using var driver = await runtime.CreateSessionAsync(cancellationToken);
+
+await driver.SendAsync<object?>("UserAsk", ["hello"], cancellationToken);
+await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
+{
+    // 这里只包含当前 Session 的事件。
+}
+```
+
+`BackendConfig` 是 Backend 启动时读取的完整配置。运行时在每次启动 Backend 前用
+`BackendSnapshotService` 将它写入 `SnapshotPath`。`IBackendFactory` 是创建
+`BackendController` 的扩展点，可以在注册后替换默认实现。
+
+## 分配规则
+
+- `OpenSessionAsync` 优先使用该 Session 已绑定的 Backend，即使它已经是 hot。
+  请求显式指定了不兼容的 `BackendProfile` 时会失败，不会悄悄沿用旧配置。
+- 没有绑定时，运行时选择同一配置档中 cold、没有 driver 的 Backend。如果它仍绑定
+  在另一个 Session 上，先解除旧绑定，再通过 `OpenSession` 打开目标 Session。
+  打开失败时目标 Session 不绑定，Backend 保持空闲、cold，可以继续分配。
+- 找不到可复用的 Backend 时启动新的 Backend，再打开或创建 Session。
+- hot Backend 不会分配给另一个 Session。`CreateSessionAsync` 也不能复用 hot
+  Backend；原 Session 再次 `OpenSessionAsync` 时仍直接复用它的 hot Backend。
+- 配置档按后端程序路径、工作目录、完整的 `BackendConfig` 内容以及当前
+  `MOCHI_BACKEND_API_KEY` 区分。配置档不同就不能互相复用。
+- 每个 Backend 进程对应新的 `BackendController`。Backend 退出或通信中断后，其
+  Session 绑定被移除；下一次打开这个 Session 会启动新的 Backend 并从持久化数据
+  恢复。
+
+## Driver 与生命周期
+
+`SessionDriver` 是 Session 的唯一驱动者。存在 driver 时，同一 Session 的
+`OpenSessionAsync` 和 `StopSessionAsync` 会抛出 `InvalidOperationException`。
+driver 的 `SendAsync` 与 `BackendController.SendAsync` 参数一致；它的
+`Events` 只交付 `SessionId` 等于该 Session 的事件。
+
+释放 driver 只放弃驱动权，不停止 Backend：Backend 仍绑定原 Session，cold 时可由
+运行时复用，hot 时只能继续服务原 Session。要停止 Backend 并解除绑定，请在 driver
+释放后调用 `StopSessionAsync`。释放 `ISessionRuntime` 会停止所有 Backend。
+
+Backend 退出会使 driver 失效、结束它的事件流并移除绑定，之后不能再用该 driver
+发送命令。driver 正在执行的发送完成并被等待后，释放才会真正归还驱动权；因此
+Backend 不会在仍有命令在途时被复用。`SendAsync` 的取消令牌沿用
+`BackendController` 的语义：取消会停止该 Backend。停止一次对话帧应发送
+`StopFrame`，不要取消 driver 的命令。
+
+事件由运行时从每个 Backend 的 `GlobalEvents` 唯一读取并按事件自己的 `SessionId`
+路由。复用 cold Backend 后，队列里属于旧 Session 或不属于当前绑定的事件会被丢弃，
+不会交给新 driver。

@@ -107,4 +107,4 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 Backend 目前已经保证同一时刻至多加载一个会话：`OpenSession` 释放旧会话作用域后再打开新会话，会话目录由操作系统文件锁独占。会话作用域、增量模型上下文和流式对话任务都是按会话建立的，事件也带有会话 ID。
 
-`BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 在进程退出后会创建新控制器。Client 侧尚未实现 Backend 池和上面的分配规则；Backend 已维护 `IsHot` 状态并拒绝 hot 状态下的 `OpenSession`/`CreateSession`，Client 仍需在分配 Backend 时按冷热规则选择实例。
+`BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 在进程退出后会创建新控制器。Client 侧的 Session 运行时实现了上面的 Backend 池、会话绑定、冷热选择和事件路由，并通过 session driver 保证同一 Session 只有一个命令发送者。运行时通过 `AddMochiClientSessions` 注册，详见 [Client Session 运行时](client.md)。

@@ -1,0 +1,125 @@
+using Mochi.Protocol.Events;
+using System.Threading.Channels;
+
+namespace Mochi.Client.Sessions
+{
+    /// <summary>
+    /// The single owner allowed to send commands for a session and receive its events.
+    /// Disposing the driver releases that role but leaves the backend bound to the session.
+    /// </summary>
+    public sealed class SessionDriver : IAsyncDisposable
+    {
+        private readonly Lock _gate = new();
+        private readonly BackendController _controller;
+        private readonly SessionRuntime _runtime;
+        private readonly Channel<GlobalEvent> _events =
+            Channel.CreateUnbounded<GlobalEvent>(new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                AllowSynchronousContinuations = false
+            });
+        private bool _accepting = true;
+        private int _activeSends;
+        private TaskCompletionSource? _sendsDrained;
+        private Task? _disposeTask;
+
+        internal SessionDriver(BackendController controller, SessionRuntime runtime,
+            string sessionId)
+        {
+            _controller = controller;
+            _runtime = runtime;
+            SessionId = sessionId;
+        }
+
+        public string SessionId { get; }
+
+        public ChannelReader<GlobalEvent> Events => _events.Reader;
+
+        public Task<T> SendAsync<T>(string command,
+            CancellationToken cancellationToken = default)
+        {
+            return SendAsync<T>(command, [], cancellationToken);
+        }
+
+        public async Task<T> SendAsync<T>(string command, string[] args,
+            CancellationToken cancellationToken = default)
+        {
+            lock (_gate)
+            {
+                if (!_accepting)
+                {
+                    throw new InvalidOperationException(
+                        "The session driver is no longer active.");
+                }
+                _activeSends++;
+            }
+
+            try
+            {
+                return await _controller.SendAsync<T>(
+                    command, args, cancellationToken);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _activeSends--;
+                    if (_activeSends == 0)
+                    {
+                        _sendsDrained?.TrySetResult();
+                    }
+                }
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Task task;
+            lock (_gate)
+            {
+                if (_disposeTask is null)
+                {
+                    _accepting = false;
+                    _disposeTask = _activeSends == 0
+                        ? Release()
+                        : WaitAndReleaseAsync(
+                            (_sendsDrained ??=
+                                new TaskCompletionSource(
+                                    TaskCreationOptions.RunContinuationsAsynchronously))
+                            .Task);
+                }
+                task = _disposeTask;
+            }
+
+            return new ValueTask(task);
+        }
+
+        internal void Publish(GlobalEvent ev)
+        {
+            _events.Writer.TryWrite(ev);
+        }
+
+        internal void Invalidate(Exception? error = null)
+        {
+            lock (_gate)
+            {
+                _accepting = false;
+            }
+            _events.Writer.TryComplete(error);
+        }
+
+        private Task Release()
+        {
+            _runtime.ReleaseDriver(this);
+            _events.Writer.TryComplete();
+            return Task.CompletedTask;
+        }
+
+        private async Task WaitAndReleaseAsync(Task sendsDrained)
+        {
+            await sendsDrained;
+            await Release();
+        }
+    }
+}
