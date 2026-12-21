@@ -6,7 +6,7 @@
 ## 已确定的语义
 
 - **每个 Session 单运行。** 一次 `RunAsync` 在整次运行期间持有该 Session 的
-  `SessionDriver`，同一 Session 的第二个运行会在打开 driver 时失败。`RunId` 只在
+`SessionDriver`，同一 Session 的第二个运行会等待前一个 driver 释放。`RunId` 只在
   Agent 内部生成并随 `AgentEvent`、`AgentRunResult` 传递，不进入协议；本轮不支持
   排队运行、steering 或协议级运行关联。对于同一个 Session，hot 的 SessionDriver
   可以在一次运行结束后继续交给下一次运行复用；同一个 driver 同时只允许一个运行。
@@ -56,7 +56,8 @@ var result = await runner.RunAsync(new AgentRunRequest
 
 `AgentRunRequest.BackendProfile` 可以指定运行需要打开或创建 Session 时使用的
 Backend 配置档；为 null 时使用 Session 运行时的默认配置档。已有 Session 绑定的
-Backend 配置档与请求不一致时，运行会失败。传入已有 `SessionDriver` 的
+Backend 配置档与请求不一致时，运行时会停止旧 Backend 并以请求的配置档重启，再从
+持久化数据打开同一个 Session。传入已有 `SessionDriver` 的
 `RunAsync` 重载不接受 `BackendProfile`，因为配置档已由该 driver 的 Session 决定。
 
 如果宿主已经持有一个 driver，可以直接把它交给运行，不需要重新获取新的 driver：
@@ -68,9 +69,9 @@ var second = await runner.RunAsync(request2, driver, cancellationToken);
 ```
 
 这条路径不会在运行结束后释放 driver，也不添加 `Instructions`（已有 Session 的
-历史由宿主负责）。同一个 driver 上的第二次并发运行会失败；正常完成或失败后可以
-继续复用，取消会停止并使其失效。宿主负责最终释放 driver 或调用
-`SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
+历史由宿主负责）。宿主使用完 driver 后应立即释放；同一个 driver 上的第二次并发
+运行会失败，正常完成或失败后可以顺序复用，取消会停止并使其失效。宿主负责最终释放
+driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 `SessionRuntimeOptions.BackendInactivityTimeout` 后被运行时回收；此时旧 driver
 失效，之后需要重新通过 Session 运行时获取 driver。
 

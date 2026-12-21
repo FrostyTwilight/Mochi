@@ -73,6 +73,7 @@ namespace Mochi.Client.Sessions
             {
                 lock (_stateLock)
                 {
+                    // A backend with an active driver is never reusable, even when cold.
                     if (entry.Removed || entry.ProfileKey != profileKey ||
                         entry.Driver is not null)
                     {

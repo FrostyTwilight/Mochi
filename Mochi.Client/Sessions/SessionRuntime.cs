@@ -44,17 +44,52 @@ namespace Mochi.Client.Sessions
             _backendCleanupLoop = CleanupInactiveBackendsLoopAsync();
         }
 
-        public Task<SessionDriver> OpenSessionAsync(string sessionId,
+        public async Task<SessionDriver> OpenSessionAsync(string sessionId,
             CancellationToken cancellationToken = default)
         {
-            return OpenSessionCoreAsync(sessionId, null, cancellationToken);
+            return (await OpenSessionCoreAsync(
+                sessionId, null, Timeout.InfiniteTimeSpan, cancellationToken))!;
         }
 
-        public Task<SessionDriver> OpenSessionAsync(string sessionId,
+        public async Task<SessionDriver> OpenSessionAsync(string sessionId,
             BackendProfile profile, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(profile);
-            return OpenSessionCoreAsync(sessionId, profile, cancellationToken);
+            return (await OpenSessionCoreAsync(
+                sessionId, profile, Timeout.InfiniteTimeSpan, cancellationToken))!;
+        }
+
+        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            return OpenSessionCoreAsync(
+                sessionId, null, TimeSpan.Zero, cancellationToken);
+        }
+
+        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
+            TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            ValidateTimeout(timeout);
+            return OpenSessionCoreAsync(
+                sessionId, null, timeout, cancellationToken);
+        }
+
+        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
+            BackendProfile profile, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(profile);
+            return OpenSessionCoreAsync(
+                sessionId, profile, TimeSpan.Zero, cancellationToken);
+        }
+
+        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
+            BackendProfile profile, TimeSpan timeout,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(profile);
+            ValidateTimeout(timeout);
+            return OpenSessionCoreAsync(
+                sessionId, profile, timeout, cancellationToken);
         }
 
         public Task<SessionDriver> CreateSessionAsync(
@@ -73,18 +108,70 @@ namespace Mochi.Client.Sessions
         public async Task StopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default)
         {
+            await StopSessionCoreAsync(
+                sessionId, Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        public Task<bool> TryStopSessionAsync(string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            return StopSessionCoreAsync(
+                sessionId, TimeSpan.Zero, cancellationToken);
+        }
+
+        public Task<bool> TryStopSessionAsync(string sessionId,
+            TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            ValidateTimeout(timeout);
+            return StopSessionCoreAsync(
+                sessionId, timeout, cancellationToken);
+        }
+
+        private async Task<bool> StopSessionCoreAsync(string sessionId,
+            TimeSpan waitTimeout, CancellationToken cancellationToken)
+        {
             var normalizedSessionId =
                 SessionIdentity.NormalizeSessionId(sessionId);
-            await _gate.WaitAsync(cancellationToken);
-            try
+            var deadline = GetDeadline(waitTimeout);
+            while (true)
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                await _pool.StopSessionAsync(
-                    normalizedSessionId, cancellationToken);
-            }
-            finally
-            {
-                _gate.Release();
+                SessionDriver? driverToWait = null;
+                await _gate.WaitAsync(cancellationToken);
+                try
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    var bound = _pool.GetBinding(normalizedSessionId);
+                    if (bound is not null && !bound.Controller.IsRunning)
+                    {
+                        await _pool.DiscardEntryAsync(bound);
+                        bound = null;
+                    }
+
+                    if (bound?.Driver is not null)
+                    {
+                        if (waitTimeout == TimeSpan.Zero)
+                        {
+                            return false;
+                        }
+                        driverToWait = bound.Driver;
+                    }
+                    else
+                    {
+                        await _pool.StopSessionAsync(
+                            normalizedSessionId, cancellationToken);
+                        return true;
+                    }
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+
+                if (!await WaitForDriverReleaseAsync(
+                    driverToWait!, deadline, cancellationToken))
+                {
+                    return false;
+                }
             }
         }
 
@@ -146,83 +233,153 @@ namespace Mochi.Client.Sessions
             _pool.ReleaseDriver(driver);
         }
 
-        private async Task<SessionDriver> OpenSessionCoreAsync(string sessionId,
-            BackendProfile? profile, CancellationToken cancellationToken)
+        private async Task<SessionDriver?> OpenSessionCoreAsync(string sessionId,
+            BackendProfile? profile, TimeSpan waitTimeout,
+            CancellationToken cancellationToken)
         {
             var normalizedSessionId =
                 SessionIdentity.NormalizeSessionId(sessionId);
-            await _gate.WaitAsync(cancellationToken);
-            try
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+            var targetProfile = profile ?? _defaultProfile;
+            var targetProfileKey = targetProfile is null
+                ? null
+                : SessionIdentity.GetProfileKey(targetProfile);
+            var deadline = GetDeadline(waitTimeout);
 
-                var requestedProfileKey = profile is null
-                    ? null
-                    : SessionIdentity.GetProfileKey(profile);
-                var bound = _pool.GetBinding(normalizedSessionId);
-                if (bound is not null)
+            while (true)
+            {
+                SessionDriver? driverToWait = null;
+                await _gate.WaitAsync(cancellationToken);
+                try
                 {
-                    if (!bound.Controller.IsRunning)
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+
+                    var bound = _pool.GetBinding(normalizedSessionId);
+                    if (bound is not null && !bound.Controller.IsRunning)
                     {
                         await _pool.DiscardEntryAsync(bound);
+                        bound = null;
+                    }
+
+                    if (bound?.Driver is not null)
+                    {
+                        if (waitTimeout == TimeSpan.Zero)
+                        {
+                            return null;
+                        }
+                        driverToWait = bound.Driver;
                     }
                     else
                     {
-                        if (bound.Driver is not null)
+                        if (bound is not null)
+                        {
+                            if (targetProfileKey is null ||
+                                targetProfileKey == bound.ProfileKey)
+                            {
+                                return _pool.BindSession(
+                                    bound, normalizedSessionId, this);
+                            }
+                            await _pool.StopSessionAsync(
+                                normalizedSessionId, cancellationToken);
+                        }
+
+                        if (targetProfile is null)
                         {
                             throw new InvalidOperationException(
-                                $"Session '{normalizedSessionId}' already has an active driver.");
+                                "No default backend profile is configured.");
                         }
-                        if (requestedProfileKey is not null &&
-                            requestedProfileKey != bound.ProfileKey)
-                        {
-                            throw new InvalidOperationException(
-                                $"Session '{normalizedSessionId}' is already bound to " +
-                                "a backend with a different configuration.");
-                        }
-                        return _pool.BindSession(
-                            bound, normalizedSessionId, this);
+                        return await OpenSessionOnBackendAsync(
+                            normalizedSessionId,
+                            targetProfile,
+                            targetProfileKey!,
+                            cancellationToken);
                     }
                 }
-
-                await _pool.WaitForPendingCleanupsAsync(cancellationToken);
-                var targetProfile = profile ?? _defaultProfile
-                    ?? throw new InvalidOperationException(
-                        "No default backend profile is configured.");
-                var profileKey = requestedProfileKey ??
-                    SessionIdentity.GetProfileKey(targetProfile);
-                var entry = await _pool.FindColdBackendAsync(
-                    profileKey, cancellationToken);
-                if (entry is null)
+                finally
                 {
-                    entry = await _pool.StartBackendAsync(
-                        targetProfile, profileKey, cancellationToken);
-                }
-                else
-                {
-                    _pool.DetachCurrentSession(entry);
+                    _gate.Release();
                 }
 
-                try
+                if (!await WaitForDriverReleaseAsync(
+                    driverToWait!, deadline, cancellationToken))
                 {
-                    entry.Touch();
-                    await entry.Controller.SendAsync<string>(
-                        "OpenSession", [normalizedSessionId], cancellationToken);
+                    return null;
                 }
-                catch (Exception)
-                    when (entry.Removed || !entry.Controller.IsRunning)
-                {
-                    await _pool.DiscardEntryAsync(entry);
-                    throw;
-                }
-
-                return _pool.BindSession(
-                    entry, normalizedSessionId, this);
             }
-            finally
+        }
+
+        private DateTimeOffset? GetDeadline(TimeSpan timeout)
+        {
+            return timeout == Timeout.InfiniteTimeSpan
+                ? null
+                : _timeProvider.GetUtcNow() + timeout;
+        }
+
+        private async Task<bool> WaitForDriverReleaseAsync(SessionDriver driver,
+            DateTimeOffset? deadline, CancellationToken cancellationToken)
+        {
+            if (deadline is null)
             {
-                _gate.Release();
+                await driver.WaitForReleaseAsync(cancellationToken);
+                return true;
             }
+
+            var remaining = deadline.Value - _timeProvider.GetUtcNow();
+            if (remaining <= TimeSpan.Zero)
+            {
+                return false;
+            }
+            try
+            {
+                await driver.WaitForReleaseAsync(cancellationToken)
+                    .WaitAsync(remaining, _timeProvider, cancellationToken);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
+
+        private static void ValidateTimeout(TimeSpan timeout)
+        {
+            if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(timeout), "The timeout must not be negative.");
+            }
+        }
+
+        private async Task<SessionDriver> OpenSessionOnBackendAsync(
+            string sessionId, BackendProfile targetProfile, string profileKey,
+            CancellationToken cancellationToken)
+        {
+            await _pool.WaitForPendingCleanupsAsync(cancellationToken);
+            var entry = await _pool.FindColdBackendAsync(
+                profileKey, cancellationToken);
+            if (entry is null)
+            {
+                entry = await _pool.StartBackendAsync(
+                    targetProfile, profileKey, cancellationToken);
+            }
+            else
+            {
+                _pool.DetachCurrentSession(entry);
+            }
+
+            try
+            {
+                entry.Touch();
+                await entry.Controller.SendAsync<string>(
+                    "OpenSession", [sessionId], cancellationToken);
+            }
+            catch (Exception)
+                when (entry.Removed || !entry.Controller.IsRunning)
+            {
+                await _pool.DiscardEntryAsync(entry);
+                throw;
+            }
+
+            return _pool.BindSession(entry, sessionId, this);
         }
 
         private async Task<SessionDriver> CreateSessionCoreAsync(

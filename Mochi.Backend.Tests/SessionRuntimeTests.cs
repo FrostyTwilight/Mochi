@@ -68,6 +68,32 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
+    public async Task ColdBackendWithAnActiveDriverIsNotReusedForAnotherSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(CreateProfile(workspace), factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var first = await runtime.CreateSessionAsync(cancellationToken);
+        await first.SendAsync<long>("AddUserText", ["kept cold"], cancellationToken);
+        var status = await first.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+        Assert.False(status.IsHot);
+
+        var second = await runtime.CreateSessionAsync(cancellationToken);
+
+        Assert.Equal(2, factory.Created);
+        Assert.NotEqual(first.SessionId, second.SessionId);
+        var firstStatus = await first.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+        Assert.Equal(first.SessionId, firstStatus.SessionId);
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+    }
+
+    [Fact]
     public async Task HotBackendIsOnlyUsedByItsBoundSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -126,7 +152,7 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
-    public async Task OnlyOneDriverCanOwnASession()
+    public async Task DriverContentionWaitsForRelease()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -135,22 +161,72 @@ public sealed class SessionRuntimeTests
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
         var first = await runtime.CreateSessionAsync(cancellationToken);
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => runtime.OpenSessionAsync(first.SessionId, cancellationToken));
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => runtime.StopSessionAsync(first.SessionId, cancellationToken));
+        var waitingOpen = runtime.OpenSessionAsync(
+            first.SessionId, cancellationToken);
+        Assert.Null(await runtime.TryOpenSessionAsync(
+            first.SessionId, cancellationToken));
+        Assert.False(await runtime.TryStopSessionAsync(
+            first.SessionId, cancellationToken));
+        await Task.Delay(50, cancellationToken);
+        Assert.False(waitingOpen.IsCompleted);
 
         await first.DisposeAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => first.SendAsync<BackendStatus>(
                 "GetBackendStatus", cancellationToken));
 
-        await using var second = await runtime.OpenSessionAsync(
-            first.SessionId, cancellationToken);
+        var second = await waitingOpen;
         Assert.Equal(1, factory.Created);
         var status = await second.SendAsync<BackendStatus>(
             "GetBackendStatus", cancellationToken);
         Assert.Equal(first.SessionId, status.SessionId);
+
+        var waitingStop = runtime.StopSessionAsync(
+            first.SessionId, cancellationToken);
+        await Task.Delay(50, cancellationToken);
+        Assert.False(waitingStop.IsCompleted);
+
+        await second.DisposeAsync();
+        await waitingStop;
+        await using var third = await runtime.OpenSessionAsync(
+            first.SessionId, cancellationToken);
+        Assert.Equal(2, factory.Created);
+    }
+
+    [Fact]
+    public async Task TryApisWaitUpToTheRequestedTimeout()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(CreateProfile(workspace), factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var first = await runtime.CreateSessionAsync(cancellationToken);
+        Assert.Null(await runtime.TryOpenSessionAsync(
+            first.SessionId, TimeSpan.FromMilliseconds(60), cancellationToken));
+        Assert.False(await runtime.TryStopSessionAsync(
+            first.SessionId, TimeSpan.FromMilliseconds(60), cancellationToken));
+
+        var waitingOpen = runtime.TryOpenSessionAsync(
+            first.SessionId, TimeSpan.FromSeconds(5), cancellationToken);
+        await Task.Delay(50, cancellationToken);
+        Assert.False(waitingOpen.IsCompleted);
+        await first.DisposeAsync();
+        var second = await waitingOpen;
+        Assert.NotNull(second);
+        Assert.Equal(1, factory.Created);
+
+        var waitingStop = runtime.TryStopSessionAsync(
+            first.SessionId, TimeSpan.FromSeconds(5), cancellationToken);
+        await Task.Delay(50, cancellationToken);
+        Assert.False(waitingStop.IsCompleted);
+        await second!.DisposeAsync();
+        Assert.True(await waitingStop);
+
+        await using var third = await runtime.OpenSessionAsync(
+            first.SessionId, cancellationToken);
+        Assert.Equal(2, factory.Created);
     }
 
     [Fact]

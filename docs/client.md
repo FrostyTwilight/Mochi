@@ -50,13 +50,24 @@ await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
 ## 分配规则
 
 - `OpenSessionAsync` 优先使用该 Session 已绑定的 Backend，即使它已经是 hot。
-  请求显式指定了不兼容的 `BackendProfile` 时会失败，不会悄悄沿用旧配置。
-- 没有绑定时，运行时选择同一配置档中 cold、没有 driver 的 Backend。如果它仍绑定
+  如果请求的有效配置档（显式 `BackendProfile`，否则默认配置档）与绑定不同，运行时
+  会停止原 Backend，再使用请求的配置档启动或选择一个 Backend 重新打开该 Session。
+  必须停止旧 Backend 才能释放它持有的 Session 文件锁。
+- 同一个 Session 已有 driver 时，`OpenSessionAsync` 和 `StopSessionAsync` 会等待该
+  driver 释放后再继续，不会抢走正在使用的 Session；等待期间不阻塞其它 Session 的
+  分配。driver 使用完应立即 `DisposeAsync`。
+- `TryOpenSessionAsync` 在 Session 已有 driver 时立即返回 null；`TryStopSessionAsync`
+  在 Session 已有 driver 时立即返回 false。带 `timeout` 参数的重载会在争用时最多
+  等待指定时间，超时返回 null 或 false；等待使用运行时的 `TimeProvider`。其它错误
+  和调用方取消仍直接抛出。
+- 没有绑定时，运行时选择同一配置档中 cold、没有 driver 的 Backend；Backend 即使
+  是 cold，只要还有 driver 就不能被复用。如果它仍绑定
   在另一个 Session 上，先解除旧绑定，再通过 `OpenSession` 打开目标 Session。
   打开失败时目标 Session 不绑定，Backend 保持空闲、cold，可以继续分配。
 - 找不到可复用的 Backend 时启动新的 Backend，再打开或创建 Session。
 - hot Backend 不会分配给另一个 Session。`CreateSessionAsync` 也不能复用 hot
-  Backend；原 Session 再次 `OpenSessionAsync` 时仍直接复用它的 hot Backend。
+  Backend；配置档相同时，原 Session 再次 `OpenSessionAsync` 会直接复用它的 hot
+  Backend。
 - 配置档按后端程序路径、工作目录、完整的 `BackendConfig` 内容以及当前
   `MOCHI_BACKEND_API_KEY` 区分。配置档不同就不能互相复用。
 - 每个 Backend 进程对应新的 `BackendController`。Backend 退出或通信中断后，其
@@ -66,7 +77,9 @@ await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
 ## Driver 与生命周期
 
 `SessionDriver` 是 Session 的唯一驱动者。存在 driver 时，同一 Session 的
-`OpenSessionAsync` 和 `StopSessionAsync` 会抛出 `InvalidOperationException`。
+`OpenSessionAsync` 和 `StopSessionAsync` 会等待该 driver 释放；`TryOpenSessionAsync`
+和 `TryStopSessionAsync` 的 `timeout` 重载最多等待指定时间，不带 timeout 时立即
+返回 null 和 false。driver 使用完应立即释放。
 driver 的 `SendAsync` 与 `BackendController.SendAsync` 参数一致；它的
 `Events` 只交付 `SessionId` 等于该 Session 的事件。
 

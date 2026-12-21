@@ -119,14 +119,18 @@ public sealed class AgentLoopTests
         Assert.Equal(0, defaultModel.RequestCount);
         Assert.Equal(1, factory.Created);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => runner.RunAsync(new AgentRunRequest
-            {
-                SessionId = result.SessionId,
-                Prompt = "wrong profile",
-                Profile = new AgentProfile(),
-                BackendProfile = defaultProfile
-            }, cancellationToken));
+        var restarted = await runner.RunAsync(new AgentRunRequest
+        {
+            SessionId = result.SessionId,
+            Prompt = "switch profile",
+            Profile = new AgentProfile(),
+            BackendProfile = defaultProfile
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, restarted.Outcome);
+        Assert.Equal(1, defaultModel.RequestCount);
+        Assert.Equal(2, selectedModel.RequestCount);
+        Assert.Equal(2, factory.Created);
 
         var driver = await runtime.OpenSessionAsync(
             result.SessionId, cancellationToken);
@@ -138,6 +142,63 @@ public sealed class AgentLoopTests
                 BackendProfile = selectedProfile
             }, driver, cancellationToken));
         await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ConcurrentRunsOnTheSameSessionWaitForTheCurrentRun()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+
+        var warmup = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "warmup",
+            Profile = new AgentProfile()
+        }, cancellationToken);
+        model.StreamDelay = TimeSpan.FromSeconds(1);
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new RecordingObserver
+        {
+            OnEvent = ev =>
+            {
+                if (ev.Kind == AgentEventKind.BackendEvent &&
+                    ev.BackendEvent?.Kind ==
+                    GlobalEvent.EventKind.MessageChunkAppended)
+                {
+                    started.TrySetResult();
+                }
+            }
+        };
+
+        var first = runner.RunAsync(new AgentRunRequest
+        {
+            SessionId = warmup.SessionId,
+            Prompt = "first",
+            Profile = new AgentProfile(),
+            Observer = observer
+        }, cancellationToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        var second = runner.RunAsync(new AgentRunRequest
+        {
+            SessionId = warmup.SessionId,
+            Prompt = "second",
+            Profile = new AgentProfile()
+        }, cancellationToken);
+        await Task.Delay(100, cancellationToken);
+
+        Assert.False(second.IsCompleted);
+        var firstResult = await first;
+        var secondResult = await second;
+        Assert.Equal(AgentRunOutcome.Completed, firstResult.Outcome);
+        Assert.Equal(AgentRunOutcome.Completed, secondResult.Outcome);
+        Assert.Equal(3, model.RequestCount);
+        Assert.Equal(1, factory.Created);
     }
 
     [Fact]

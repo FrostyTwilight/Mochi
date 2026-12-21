@@ -24,6 +24,8 @@ namespace Mochi.Client.Sessions
         private bool _runActive;
         private int _activeSends;
         private TaskCompletionSource? _sendsDrained;
+        private readonly TaskCompletionSource _released =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task? _disposeTask;
 
         internal SessionDriver(BackendController controller, SessionRuntime runtime,
@@ -156,12 +158,19 @@ namespace Mochi.Client.Sessions
                 _accepting = false;
             }
             _events.Writer.TryComplete(error);
+            _released.TrySetResult();
+        }
+
+        internal Task WaitForReleaseAsync(CancellationToken cancellationToken)
+        {
+            return _released.Task.WaitAsync(cancellationToken);
         }
 
         private Task Release()
         {
             _runtime.ReleaseDriver(this);
             _events.Writer.TryComplete();
+            _released.TrySetResult();
             return Task.CompletedTask;
         }
 

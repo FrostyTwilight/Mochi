@@ -57,7 +57,7 @@ Cold 和 hot 与“是否正忙”不是一回事。Cold Backend 可以正在写
 
 Client 需要为 Session S 准备 Backend 时，按以下顺序处理：
 
-1. S 已经绑定了一个 Backend，就直接使用它。已经 hot 的也一样，因为这是继续使用原绑定，不是复用。
+1. S 已经绑定了一个 Backend，且请求的有效配置档与绑定相同，就直接使用它。已经 hot 的也一样，因为这是继续使用原绑定，不是复用。配置档不同时，先停止旧 Backend 释放 Session 锁，再按下面步骤用目标配置档打开同一个 Session。
 2. 否则，从 Client 自己拥有的 Backend 中选一个 cold、配置兼容且没有命令在途的 Backend。先取得它的独占使用权；如果它原来绑定了另一个 Session，就解除原绑定，再用 `OpenSession` 打开 S。成功后才把 S 的绑定记为这个 Backend。
 3. 没有可复用的 cold Backend 时，启动新的 Backend，再打开 S。
 
@@ -65,7 +65,7 @@ Client 需要为 Session S 准备 Backend 时，按以下顺序处理：
 
 换绑 cold Backend 时，旧绑定先结束，新绑定后建立。Backend 的 `OpenSession` 会先释放原会话作用域，再尝试锁定新会话；新会话若已被其他 Backend 占用，结果为 `SessionLoadFailed`，Backend 此时没有绑定且仍为 cold，可以留给下一次分配。Client 不能因为换绑失败就假定旧会话仍然打开。
 
-“一个 Session 只由一个 Backend 服务”必须由 Client 的分配逻辑保证。一个会话已经绑定了 Backend 时，再为它启动 Backend 属于错误分配，不能依靠文件锁报错后再重试。文件锁负责的是跨进程、跨 Client 的互斥，例如另一个 Client 已打开同一会话时，本次 `OpenSession` 会失败。
+“一个 Session 只由一个 Backend 服务”必须由 Client 的分配逻辑保证。一个会话已经绑定了 Backend 时，必须先停止旧 Backend、解除旧绑定，才能为它启动新的 Backend；不能与旧进程同时服务该 Session，也不能依靠文件锁报错后再重试。文件锁负责的是跨进程、跨 Client 的互斥，例如另一个 Client 已打开同一会话时，本次 `OpenSession` 会失败。同一 Session 已有活动 SessionDriver 时，Client 的打开或停止操作等待该 driver 释放；Try 系列接口不等待。
 
 ## Backend 内部状态与复用边界
 
