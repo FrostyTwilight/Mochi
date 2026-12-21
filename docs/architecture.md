@@ -84,8 +84,18 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 `BackendController` 的身份是“一次 Backend 进程运行”。它只能启动一次，停止或退出后必须创建新的控制器。Cold Backend 的复用是在控制器仍然运行时继续向其发送 `OpenSession`；进程退出后的重新打开则是新的控制器和新的 cold Backend，两者不是同一回事。
 
+## 输入超限与 Session 失效
+
+一次对话请求的输入超过当前模型允许的输入上限时，对应的 Session 判定为失效。失效是 Session 自身的状态，不是某次命令的临时失败，也不随 Backend 的冷热或进程更替而改变。
+
+失效的 Session 不再接受新的对话操作，已经保存的历史仍然保留并可供读取。这里不通过压缩处理输入超限：不自动生成压缩消息，不裁剪或丢弃上下文后重试，也不把压缩当作规避失效的手段。`AddCompactText` 等显式编辑能力仍然存在，但不能使已经失效的 Session 恢复。
+
+这一判定只作用于该 Session。与它绑定的 Backend 仍然是 hot Backend，按原规则不能复用；其他 Session 和它们的 Backend 不受影响。Client 应明确告知用户该 Session 已因输入超限而失效。
+
 ## 当前实现边界
 
 Backend 目前已经保证同一时刻至多加载一个会话：`OpenSession` 释放旧会话作用域后再打开新会话，会话目录由操作系统文件锁独占。会话作用域、增量模型上下文和流式对话任务都是按会话建立的，事件也带有会话 ID。
 
 `BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 在进程退出后会创建新控制器。Client 侧尚未实现 Backend 池、cold/hot 标记和上面的分配规则，Backend 本身也不会拒绝在 hot 状态下执行 `OpenSession`。因此在加入 Client 复用逻辑之前，本文规定的“hot 不得复用”是 Client 必须遵守的约束，不是当前代码会自动检查的条件。
+
+输入超限后将 Session 判定为失效也尚未在 Backend 中实现。当前模型请求因输入超限失败时只会按对话帧失败报告，不会记录或检查 Session 的失效状态。
