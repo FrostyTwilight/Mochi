@@ -95,6 +95,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public Task<List<Message>> GetLastMessagesAsync(int skip, int take)
         {
             return _database.InvokeAsync(database => database.Messages
+                .AsNoTracking()
                 .Where(x => !x.IsDeleted)
                 .OrderByDescending(x => x.Id)
                 .Skip(skip)
@@ -106,6 +107,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public Task<Message?> GetToolcallAsync(string toolCallId)
         {
             return _database.InvokeAsync(database => database.Messages
+                .AsNoTracking()
                 .Where(x =>
                     !x.IsDeleted &&
                     x.Kind == Message.MessageKind.Toolcall &&
@@ -132,13 +134,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public Task<Message> GetMessageByIdAsync(long id)
         {
             return _database.InvokeAsync(database =>
-                database.Messages.First(x => x.Id == id));
+                database.Messages.AsNoTracking().First(x => x.Id == id));
         }
 
         public Task<List<Message>> GetMessagesAfterAsync(long id)
         {
             return _database.InvokeAsync(database =>
-                database.Messages.Where(x => x.Id > id && !x.IsDeleted).ToList());
+                database.Messages.AsNoTracking()
+                    .Where(x => x.Id > id && !x.IsDeleted)
+                    .ToList());
         }
 
         public Task FlushMessageChunksAsync()
