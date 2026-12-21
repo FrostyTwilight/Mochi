@@ -274,43 +274,17 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
-    public async Task RecentDriverActivityPreventsCleanupAndUpdatesLastActivity()
+    public async Task InactiveBackendIsStoppedEvenWithAnIdleDriver()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
         var factory = new CountingBackendFactory();
         await using var provider = CreateProvider(
-            CreateProfile(workspace), factory, options =>
+            CreateProfile(workspace), factory,
+            configureRuntime: options =>
             {
-                options.InactivityTimeout = TimeSpan.FromMinutes(10);
-                options.CleanupInterval = TimeSpan.FromMinutes(10);
-            });
-        var runtime = provider.GetRequiredService<ISessionRuntime>();
-        var manager = provider.GetRequiredService<SessionDriverManager>();
-        var driver = await runtime.CreateSessionAsync(cancellationToken);
-
-        var initialActivity = driver.LastActivityAt;
-        Assert.NotEqual(default, initialActivity);
-        await Task.Delay(20, cancellationToken);
-        await driver.SendAsync<BackendStatus>(
-            "GetBackendStatus", cancellationToken);
-
-        Assert.True(driver.LastActivityAt > initialActivity);
-        Assert.Equal(0, await manager.CleanupInactiveAsync(cancellationToken));
-        await driver.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task PeriodicCleanupReleasesInactiveDrivers()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var workspace = new TestWorkspace();
-        var factory = new CountingBackendFactory();
-        await using var provider = CreateProvider(
-            CreateProfile(workspace), factory, options =>
-            {
-                options.InactivityTimeout = TimeSpan.FromMilliseconds(300);
-                options.CleanupInterval = TimeSpan.FromMilliseconds(30);
+                options.BackendInactivityTimeout = TimeSpan.FromMilliseconds(300);
+                options.BackendCleanupInterval = TimeSpan.FromMilliseconds(30);
             });
         var runtime = provider.GetRequiredService<ISessionRuntime>();
         var driver = await runtime.CreateSessionAsync(cancellationToken);
@@ -339,12 +313,39 @@ public sealed class SessionRuntimeTests
             when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException(
-                "The inactive session driver was not released in time.");
+                "The inactive backend was not stopped in time.");
         }
 
+        Assert.Equal(2, factory.Created);
         Assert.Equal(sessionId, reopened.SessionId);
-        Assert.Equal(1, factory.Created);
         await reopened.DisposeAsync();
+        await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task BackendActivityExtendsItsInactiveTimeout()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace), factory,
+            configureRuntime: options =>
+            {
+                options.BackendInactivityTimeout = TimeSpan.FromMilliseconds(300);
+                options.BackendCleanupInterval = TimeSpan.FromMilliseconds(20);
+            });
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+
+        for (var i = 0; i < 6; i++)
+        {
+            await Task.Delay(100, cancellationToken);
+            await driver.SendAsync<BackendStatus>(
+                "GetBackendStatus", cancellationToken);
+        }
+
+        Assert.Equal(1, factory.Created);
         await driver.DisposeAsync();
     }
 
@@ -367,15 +368,14 @@ public sealed class SessionRuntimeTests
 
     private static ServiceProvider CreateProvider(BackendProfile profile,
         CountingBackendFactory factory,
-        Action<SessionDriverManagerOptions>? configureDriverManager = null)
+        Action<SessionRuntimeOptions>? configureRuntime = null)
     {
         var services = new ServiceCollection();
         services.AddMochiClientSessions(options =>
-            options.DefaultProfile = profile);
-        if (configureDriverManager is not null)
         {
-            services.Configure(configureDriverManager);
-        }
+            options.DefaultProfile = profile;
+            configureRuntime?.Invoke(options);
+        });
         services.AddSingleton<IBackendFactory>(factory);
         return services.BuildServiceProvider();
     }

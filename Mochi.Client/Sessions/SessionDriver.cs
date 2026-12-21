@@ -12,8 +12,7 @@ namespace Mochi.Client.Sessions
         private readonly Lock _gate = new();
         private readonly BackendController _controller;
         private readonly SessionRuntime _runtime;
-        private readonly SessionDriverManager _manager;
-        private readonly TimeProvider _timeProvider;
+        private readonly Action _touchBackend;
         private readonly Channel<GlobalEvent> _events =
             Channel.CreateUnbounded<GlobalEvent>(new UnboundedChannelOptions
             {
@@ -24,26 +23,19 @@ namespace Mochi.Client.Sessions
         private bool _accepting = true;
         private bool _runActive;
         private int _activeSends;
-        private long _lastActivityTicks;
         private TaskCompletionSource? _sendsDrained;
         private Task? _disposeTask;
 
         internal SessionDriver(BackendController controller, SessionRuntime runtime,
-            SessionDriverManager manager, TimeProvider timeProvider, string sessionId)
+            Action touchBackend, string sessionId)
         {
             _controller = controller;
             _runtime = runtime;
-            _manager = manager;
-            _timeProvider = timeProvider;
-            _lastActivityTicks = timeProvider.GetUtcNow().UtcTicks;
+            _touchBackend = touchBackend;
             SessionId = sessionId;
-            manager.Track(this);
         }
 
         public string SessionId { get; }
-
-        public DateTimeOffset LastActivityAt =>
-            new(Volatile.Read(ref _lastActivityTicks), TimeSpan.Zero);
 
         public ChannelReader<GlobalEvent> Events => _events.Reader;
 
@@ -65,7 +57,7 @@ namespace Mochi.Client.Sessions
                 }
                 _activeSends++;
             }
-            Touch();
+            TouchBackend();
 
             try
             {
@@ -82,7 +74,7 @@ namespace Mochi.Client.Sessions
                         _sendsDrained?.TrySetResult();
                     }
                 }
-                Touch();
+                TouchBackend();
             }
         }
 
@@ -119,7 +111,7 @@ namespace Mochi.Client.Sessions
 
         internal void Publish(GlobalEvent ev)
         {
-            Touch();
+            TouchBackend();
             _events.Writer.TryWrite(ev);
         }
 
@@ -132,8 +124,19 @@ namespace Mochi.Client.Sessions
                     return false;
                 }
                 _runActive = true;
-                Touch();
+                TouchBackend();
                 return true;
+            }
+        }
+
+        internal bool IsIdle
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _accepting && !_runActive && _activeSends == 0;
+                }
             }
         }
 
@@ -143,23 +146,7 @@ namespace Mochi.Client.Sessions
             {
                 _runActive = false;
             }
-            Touch();
-        }
-
-        internal async ValueTask<bool> TryExpireAsync(DateTimeOffset cutoff)
-        {
-            lock (_gate)
-            {
-                if (!_accepting || _runActive || _activeSends != 0 ||
-                    LastActivityAt > cutoff)
-                {
-                    return false;
-                }
-                _accepting = false;
-            }
-
-            await DisposeAsync();
-            return true;
+            TouchBackend();
         }
 
         internal void Invalidate(Exception? error = null)
@@ -168,14 +155,12 @@ namespace Mochi.Client.Sessions
             {
                 _accepting = false;
             }
-            _manager.Untrack(this);
             _events.Writer.TryComplete(error);
         }
 
         private Task Release()
         {
             _runtime.ReleaseDriver(this);
-            _manager.Untrack(this);
             _events.Writer.TryComplete();
             return Task.CompletedTask;
         }
@@ -186,10 +171,9 @@ namespace Mochi.Client.Sessions
             await Release();
         }
 
-        private void Touch()
+        private void TouchBackend()
         {
-            Interlocked.Exchange(ref _lastActivityTicks,
-                _timeProvider.GetUtcNow().UtcTicks);
+            _touchBackend();
         }
     }
 }

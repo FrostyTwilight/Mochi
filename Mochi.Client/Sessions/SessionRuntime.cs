@@ -11,16 +11,37 @@ namespace Mochi.Client.Sessions
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly SessionBackendPool _pool;
         private readonly BackendProfile? _defaultProfile;
+        private readonly TimeProvider _timeProvider;
+        private readonly TimeSpan _backendInactivityTimeout;
+        private readonly TimeSpan _backendCleanupInterval;
+        private readonly CancellationTokenSource _backendCleanupShutdown = new();
+        private readonly Task _backendCleanupLoop;
         private bool _disposed;
 
         public SessionRuntime(IOptions<SessionRuntimeOptions> options,
             IBackendFactory backendFactory,
-            SessionDriverManager driverManager,
             TimeProvider timeProvider)
         {
-            _defaultProfile = options.Value.DefaultProfile;
-            _pool = new SessionBackendPool(
-                backendFactory, driverManager, timeProvider);
+            var value = options.Value;
+            if (value.BackendInactivityTimeout <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "SessionRuntimeOptions.BackendInactivityTimeout must be positive.");
+            }
+            if (value.BackendCleanupInterval <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "SessionRuntimeOptions.BackendCleanupInterval must be positive.");
+            }
+
+            _defaultProfile = value.DefaultProfile;
+            _timeProvider = timeProvider;
+            _backendInactivityTimeout = value.BackendInactivityTimeout;
+            _backendCleanupInterval = value.BackendCleanupInterval;
+            _pool = new SessionBackendPool(backendFactory, timeProvider);
+            _backendCleanupLoop = CleanupInactiveBackendsLoopAsync();
         }
 
         public Task<SessionDriver> OpenSessionAsync(string sessionId,
@@ -82,6 +103,23 @@ namespace Mochi.Client.Sessions
             }
         }
 
+        public async Task<int> CleanupInactiveBackendsAsync(
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var cutoff = _timeProvider.GetUtcNow() - _backendInactivityTimeout;
+                return await _pool.CleanupInactiveBackendsAsync(
+                    cutoff, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
             await _gate.WaitAsync();
@@ -92,12 +130,15 @@ namespace Mochi.Client.Sessions
                     return;
                 }
                 _disposed = true;
+                await _backendCleanupShutdown.CancelAsync();
+                await _backendCleanupLoop;
                 await _pool.DisposeAsync();
             }
             finally
             {
                 _gate.Release();
             }
+            _backendCleanupShutdown.Dispose();
         }
 
         internal void ReleaseDriver(SessionDriver driver)
@@ -164,6 +205,7 @@ namespace Mochi.Client.Sessions
 
                 try
                 {
+                    entry.Touch();
                     await entry.Controller.SendAsync<string>(
                         "OpenSession", [normalizedSessionId], cancellationToken);
                 }
@@ -211,6 +253,7 @@ namespace Mochi.Client.Sessions
                 string sessionId;
                 try
                 {
+                    entry.Touch();
                     sessionId = await entry.Controller.SendAsync<string>(
                         "CreateSession", [], cancellationToken);
                 }
@@ -229,6 +272,25 @@ namespace Mochi.Client.Sessions
             finally
             {
                 _gate.Release();
+            }
+        }
+
+        private async Task CleanupInactiveBackendsLoopAsync()
+        {
+            using var timer = new PeriodicTimer(
+                _backendCleanupInterval, _timeProvider);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(
+                    _backendCleanupShutdown.Token))
+                {
+                    await CleanupInactiveBackendsAsync(
+                        _backendCleanupShutdown.Token);
+                }
+            }
+            catch (OperationCanceledException)
+                when (_backendCleanupShutdown.IsCancellationRequested)
+            {
             }
         }
     }

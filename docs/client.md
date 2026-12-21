@@ -87,25 +87,31 @@ Backend 不会在仍有命令在途时被复用。`SendAsync` 的取消令牌沿
 路由。复用 cold Backend 后，队列里属于旧 Session 或不属于当前绑定的事件会被丢弃，
 不会交给新 driver。
 
-## Driver 空闲清理
+## Backend 空闲清理
 
-每个 `SessionDriver` 有一个 `LastActivityAt`（UTC）。以下操作会刷新它：发送命令的
-开始和完成、接收分发的事件、Agent 运行的开始和结束。`AddMochiClientSessions` 会
-同时注册单例 `SessionDriverManager`，它按 `SessionDriverManagerOptions` 定时调用
-`CleanupInactiveAsync`：
+`SessionDriver` 本身没有空闲超时释放；对应的 Backend 由 `SessionRuntime` 按
+`SessionRuntimeOptions` 的配置定时回收：
 
 ```csharp
-services.Configure<SessionDriverManagerOptions>(options =>
+services.AddMochiClientSessions(options =>
 {
-    options.InactivityTimeout = TimeSpan.FromMinutes(10);
-    options.CleanupInterval = TimeSpan.FromSeconds(30);
+    options.DefaultProfile = backendProfile;
+    options.BackendInactivityTimeout = TimeSpan.FromMinutes(10);
+    options.BackendCleanupInterval = TimeSpan.FromSeconds(30);
 });
 ```
 
-默认 `InactivityTimeout` 为 30 分钟，`CleanupInterval` 为 1 分钟，两者必须为正数。
-清理只释放满足以下条件的 driver：`LastActivityAt` 不晚于截止时间、没有正在执行的
-`SendAsync`、没有正在进行的 Agent 运行。它调用 driver 的 `DisposeAsync`，归还
-Session 的驱动权并结束事件流，但**不会停止 Backend**；Backend 仍保留 Session 绑定，
-之后可以重新 `OpenSessionAsync` 获得新的 driver，也可以用 `StopSessionAsync`
-停止它。`LastActivityAt` 和清理都使用注入的 `TimeProvider`，默认是
+默认 `BackendInactivityTimeout` 为 30 分钟，`BackendCleanupInterval` 为 1 分钟，
+两者必须为正数。每个池中的 Backend 有自己的 `LastActivityAt`：Backend 启动、收到
+事件、执行命令（包括分配时的 `OpenSession`、`CreateSession` 和状态查询）都会刷新
+它。定时清理在以下条件同时满足时停止 Backend 并移除 Session 绑定：
+
+- 距离上次活动已经超过 `BackendInactivityTimeout`；
+- Backend 没有 driver，或 driver 处于空闲状态（没有在途 `SendAsync`、没有正在进行的
+  Agent 运行）。正在进行 Agent 运行或执行 `SendAsync` 时不会回收 Backend。
+
+被回收时如果还有空闲 driver，该 driver 会失效并结束事件流。Backend 进程会被停止，
+原 Session 绑定消失；之后 `OpenSessionAsync` 会启动新的 Backend。也可以直接调用
+`ISessionRuntime.CleanupInactiveBackendsAsync` 手动执行同样的清理并返回释放的
+Backend 数量。`LastActivityAt` 和清理都使用注入的 `TimeProvider`，默认是
 `TimeProvider.System`。

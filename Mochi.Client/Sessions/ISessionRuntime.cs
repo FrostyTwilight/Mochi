@@ -12,5 +12,7 @@ namespace Mochi.Client.Sessions
             CancellationToken cancellationToken = default);
         Task StopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default);
+        Task<int> CleanupInactiveBackendsAsync(
+            CancellationToken cancellationToken = default);
     }
 }

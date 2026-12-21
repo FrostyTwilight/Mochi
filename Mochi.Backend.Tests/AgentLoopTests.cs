@@ -456,7 +456,7 @@ public sealed class AgentLoopTests
     }
 
     [Fact]
-    public async Task IdleCleanupDoesNotReleaseADriverDuringAnAgentRun()
+    public async Task BackendIdleCleanupDoesNotStopAnActiveAgentRun()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -466,8 +466,8 @@ public sealed class AgentLoopTests
         await using var provider = CreateProvider(
             CreateProfile(workspace, model.BaseUrl), factory, options =>
             {
-                options.InactivityTimeout = TimeSpan.FromSeconds(1);
-                options.CleanupInterval = TimeSpan.FromMilliseconds(30);
+                options.BackendInactivityTimeout = TimeSpan.FromSeconds(1);
+                options.BackendCleanupInterval = TimeSpan.FromMilliseconds(30);
             });
         var runner = provider.GetRequiredService<IAgentRunner>();
         var runtime = provider.GetRequiredService<ISessionRuntime>();
@@ -523,16 +523,15 @@ public sealed class AgentLoopTests
 
     private static ServiceProvider CreateProvider(BackendProfile profile,
         CountingBackendFactory factory,
-        Action<SessionDriverManagerOptions>? configureDriverManager = null)
+        Action<SessionRuntimeOptions>? configureRuntime = null)
     {
         var services = new ServiceCollection();
         services.AddMochiClientSessions(options =>
-            options.DefaultProfile = profile);
-        services.AddMochiClientAgents();
-        if (configureDriverManager is not null)
         {
-            services.Configure(configureDriverManager);
-        }
+            options.DefaultProfile = profile;
+            configureRuntime?.Invoke(options);
+        });
+        services.AddMochiClientAgents();
         services.AddSingleton<IBackendFactory>(factory);
         return services.BuildServiceProvider();
     }

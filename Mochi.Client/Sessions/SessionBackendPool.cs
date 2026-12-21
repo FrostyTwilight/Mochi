@@ -9,7 +9,6 @@ namespace Mochi.Client.Sessions
     /// </summary>
     internal sealed class SessionBackendPool(
         IBackendFactory backendFactory,
-        SessionDriverManager driverManager,
         TimeProvider timeProvider) : IAsyncDisposable
     {
         private readonly Lock _stateLock = new();
@@ -53,7 +52,7 @@ namespace Mochi.Client.Sessions
                 }
 
                 var driver = new SessionDriver(entry.Controller, runtime,
-                    driverManager, timeProvider, sessionId);
+                    entry.Touch, sessionId);
                 entry.SessionId = sessionId;
                 entry.Driver = driver;
                 _sessions[sessionId] = entry;
@@ -89,6 +88,7 @@ namespace Mochi.Client.Sessions
                 BackendStatus status;
                 try
                 {
+                    entry.Touch();
                     status = await entry.Controller.GetStatusAsync(cancellationToken);
                 }
                 catch (Exception) when (entry.Removed || !entry.Controller.IsRunning)
@@ -122,7 +122,8 @@ namespace Mochi.Client.Sessions
                 throw;
             }
 
-            var entry = new PooledBackend(controller, profileKey);
+            var entry = new PooledBackend(
+                controller, profileKey, timeProvider);
             entry.PumpTask = PumpAsync(entry);
             lock (_stateLock)
             {
@@ -155,15 +156,7 @@ namespace Mochi.Client.Sessions
 
             driver?.Invalidate(new InvalidOperationException(
                 "The backend serving this session is no longer running."));
-            try
-            {
-                await entry.Controller.DisposeAsync();
-            }
-            finally
-            {
-                entry.Cleanup.TrySetResult();
-            }
-            await entry.PumpTask;
+            await DisposeStoppedEntryAsync(entry);
         }
 
         public async Task StopSessionAsync(string sessionId,
@@ -190,15 +183,7 @@ namespace Mochi.Client.Sessions
                 return;
             }
 
-            try
-            {
-                await entry.Controller.DisposeAsync();
-            }
-            finally
-            {
-                entry.Cleanup.TrySetResult();
-            }
-            await entry.PumpTask;
+            await DisposeStoppedEntryAsync(entry);
         }
 
         public async Task StopSessionAsync(SessionDriver driver,
@@ -224,15 +209,42 @@ namespace Mochi.Client.Sessions
             }
 
             driver.Invalidate();
-            try
+            await DisposeStoppedEntryAsync(entry);
+        }
+
+        public async Task<int> CleanupInactiveBackendsAsync(
+            DateTimeOffset cutoff, CancellationToken cancellationToken)
+        {
+            PooledBackend[] candidates;
+            lock (_stateLock)
             {
-                await entry.Controller.DisposeAsync();
+                candidates = [.. _backends];
             }
-            finally
+
+            var cleaned = 0;
+            foreach (var entry in candidates)
             {
-                entry.Cleanup.TrySetResult();
+                cancellationToken.ThrowIfCancellationRequested();
+                SessionDriver? driver;
+                lock (_stateLock)
+                {
+                    if (entry.Removed || entry.LastActivityAt > cutoff)
+                    {
+                        continue;
+                    }
+                    if (entry.Driver is { } current && !current.IsIdle)
+                    {
+                        continue;
+                    }
+                    driver = RemoveEntryLocked(entry, stopping: true);
+                }
+
+                driver?.Invalidate(new InvalidOperationException(
+                    "The backend was stopped after being inactive."));
+                await DisposeStoppedEntryAsync(entry);
+                cleaned++;
             }
-            await entry.PumpTask;
+            return cleaned;
         }
 
         public void ReleaseDriver(SessionDriver driver)
@@ -283,15 +295,7 @@ namespace Mochi.Client.Sessions
             }
             foreach (var entry in entries)
             {
-                try
-                {
-                    await entry.Controller.DisposeAsync();
-                }
-                finally
-                {
-                    entry.Cleanup.TrySetResult();
-                }
-                await entry.PumpTask;
+                await DisposeStoppedEntryAsync(entry);
             }
             await WaitForPendingCleanupsAsync(CancellationToken.None);
         }
@@ -326,6 +330,7 @@ namespace Mochi.Client.Sessions
             {
                 await foreach (var ev in entry.Controller.GlobalEvents.ReadAllAsync())
                 {
+                    entry.Touch();
                     lock (_stateLock)
                     {
                         if (!entry.Removed && entry.SessionId == ev.SessionId)
@@ -373,6 +378,19 @@ namespace Mochi.Client.Sessions
             _backends.Remove(entry);
             _pendingCleanups.Add(entry.Cleanup.Task);
             return driver;
+        }
+
+        private async Task DisposeStoppedEntryAsync(PooledBackend entry)
+        {
+            try
+            {
+                await entry.Controller.DisposeAsync();
+            }
+            finally
+            {
+                entry.Cleanup.TrySetResult();
+            }
+            await entry.PumpTask;
         }
     }
 }

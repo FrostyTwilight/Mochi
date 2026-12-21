@@ -65,9 +65,9 @@ var second = await runner.RunAsync(request2, driver, cancellationToken);
 这条路径不会在运行结束后释放 driver，也不添加 `Instructions`（已有 Session 的
 历史由宿主负责）。同一个 driver 上的第二次并发运行会失败；正常完成或失败后可以
 继续复用，取消会停止并使其失效。宿主负责最终释放 driver 或调用
-`SessionDriver.StopBackendAsync`。如果 driver 空闲超过
-`SessionDriverManagerOptions.InactivityTimeout`，管理器会释放它；之后需要重新
-通过 Session 运行时获取 driver。
+`SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
+`SessionRuntimeOptions.BackendInactivityTimeout` 后被运行时回收；此时旧 driver
+失效，之后需要重新通过 Session 运行时获取 driver。
 
 ## 循环
 
