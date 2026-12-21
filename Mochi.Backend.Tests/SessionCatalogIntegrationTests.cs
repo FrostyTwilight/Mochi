@@ -345,6 +345,38 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
+    public async Task ConcurrentSessionCreatesAcrossBackendsAllSucceed()
+    {
+        using var workspace = new TestWorkspace();
+        const int backendCount = 6;
+        const int sessionsPerBackend = 20;
+        var backends = Enumerable.Range(0, backendCount)
+            .Select(_ => BackendProcess.Start(workspace))
+            .ToArray();
+        try
+        {
+            await Task.WhenAll(backends.Select(async backend =>
+            {
+                for (var i = 0; i < sessionsPerBackend; i++)
+                {
+                    Assert.Equal(1,
+                        (await backend.SendAsync("CreateSession")).GetProperty("ok").GetInt32());
+                }
+            }));
+
+            var sessions = GetSessions(await backends[0].SendAsync("QuerySessions"));
+            Assert.Equal(backendCount * sessionsPerBackend, sessions.Length);
+        }
+        finally
+        {
+            foreach (var backend in backends)
+            {
+                await backend.StopAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task MetadataCommandsReadAndWriteWorkspaceWithoutOpeningAnotherSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

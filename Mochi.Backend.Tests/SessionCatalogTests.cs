@@ -184,6 +184,26 @@ public sealed class SessionCatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task OutdatedCatalogSchemaRebuildsWhileProviderIsRunning()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var manager = provider.GetRequiredService<SessionManagerService>();
+        var sessionId = await manager.CreateSessionAsync(cancellationToken);
+
+        // Another backend may replace the catalog after this provider has started.
+        await File.WriteAllTextAsync(
+            Path.Combine(_workspace.DataRoot, "sessions.db.schema"), "1", cancellationToken);
+
+        Assert.Empty(await manager.QuerySessionsAsync(
+            cancellationToken: cancellationToken));
+
+        await manager.OpenSessionAsync(sessionId, cancellationToken);
+        Assert.Equal(sessionId, Assert.Single(
+            await manager.QuerySessionsAsync(cancellationToken: cancellationToken)).SessionId);
+    }
+
+    [Fact]
     public async Task QuerySessionsListsNewestFirstAndSearchesNames()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

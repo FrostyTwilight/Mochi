@@ -22,7 +22,6 @@ namespace Mochi.Backend.Services
         private readonly string _sessionsRoot;
         private readonly DbContextOptions<SessionCatalogContext> _databaseOptions;
         private readonly SemaphoreSlim _gate = new(1, 1);
-        private bool _schemaReady;
 
         public SessionCatalogService(IOptions<MochiConfig> config)
         {
@@ -149,17 +148,11 @@ namespace Mochi.Backend.Services
             try
             {
                 Directory.CreateDirectory(_dataRoot);
-                if (!_schemaReady)
-                {
-                    await using var schemaLock = await AcquireSchemaLockAsync(cancellationToken);
-                    if (!_schemaReady)
-                    {
-                        RebuildCatalogIfSchemaChanged();
-                        await using var initDatabase = new SessionCatalogContext(_databaseOptions);
-                        await initDatabase.Database.EnsureCreatedAsync(cancellationToken);
-                        _schemaReady = true;
-                    }
-                }
+                // A schema rebuild deletes the database file, so every operation has to
+                // hold the cross-process lock. SQLite alone cannot prevent another
+                // process from replacing the file while this process is using it.
+                await using var catalogLock = await AcquireCatalogLockAsync(cancellationToken);
+                await EnsureSchemaAsync(cancellationToken);
                 await using var database = new SessionCatalogContext(_databaseOptions);
                 if (database.Database.GetDbConnection() is SqliteConnection connection)
                 {
@@ -177,7 +170,7 @@ namespace Mochi.Backend.Services
             }
         }
 
-        private async Task<FileStream> AcquireSchemaLockAsync(
+        private async Task<FileStream> AcquireCatalogLockAsync(
             CancellationToken cancellationToken)
         {
             var path = Path.Combine(_dataRoot, "sessions.db.init.lock");
@@ -190,26 +183,33 @@ namespace Mochi.Backend.Services
                 }
                 catch (IOException)
                 {
-                    await Task.Delay(50, cancellationToken);
+                    await Task.Delay(10, cancellationToken);
                 }
             }
         }
 
-        private void RebuildCatalogIfSchemaChanged()
+        private async Task EnsureSchemaAsync(CancellationToken cancellationToken)
         {
             var databasePath = Path.Combine(_dataRoot, "sessions.db");
             var versionPath = databasePath + ".schema";
-            if (File.Exists(versionPath) &&
-                File.ReadAllText(versionPath) == CatalogSchemaVersion)
+            var rebuild = !File.Exists(versionPath) ||
+                File.ReadAllText(versionPath) != CatalogSchemaVersion;
+            if (rebuild)
             {
-                return;
+                File.Delete(databasePath);
+                File.Delete(databasePath + "-journal");
+                File.Delete(databasePath + "-wal");
+                File.Delete(databasePath + "-shm");
             }
 
-            File.Delete(databasePath);
-            File.Delete(databasePath + "-journal");
-            File.Delete(databasePath + "-wal");
-            File.Delete(databasePath + "-shm");
-            File.WriteAllText(versionPath, CatalogSchemaVersion);
+            await using var database = new SessionCatalogContext(_databaseOptions);
+            await database.Database.EnsureCreatedAsync(cancellationToken);
+            if (rebuild)
+            {
+                // The version is written last so an interrupted rebuild is retried instead
+                // of leaving an empty catalog that looks current.
+                File.WriteAllText(versionPath, CatalogSchemaVersion);
+            }
         }
     }
 }
