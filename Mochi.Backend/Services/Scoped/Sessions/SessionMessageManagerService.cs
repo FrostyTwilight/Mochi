@@ -179,6 +179,33 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 x.Id > afterId));
         }
 
+        public Task<List<Message>> GetPendingToolcallsAsync()
+        {
+            return _database.InvokeAsync(database =>
+            {
+                var lastCompactId = database.Messages
+                    .AsNoTracking()
+                    .Where(x =>
+                        x.Kind == Message.MessageKind.Compact && !x.IsBroken)
+                    .OrderByDescending(x => x.Id)
+                    .Select(x => (long?)x.Id)
+                    .FirstOrDefault() ?? 0;
+                return database.Messages
+                    .AsNoTracking()
+                    .Where(x =>
+                        x.Kind == Message.MessageKind.Toolcall &&
+                        !x.IsBroken &&
+                        x.Id > lastCompactId &&
+                        !database.Messages.Any(result =>
+                            result.Kind == Message.MessageKind.ToolcallResult &&
+                            !result.IsBroken &&
+                            result.ToolCallId == x.ToolCallId &&
+                            result.Id > x.Id))
+                    .OrderBy(x => x.Id)
+                    .ToList();
+            });
+        }
+
         public Task<int> GetMessagesCountAsync()
         {
             return _database.InvokeAsync(database =>

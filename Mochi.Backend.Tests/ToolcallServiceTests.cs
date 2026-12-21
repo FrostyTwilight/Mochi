@@ -25,6 +25,7 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();
         services.AddScoped<SessionMessageManagerService>();
+        services.AddScoped<ChatHistoryService>();
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
         services.AddSingleton<ToolActivation>();
@@ -196,6 +197,69 @@ public sealed class ToolcallServiceTests : IDisposable
                 [toolCallIds["deny-3"], toolCallIds["deny-3"]], cancellationToken));
         await Assert.ThrowsAsync<ArgumentException>(
             () => tools.RunAsync([], cancellationToken));
+        Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
+    }
+
+    [Fact]
+    public async Task CancelPendingAppendsCancelledResultsForActiveUnresolvedToolcalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        var history = provider.GetRequiredService<ChatHistoryService>();
+
+        var staleId = await AppendToolcallAsync(messages, "stale");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Compact,
+            Content = "summary"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "calling tools"
+        });
+        var firstId = await AppendToolcallAsync(messages, "pending-1");
+        var resolvedId = await AppendToolcallAsync(messages, "resolved");
+        var broken = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "broken",
+            ToolCallFuncName = "echo",
+            ToolCallFuncArgs = """{"text":"ignored"}""",
+            IsBroken = true
+        };
+        await messages.AppendMessageAsync(broken);
+        var secondId = await AppendToolcallAsync(messages, "pending-2");
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = resolvedId,
+            Content = "done"
+        });
+        Assert.Null(await history.SyncAsync());
+
+        var results = (Message[])(await new CancelToolcallsCommand(tools).Execute(
+            TextWriter.Null, cancellationToken))!;
+
+        Assert.Equal(
+            [firstId, secondId], results.Select(result => result.ToolCallId));
+        Assert.All(results, result =>
+        {
+            Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
+            Assert.Equal(ToolcallService.CancelledResult, result.Content);
+        });
+        Assert.NotNull(await history.SyncAsync());
+        var allMessages = await messages.GetMessagesAfterAsync(0);
+        Assert.DoesNotContain(allMessages, message =>
+            message.Kind == Message.MessageKind.ToolcallResult &&
+            (message.ToolCallId == staleId ||
+             message.ToolCallId == broken.ToolCallId));
+        var messageCount = await messages.GetMessagesCountAsync();
+        Assert.Empty(await tools.CancelPendingAsync(cancellationToken));
         Assert.Equal(messageCount, await messages.GetMessagesCountAsync());
     }
 

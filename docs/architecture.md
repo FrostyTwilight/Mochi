@@ -31,7 +31,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 类别 | 命令 | 结果 |
 | --- | --- | --- |
 | 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
-| 执行或拒绝工具调用 | `RunToolcall`、`DenyToolcall` | 变为 hot |
+| 执行、拒绝或取消工具调用 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls` | 变为 hot |
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |

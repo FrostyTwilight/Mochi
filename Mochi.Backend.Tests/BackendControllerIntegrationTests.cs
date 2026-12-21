@@ -230,6 +230,7 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("TemporaryChat", commands);
         Assert.Contains("RunToolcall", commands);
         Assert.Contains("DenyToolcall", commands);
+        Assert.Contains("CancelToolcalls", commands);
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);

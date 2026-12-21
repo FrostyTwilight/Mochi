@@ -113,15 +113,23 @@ DenyToolcall
 call_456
 call_457
 <空行>
+CancelToolcalls
+<空行>
 ```
 
-两个命令都接受一个或多个工具调用 ID，并按参数顺序返回追加的 `ToolcallResult`
-消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，将 `ToolCallFuncArgs`
-解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID 都会在追加任何结果
-之前完成校验：工具调用不存在、重复或已处理都会使整个命令失败，不追加任何结果。
-校验通过后，单个工具执行失败仍会追加一条 `ToolcallResult`，其 `Content` 为
-`Tool execution failed: <原因>`；同批次的其他调用继续执行，命令成功返回本批次的
-全部结果。已经发生的工具副作用不会被回滚。
+`RunToolcall` 和 `DenyToolcall` 接受一个或多个工具调用 ID，并按参数顺序返回追加的
+`ToolcallResult` 消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，
+将 `ToolCallFuncArgs` 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。所有 ID
+都会在追加任何结果之前完成校验：工具调用不存在、重复或已处理都会使整个命令失败，
+不追加任何结果。校验通过后，单个工具执行失败仍会追加一条 `ToolcallResult`，其
+`Content` 为 `Tool execution failed: <原因>`；同批次的其他调用继续执行，命令成功
+返回本批次的全部结果。已经发生的工具副作用不会被回滚。
+
+无参数的 `CancelToolcalls` 放弃当前有效历史中所有尚未处理的工具调用：只处理最近
+一条非 broken 的 `Compact` 消息之后、自身非 broken 且还没有非 broken
+`ToolcallResult` 的 `Toolcall`。它按消息顺序为每个调用追加一条 `ToolcallResult`，
+`Content` 为 `Tool call was cancelled by the frontend.`，并返回这些结果；没有待处理
+调用时返回空数组。该命令不会执行工具，也不会修改 compact 之前或 broken 的工具调用。
 
 所有工具默认禁用。使用 `EnableTool` 或 `DisableTool` 启用或禁用一个或多个工具：
 
@@ -144,8 +152,8 @@ echo
 `Name`、`Description`、`IsEnabled`、配置项的自定义 `State`，以及 `Read`、`Write`、
 `Danger`、`Shell` 四个工具属性；内置工具的 `State` 为空字符串。
 
-Backend 目前内置 `echo`、`read`、`listdir`、`grep` 工具，均默认禁用。`echo` 的
-参数为 `{"text":"..."}` 并原样返回 `text`；文件工具只接受 Session `Workspace`
+Backend 目前内置 `echo`、`edit`、`read`、`listdir`、`grep` 工具，均默认禁用。`echo`
+的参数为 `{"text":"..."}` 并原样返回 `text`；文件工具只接受 Session `Workspace`
 内的相对路径，参数和输出格式见[工具扩展](tools.md)。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个

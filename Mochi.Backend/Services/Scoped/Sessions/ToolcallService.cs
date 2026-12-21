@@ -8,6 +8,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         ToolExecutor _executor)
     {
         public const string DeniedResult = "Tool call was denied by the frontend.";
+        public const string CancelledResult =
+            "Tool call was cancelled by the frontend.";
         public const string FailedResultPrefix = "Tool execution failed: ";
 
         public async Task<Message[]> RunAsync(string[] toolCallIds,
@@ -52,6 +54,19 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             foreach (var toolcall in toolcalls)
             {
                 results.Add(await AppendResultAsync(toolcall, DeniedResult));
+            }
+            return results.ToArray();
+        }
+
+        public async Task<Message[]> CancelPendingAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var toolcalls = await _messages.GetPendingToolcallsAsync();
+            var results = new List<Message>(toolcalls.Count);
+            foreach (var toolcall in toolcalls)
+            {
+                results.Add(await AppendResultAsync(toolcall, CancelledResult));
             }
             return results.ToArray();
         }
