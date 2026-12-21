@@ -180,6 +180,40 @@ public sealed class SessionCatalogIntegrationTests
     }
 
     [Fact]
+    public async Task UnpairedToolcallFailsRunFrameUntilResultIsAppended()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.ReturnToolCallOnce("call_provider");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await backend.SendAsync("CreateSession");
+
+        await backend.SendAsync("UserAsk", "What is the weather?");
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+        var storedToolcallId = Assert.Single(await GetMessagesAsync(backend), message =>
+                message.GetProperty("Kind").GetInt32() ==
+                    (int)Message.MessageKind.Toolcall)
+            .GetProperty("ToolCallId").GetString()!;
+        Assert.Equal(1, model.RequestCount);
+
+        var failed = await backend.SendAsync("RunFrame");
+        Assert.Equal(0, failed.GetProperty("ok").GetInt32());
+        Assert.Equal("System.InvalidOperationException",
+            failed.GetProperty("error").GetProperty("Type").GetString());
+        Assert.Contains("Toolcall", failed.GetProperty("error").GetProperty("Message")
+            .GetString());
+        Assert.Equal(1, model.RequestCount);
+
+        Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
+            .GetProperty("ok").GetInt32());
+        Assert.Equal(1, (await backend.SendAsync("RunFrame"))
+            .GetProperty("ok").GetInt32());
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+        Assert.Equal(2, model.RequestCount);
+    }
+
+    [Fact]
     public async Task StoppedChatFrameStoresCancelledFinishReason()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

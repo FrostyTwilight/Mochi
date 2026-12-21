@@ -117,6 +117,14 @@ results. All IDs are validated before any result is appended: a missing,
 duplicated, or already resolved toolcall fails the whole command without
 appending results.
 
+Before calling the model, `RunFrame` requires every `Toolcall` in the active
+chat history to have one matching `ToolcallResult`, and every result to match
+an earlier call. A missing result, an unmatched or duplicate result, or a
+missing stored toolcall ID fails the history sync. `RunFrame` then throws
+`InvalidOperationException` without sending a request or advancing the history
+cursor, so it can be retried after the missing result is appended. Messages
+before the latest compact message do not participate in this check.
+
 The stored `ToolCallId` is an owned identifier in the form
 `guid:providerToolCallId`. A new N-format GUID is generated for each stored
 `Toolcall` message. Events and commands use this stored identifier; when AIChat

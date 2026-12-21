@@ -16,6 +16,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private Task? _curTask;
         private CancellationTokenSource? _chatStopSource = new();
 
+
         public ChatFrameService(
             IOptions<MochiConfig> options,
             ApiKeyCredential credential,
@@ -68,6 +69,11 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             await StopFrameAsync();
 
             var chatMessages = await _history.SyncAsync();
+            if (chatMessages is null)
+            {
+                throw new InvalidOperationException(
+                    "Toolcall and ToolcallResult messages must be paired before running a frame.");
+            }
 
             _chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 

@@ -1,0 +1,167 @@
+using Microsoft.Extensions.DependencyInjection;
+using Mochi.Backend.Services;
+using Mochi.Backend.Services.Scoped.Sessions;
+using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
+
+namespace Mochi.Backend.Tests;
+
+public sealed class ChatHistoryServiceTests : IDisposable
+{
+    private readonly TestWorkspace _workspace = new();
+
+    private ServiceProvider CreateProvider()
+    {
+        var services = new ServiceCollection();
+        services.Configure<MochiConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddSingleton<BackendOutputService>();
+        services.AddSingleton<GlobalEventService>();
+        services.AddScoped<SessionFileService>();
+        services.AddScoped<SessionMessageManagerService>();
+        services.AddScoped<ChatHistoryService>();
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task UnpairedToolcallReturnsNullUntilResultIsAppended()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "What is the weather?"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "Let me check."
+        });
+        var toolcall = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-weather",
+            ToolCallType = "function",
+            ToolCallFuncName = "get_weather",
+            ToolCallFuncArgs = "{}"
+        };
+        await messages.AppendMessageAsync(toolcall);
+
+        Assert.Null(await history.SyncAsync());
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = toolcall.ToolCallId,
+            Content = "Sunny"
+        });
+        var chatMessages = await history.SyncAsync();
+
+        Assert.NotNull(chatMessages);
+        Assert.Equal(["user", "assistant", "tool"],
+            chatMessages.Select(x => x.Role));
+        var call = Assert.Single(chatMessages[1].ToolCalls!);
+        Assert.Equal(ToolcallIds.GetProviderId(toolcall.ToolCallId!), call.Id);
+        Assert.Equal(call.Id, chatMessages[2].ToolCallId);
+    }
+
+    [Fact]
+    public async Task ToolcallResultWithoutMatchingCallReturnsNull()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "No toolcall."
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = ToolcallIds.Create("call-weather"),
+            Content = "Sunny"
+        });
+
+        Assert.Null(await history.SyncAsync());
+    }
+
+    [Fact]
+    public async Task DuplicateToolcallResultReturnsNull()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "Let me check."
+        });
+        var toolcall = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-weather",
+            ToolCallType = "function",
+            ToolCallFuncName = "get_weather",
+            ToolCallFuncArgs = "{}"
+        };
+        await messages.AppendMessageAsync(toolcall);
+        for (var i = 0; i < 2; i++)
+        {
+            await messages.AppendMessageAsync(new Message
+            {
+                Kind = Message.MessageKind.ToolcallResult,
+                ToolCallId = toolcall.ToolCallId,
+                Content = "Sunny"
+            });
+        }
+
+        Assert.Null(await history.SyncAsync());
+    }
+
+    [Fact]
+    public async Task CompactMessageDiscardsUnpairedEarlierToolcalls()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "Let me check."
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-weather",
+            ToolCallType = "function",
+            ToolCallFuncName = "get_weather",
+            ToolCallFuncArgs = "{}"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Compact,
+            Content = "Earlier conversation summary."
+        });
+
+        var chatMessages = await history.SyncAsync();
+
+        Assert.NotNull(chatMessages);
+        var compact = Assert.Single(chatMessages);
+        Assert.Equal("system", compact.Role);
+        Assert.NotNull(compact.Content);
+    }
+
+    private static SessionMessageManagerService OpenSession(ServiceProvider provider)
+    {
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        return provider.GetRequiredService<SessionMessageManagerService>();
+    }
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+    }
+}

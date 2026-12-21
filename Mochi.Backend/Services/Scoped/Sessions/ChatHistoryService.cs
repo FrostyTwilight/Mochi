@@ -6,25 +6,44 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal class ChatHistoryService(SessionMessageManagerService _messages)
     {
-        private readonly List<ChatMessage> _chatMessages = [];
+        private List<ChatMessage> _chatMessages = [];
         private long _lastSyncId = -1;
 
-        public async Task<List<ChatMessage>> SyncAsync()
+        public async Task<List<ChatMessage>?> SyncAsync()
         {
             await _messages.FlushMessageChunksAsync();
 
-            if (_lastSyncId == -1)
+            var lastSyncId = _lastSyncId;
+            if (lastSyncId == -1)
             {
                 var lastCompactId = await _messages.GetLastCompactMessageIdAsync();
                 if (lastCompactId is not null)
                 {
-                    _lastSyncId = lastCompactId.Value - 1;
+                    lastSyncId = lastCompactId.Value - 1;
                 }
             }
 
-            var messages = (await _messages.GetMessagesAfterAsync(_lastSyncId))
+            var messages = (await _messages.GetMessagesAfterAsync(lastSyncId))
                             .OrderBy(x => x.Id)
                             .ToList();
+
+            var lastCompactIndex = messages.FindLastIndex(x =>
+                x.Kind == Message.MessageKind.Compact);
+            if (lastCompactIndex >= 0)
+            {
+                messages = messages.Skip(lastCompactIndex).ToList();
+            }
+
+            if (!AreToolcallsPaired(messages))
+            {
+                return null;
+            }
+
+            var chatMessages = new List<ChatMessage>(_chatMessages);
+            if (lastCompactIndex >= 0)
+            {
+                chatMessages.Clear();
+            }
 
             List<ChatContentPart> parts = [];
             List<ToolCall> toolCalls = [];
@@ -107,7 +126,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                     msg = messages[i];
 
-                    _chatMessages.Add(new()
+                    chatMessages.Add(new()
                     {
                         Role = lastKind == Message.MessageKind.User ? "user" : "assistant",
                         Content = new(parts),
@@ -118,7 +137,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.System)
                 {
-                    _chatMessages.Add(new()
+                    chatMessages.Add(new()
                     {
                         Role = "system",
                         Content = new(msg.Content ?? "")
@@ -126,7 +145,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.ToolcallResult)
                 {
-                    _chatMessages.Add(new()
+                    chatMessages.Add(new()
                     {
                         Role = "tool",
                         ToolCallId = msg.ToolCallId is null
@@ -137,7 +156,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.Reminder)
                 {
-                    _chatMessages.Add(new()
+                    chatMessages.Add(new()
                     {
                         Role = "latest_reminder",
                         Content = msg.Content
@@ -145,8 +164,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.Compact)
                 {
-                    _chatMessages.Clear();
-                    _chatMessages.Add(new()
+                    chatMessages.Clear();
+                    chatMessages.Add(new()
                     {
                         Role = "system",
                         Content = new(msg.Content ?? "")
@@ -157,10 +176,37 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     throw new NotImplementedException();
                 }
 
-                _lastSyncId = msg.Id;
+                lastSyncId = msg.Id;
             }
 
+            _chatMessages = chatMessages;
+            _lastSyncId = lastSyncId;
             return _chatMessages;
+        }
+
+        private static bool AreToolcallsPaired(List<Message> messages)
+        {
+            HashSet<string> pendingToolcallIds = [];
+            foreach (var message in messages)
+            {
+                if (message.Kind == Message.MessageKind.Toolcall)
+                {
+                    if (string.IsNullOrEmpty(message.ToolCallId) ||
+                        !pendingToolcallIds.Add(message.ToolCallId))
+                    {
+                        return false;
+                    }
+                }
+                else if (message.Kind == Message.MessageKind.ToolcallResult)
+                {
+                    if (string.IsNullOrEmpty(message.ToolCallId) ||
+                        !pendingToolcallIds.Remove(message.ToolCallId))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return pendingToolcallIds.Count == 0;
         }
     }
 }
