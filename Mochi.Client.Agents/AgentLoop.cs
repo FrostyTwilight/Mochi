@@ -164,14 +164,7 @@ namespace Mochi.Client.Agents
             while (true)
             {
                 var ev = await driver.Events.ReadAsync(cancellationToken);
-                await EmitAsync(new AgentEvent
-                {
-                    Kind = AgentEventKind.BackendEvent,
-                    RunId = runId,
-                    SessionId = sessionId,
-                    Step = _step,
-                    BackendEvent = ev
-                });
+                await HandleBackendEventAsync(ev, sessionId, cancellationToken);
 
                 if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
                     ev.Message is { Kind: Message.MessageKind.Assistant } message)
@@ -261,6 +254,7 @@ namespace Mochi.Client.Agents
                         throw new InvalidOperationException(
                             $"Unsupported tool decision '{decision.Kind}'.");
                 }
+                await DrainBackendEventsAsync(sessionId, cancellationToken);
 
                 await EmitAsync(new AgentEvent
                 {
@@ -271,6 +265,55 @@ namespace Mochi.Client.Agents
                     ToolCall = call,
                     ToolResult = result
                 });
+            }
+        }
+
+        private async Task DrainBackendEventsAsync(string sessionId,
+            CancellationToken cancellationToken)
+        {
+            while (driver.Events.TryRead(out var ev))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await HandleBackendEventAsync(ev, sessionId, cancellationToken);
+            }
+        }
+
+        private async Task HandleBackendEventAsync(GlobalEvent ev,
+            string sessionId, CancellationToken cancellationToken)
+        {
+            await EmitAsync(new AgentEvent
+            {
+                Kind = AgentEventKind.BackendEvent,
+                RunId = runId,
+                SessionId = sessionId,
+                Step = _step,
+                BackendEvent = ev
+            });
+
+            if (ev.Kind == GlobalEvent.EventKind.MessageChunkAppended &&
+                ev.Chunk is { } chunk && request.OnChunk is not null)
+            {
+                await request.OnChunk(new AgentChunk(
+                    runId,
+                    sessionId,
+                    _step,
+                    chunk.Id,
+                    chunk.Parent,
+                    chunk.ChunkContent,
+                    chunk.ChunkReasoningContent,
+                    chunk.ToolCallFunctionArgs,
+                    chunk.LastUpdate), cancellationToken);
+            }
+            else if (ev.Kind == GlobalEvent.EventKind.Custom &&
+                request.OnCustomEvent is not null)
+            {
+                await request.OnCustomEvent(new AgentCustomEvent(
+                    runId,
+                    sessionId,
+                    _step,
+                    ev.CustomType ?? "",
+                    ev.CustomId ?? "",
+                    ev.CustomPayload ?? ""), cancellationToken);
             }
         }
 

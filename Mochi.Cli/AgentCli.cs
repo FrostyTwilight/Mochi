@@ -109,7 +109,8 @@ namespace Mochi.Cli
                     Prompt = prompt,
                     Profile = _profile,
                     ToolPolicy = RunAllowedToolsPolicy.Instance,
-                    Observer = observer
+                    Observer = observer,
+                    OnChunk = observer.OnChunkAsync
                 }, cancellation.Token);
             }
             finally
@@ -297,6 +298,7 @@ namespace Mochi.Cli
                 With a prompt, the CLI runs one agent turn and exits. Without one, every
                 input line is sent to the agent as a new prompt in the same session.
                 Allowed tools run automatically through the agent loop's tool policy.
+                Assistant text streams to stdout; reasoning chunks stream to stderr.
 
                 Built-in commands:
                   :new               Start a new session on the next prompt

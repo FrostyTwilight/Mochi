@@ -377,7 +377,8 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 
 允许的工具由 `RunAllowedToolsPolicy` 自动执行。默认 Backend apphost 位于 CLI 构建
 输出旁的 `Mochi.Backend/bin/<configuration>/<tfm>/Mochi.Backend.exe`。
-提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Backend。
+助手内容会按分块流式写到 stdout；模型返回的推理内容会以 `[thinking]` 前缀流式写到
+stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Backend。
 
 交互模式的内置命令：
 

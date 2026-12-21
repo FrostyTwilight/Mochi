@@ -34,6 +34,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public List<string?> AuthorizationHeaders { get; } = [];
     public List<bool> TitleRequested { get; } = [];
     public TimeSpan StreamDelay { get; set; }
+    public string? StreamingReasoningContent { get; set; }
     public TaskCompletionSource? NonStreamingGate { get; set; }
     public string? FinalFinishReason { get; set; } = "stop";
 
@@ -204,6 +205,10 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         {
             ["role"] = "assistant"
         };
+        if (!string.IsNullOrEmpty(StreamingReasoningContent))
+        {
+            delta["reasoning_content"] = StreamingReasoningContent;
+        }
         if (toolCallId is null)
         {
             delta["content"] = "Here is a reply.";

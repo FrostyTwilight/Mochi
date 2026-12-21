@@ -46,6 +46,24 @@ public sealed class CliIntegrationTests
         Assert.DoesNotContain("(none)", run.Stdout);
     }
 
+    [Fact]
+    public async Task CliStreamsReasoningToStderr()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        model.StreamingReasoningContent = "thinking about the answer";
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, ["hello"],
+            cancellationToken: cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("[thinking] thinking about the answer", run.Stderr);
+        Assert.Contains("Here is a reply.", run.Stdout);
+    }
+
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,
         string snapshotPath, string baseUrl, CancellationToken cancellationToken)
     {

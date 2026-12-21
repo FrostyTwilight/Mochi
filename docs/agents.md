@@ -97,6 +97,19 @@ var second = await runner.RunAsync(request2, driver, cancellationToken);
 - `ToolCallDecided`、`ToolCallCompleted`、`ToolCallCancelled`
 - `RunCompleted`、`RunFailed`、`RunCancelled`：`Result` 字段给出最终结果
 
+除通用的 `Observer` 外，`AgentRunRequest` 还提供两个可选的局部处理回调：
+
+- `OnChunk`：每次收到 `MessageChunkAppended` 后调用，参数是 `AgentChunk`，包含
+  RunId、SessionId、Step、父消息 ID，以及内容、推理内容和工具调用参数分块。
+- `OnCustomEvent`：每次收到 `Custom` 后端事件后调用，参数是
+  `AgentCustomEvent`，包含 RunId、SessionId、Step、`CustomType`、`CustomId` 和
+  `CustomPayload`。
+
+顺序是先把原始后端事件作为 `BackendEvent` 发给 `Observer`，再调用对应回调。工具
+执行期间产生的 `Custom` 和结果消息事件会在 `RunToolcall` 返回后立即读取并分发，
+因此自定义事件在 `ToolCallCompleted` 之前到达。回调接收本次运行的取消令牌；回调
+抛出的异常会使本次运行以 `Failed` 结束。
+
 `AgentRunResult` 包含 `RunId`、`SessionId`、`Outcome`、模型帧数 `Steps`、最后一条
 助手文本 `Text`、`FinishReason` 以及失败时的 `Error`。`Outcome` 为
 `Completed`、`MaxStepsReached`、`Cancelled` 或 `Failed`。在 driver 打开前取消会

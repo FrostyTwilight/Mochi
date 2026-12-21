@@ -16,5 +16,15 @@ namespace Mochi.Client.Agents
         public IToolPolicy? ToolPolicy { get; init; }
 
         public IAgentObserver? Observer { get; init; }
+
+        /// <summary>
+        /// Called for every MessageChunkAppended backend event after Observer.
+        /// </summary>
+        public AgentChunkHandler? OnChunk { get; init; }
+
+        /// <summary>
+        /// Called for every Custom backend event after Observer.
+        /// </summary>
+        public AgentCustomEventHandler? OnCustomEvent { get; init; }
     }
 }

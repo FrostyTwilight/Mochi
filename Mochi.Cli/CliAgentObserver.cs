@@ -1,11 +1,11 @@
 using Mochi.Client.Agents;
-using Mochi.Protocol.Events;
 
 namespace Mochi.Cli
 {
     internal sealed class CliAgentObserver : IAgentObserver
     {
         private bool _lineOpen;
+        private bool _reasoningLineOpen;
 
         public bool WroteText { get; private set; }
 
@@ -14,18 +14,7 @@ namespace Mochi.Cli
             if (agentEvent.Kind == AgentEventKind.StepStarted)
             {
                 EndTextLine();
-            }
-            else if (agentEvent.Kind == AgentEventKind.BackendEvent &&
-                agentEvent.BackendEvent is { } backendEvent)
-            {
-                if (backendEvent.Kind == GlobalEvent.EventKind.MessageChunkAppended &&
-                    backendEvent.Chunk is { } chunk &&
-                    !string.IsNullOrEmpty(chunk.ChunkContent))
-                {
-                    Console.Write(chunk.ChunkContent);
-                    WroteText = true;
-                    _lineOpen = true;
-                }
+                EndReasoningLine();
             }
             else if (agentEvent.Kind == AgentEventKind.ToolCallDecided &&
                 agentEvent.ToolCall is { } call)
@@ -42,6 +31,34 @@ namespace Mochi.Cli
                 AgentEventKind.RunFailed or AgentEventKind.RunCancelled)
             {
                 EndTextLine();
+                EndReasoningLine();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnChunkAsync(AgentChunk chunk,
+            CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrEmpty(chunk.ReasoningContent))
+            {
+                EndTextLine();
+                if (!_reasoningLineOpen)
+                {
+                    Console.Error.Write("[thinking] ");
+                    _reasoningLineOpen = true;
+                }
+                Console.Error.Write(chunk.ReasoningContent);
+                Console.Error.Flush();
+            }
+
+            if (!string.IsNullOrEmpty(chunk.Content))
+            {
+                EndReasoningLine();
+                Console.Write(chunk.Content);
+                Console.Out.Flush();
+                WroteText = true;
+                _lineOpen = true;
             }
 
             return ValueTask.CompletedTask;
@@ -53,6 +70,15 @@ namespace Mochi.Cli
             {
                 Console.WriteLine();
                 _lineOpen = false;
+            }
+        }
+
+        private void EndReasoningLine()
+        {
+            if (_reasoningLineOpen)
+            {
+                Console.Error.WriteLine();
+                _reasoningLineOpen = false;
             }
         }
     }

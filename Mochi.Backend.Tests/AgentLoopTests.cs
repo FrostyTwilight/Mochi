@@ -4,6 +4,7 @@ using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
+using System.Security.Cryptography;
 
 namespace Mochi.Backend.Tests;
 
@@ -502,6 +503,114 @@ public sealed class AgentLoopTests
         var result = await running;
         Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
         await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ChunkHandlerReceivesStreamingChunks()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var chunks = new List<AgentChunk>();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "hello",
+            Profile = new AgentProfile(),
+            OnChunk = (chunk, _) =>
+            {
+                chunks.Add(chunk);
+                return ValueTask.CompletedTask;
+            }
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        var chunk = Assert.Single(chunks);
+        Assert.Equal(result.RunId, chunk.RunId);
+        Assert.Equal(result.SessionId, chunk.SessionId);
+        Assert.Equal(1, chunk.Step);
+        Assert.Equal("Here is a reply.", chunk.Content);
+        Assert.Null(chunk.ReasoningContent);
+        Assert.Null(chunk.ToolCallArguments);
+        Assert.True(chunk.ParentMessageId > 0);
+        Assert.True(chunk.Id > 0);
+    }
+
+    [Fact]
+    public async Task CustomEventHandlerReceivesToolEventsBeforeToolCompletion()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.ReturnToolCallOnce("call_wait", "fixture_wait", "{}");
+        var assemblyPath =
+            typeof(Mochi.Backend.Tests.FixtureTools.WaitTool).Assembly.Location;
+        var sha = Convert.ToHexString(SHA256.HashData(
+            await File.ReadAllBytesAsync(assemblyPath, cancellationToken)));
+        var profile = new BackendProfile
+        {
+            BackendExecutablePath = BackendProcess.ExecutablePath,
+            WorkingDirectory = workspace.Root,
+            SnapshotPath = Path.Combine(workspace.Root, "wait-snapshot.json"),
+            Config = new BackendConfig
+            {
+                DataRoot = workspace.DataRoot,
+                OpenAIEndpointBaseURL = model.BaseUrl,
+                OpenAIModel = "deepseek-flash",
+                Tools =
+                [
+                    new ToolConfig
+                    {
+                        Assembly = assemblyPath,
+                        Sha = sha,
+                        State = "10"
+                    }
+                ]
+            }
+        };
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(profile, factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var observer = new RecordingObserver();
+        var customEvents = new List<AgentCustomEvent>();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "wait",
+            Profile = new AgentProfile { AllowedTools = ["fixture_wait"] },
+            ToolPolicy = RunAllowedToolsPolicy.Instance,
+            Observer = observer,
+            OnCustomEvent = (customEvent, _) =>
+            {
+                customEvents.Add(customEvent);
+                return ValueTask.CompletedTask;
+            }
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        Assert.Equal(2, result.Steps);
+        var customEvent = Assert.Single(customEvents);
+        Assert.Equal(result.RunId, customEvent.RunId);
+        Assert.Equal(result.SessionId, customEvent.SessionId);
+        Assert.Equal(1, customEvent.Step);
+        Assert.Equal("fixture_wait_started", customEvent.CustomType);
+        Assert.Equal(result.SessionId, customEvent.CustomId);
+        Assert.Equal("10", customEvent.CustomPayload);
+
+        var customIndex = observer.Events.FindIndex(ev =>
+            ev.Kind == AgentEventKind.BackendEvent &&
+            ev.BackendEvent?.Kind == GlobalEvent.EventKind.Custom);
+        var completedIndex = observer.Events.FindIndex(ev =>
+            ev.Kind == AgentEventKind.ToolCallCompleted);
+        Assert.True(customIndex >= 0);
+        Assert.True(completedIndex > customIndex);
+        Assert.Contains(observer.Events, ev =>
+            ev.Kind == AgentEventKind.BackendEvent &&
+            ev.BackendEvent?.Kind == GlobalEvent.EventKind.Custom);
     }
 
     private static BackendProfile CreateProfile(TestWorkspace workspace,
