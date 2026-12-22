@@ -9,8 +9,8 @@ namespace Mochi.Client.Agents
         public string? Instructions { get; init; }
 
         /// <summary>
-        /// Tools enabled for this agent. The loop only allows these tool calls;
-        /// other pending calls are denied without consulting the policy.
+        /// Tools enabled for this agent. The backend automatically runs calls to
+        /// these tools and denies other registered tools.
         /// </summary>
         public IReadOnlyList<string> AllowedTools { get; init; } = [];
 

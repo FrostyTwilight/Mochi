@@ -2,8 +2,9 @@
 
 Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域；
 `StepAgent` 命令每次推进一个模型帧。`Mochi.Client.Agents` 提供 `AgentRunner`
-兼容入口，负责配置默认名单、反复调用 `StepAgent`、把等待态交给自定义
-`IToolPolicy` 并转发 Client 侧事件。
+薄封装：把 `AgentProfile` 映射为 Backend 命令，反复调用 `StepAgent`，并把
+GlobalEvent 和步骤结果转发成 Client 侧的观察事件。模型调用、工具决定和运行状态
+都由 Backend 负责。
 
 ## 已确定的语义
 
@@ -17,10 +18,9 @@ Session 的 `SessionDriver`，同一 Session 的第二个运行会等待前一�
 工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
 `CancelToolcalls` 把它们标记为取消。下次运行使用新启动的 Backend，从持久化数据
 继续原 Session。
-- **工具策略可插拔。** `AgentProfile.AllowedTools` 是外层允许列表。不在列表里的
-工具调用不会询问策略。列表内的调用可以由 Backend 的默认名单自动运行或拒绝；
-未进入默认名单的调用会停在 `WaitingForTools`，交给 Client 的 `IToolPolicy` 决定
-运行、拒绝或返回宿主结果。
+- **工具名单由 Backend 自动处理。** `AgentProfile.AllowedTools` 会映射为 Backend
+的默认允许和拒绝名单：列表内的工具自动运行，其余已注册工具自动拒绝。Backend
+返回的未列名工具调用由 Client 薄封装拒绝。Client 不再执行自定义工具策略。
 
 ## 使用
 
@@ -48,7 +48,6 @@ var result = await runner.RunAsync(new AgentRunRequest
         Thinking = "high",
         MaxSteps = 16
     },
-    ToolPolicy = RunAllowedToolsPolicy.Instance,
     Observer = myObserver
 }, cancellationToken);
 ```
@@ -132,26 +131,20 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 
 ## Client 驱动
 
-`AgentRunner` 在开始运行前根据 `AllowedTools` 启用或禁用工具，并设置 Backend 的
-默认名单：
-
-- `ToolPolicy` 为 `RunAllowedToolsPolicy` 时，允许的工具进入 `Allow`，其余已注册
-  工具进入 `Deny`，全部自动处理。
-- `ToolPolicy` 为 null 时，所有已注册工具进入 `Deny`。
-- 自定义 `IToolPolicy` 时，不在 `AllowedTools` 中的已注册工具进入 `Deny`，
-  允许的工具不进入任一自动名单。Backend 返回 `WaitingForTools` 后，Client 逐个
-  调用策略，再通过现有工具命令执行决定。
+`AgentRunner` 在开始运行前根据 `AllowedTools` 禁用不在列表中的已启用工具，并把
+允许工具设为 Backend 的 `Allow` 名单、其余已注册工具设为 `Deny` 名单。运行期间
+它只循环调用 `StepAgent` 并处理终态；Backend 已自动处理的工具结果会通过
+`ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装把
+这些未列入允许名单的调用统一拒绝后继续调用 `StepAgent`。
 
 每次 `StepAgent` 期间 Client 的 `SessionDriver` 同时读取事件并转发给
 `AgentRunRequest.Observer`、`OnChunk` 和 `OnCustomEvent`。Backend 自动处理工具时，
 `StepAgent` 返回的 `ToolActions` 会被转换成 `ToolCallDecided`、
 `ToolCallCompleted` 或 `ToolCallCancelled` 事件。
 
-工具调用按顺序处理：策略返回 `ToolDecision.Run` 使用 `RunToolcall`，`Deny` 使用
-`DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 追加宿主提供的
-文本。工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时
-Backend 发布 `ToolcallRunFailed`，本次运行以 `Failed` 结束。策略抛异常或后端命令
-失败也会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
+工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时 Backend
+发布 `ToolcallRunFailed`，本次运行以 `Failed` 结束。后端命令失败也会使本次运行以
+`Failed` 结束。运行失败不会停止 Backend。
 
 ## 事件与结果
 
