@@ -59,6 +59,45 @@ public sealed class AgentCompactBackendTests
     }
 
     [Fact]
+    public async Task CompactAgentRestoresSystemPromptsBeforeTheSummary()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await SendOkAsync(backend, "CreateSession");
+        await SendOkAsync(backend, "AddSystemText", "first system prompt");
+        await SendOkAsync(backend, "AddSystemText", "second system prompt");
+        await SendOkAsync(backend, "AddUserText", "earlier question");
+
+        await SendOkAsync(backend, "CompactAgent");
+        await SendOkAsync(backend, "AddUserText", "later question");
+        await SendOkAsync(backend, "CompactAgent");
+
+        const string expected =
+            "first system prompt\n\nsecond system prompt\n\nHere is a reply.";
+        var compacts = (await GetMessagesAsync(backend))
+            .Where(message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Compact)
+            .ToArray();
+        Assert.Equal(2, compacts.Length);
+        Assert.Equal(expected, compacts[0].GetProperty("Content").GetString());
+        Assert.Equal(expected, compacts[1].GetProperty("Content").GetString());
+
+        var completed = (await SendOkAsync(backend, "StepAgent",
+                "after compact", "low", "4"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
+        using var body = JsonDocument.Parse(model.RequestBodies[^1]);
+        var messages = body.RootElement.GetProperty("messages")
+            .EnumerateArray().ToArray();
+        Assert.Equal(2, messages.Length);
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Equal(expected, messages[0].GetProperty("content").GetString());
+        Assert.Equal("user", messages[1].GetProperty("role").GetString());
+    }
+
+    [Fact]
     public async Task CompactAgentClearsSessionInvalidFlag()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

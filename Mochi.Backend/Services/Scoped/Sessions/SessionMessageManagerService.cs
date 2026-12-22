@@ -299,6 +299,20 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             });
         }
 
+        public Task<List<string>> GetSystemPromptTextsAsync()
+        {
+            return _database.InvokeAsync(database => database.Messages
+                .AsNoTracking()
+                .Where(x =>
+                    x.Kind == Message.MessageKind.System &&
+                    !x.IsBroken &&
+                    x.Content != null &&
+                    x.Content != "")
+                .OrderBy(x => x.Id)
+                .Select(x => x.Content!)
+                .ToList());
+        }
+
         public Task<long?> GetLastCompactMessageIdAsync()
         {
             return _database.InvokeAsync(database => database.Messages

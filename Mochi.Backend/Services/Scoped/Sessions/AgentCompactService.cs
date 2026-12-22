@@ -93,11 +93,13 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     "The compact completion returned an empty summary.");
             }
 
+            var systemPrompts = await _messages.GetSystemPromptTextsAsync();
+            var compactContent = string.Join("\n\n", systemPrompts.Append(summary));
             var compact = new Message
             {
                 Kind = Message.MessageKind.Compact,
                 ContentKind = Message.MessageContentKind.Text,
-                Content = summary
+                Content = compactContent
             };
             await _messages.AppendMessageAsync(compact);
             return compact.Id;
