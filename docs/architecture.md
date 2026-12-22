@@ -38,7 +38,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
-| 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults`、`ProhibitHot` 等 | 保持原有冷热状态 |
+| 打开、创建或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`CreateSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults`、`ProhibitHot` 等 | 保持原有冷热状态 |
 
 `AddUserText`、`AddSystemText`、`AddAssistantText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
@@ -68,7 +68,7 @@ Cold 和 hot 与“是否正忙”不是一回事。Cold Backend 可以正在写
 Client 需要为 Session S 准备 Backend 时，按以下顺序处理：
 
 1. S 已经绑定了一个 Backend，且请求的有效配置档与绑定相同，就直接使用它。已经 hot 的也一样，因为这是继续使用原绑定，不是复用。配置档不同时，先停止旧 Backend 释放 Session 锁，再按下面步骤用目标配置档打开同一个 Session。
-2. 否则，从 Client 自己拥有的 Backend 中选一个 cold、配置兼容且没有命令在途的 Backend。先取得它的独占使用权；如果它原来绑定了另一个 Session，就解除原绑定，再用 `OpenSession` 打开 S。成功后才把 S 的绑定记为这个 Backend。
+2. 否则，从 Client 自己拥有的 Backend 中选一个 cold、配置兼容且没有 driver 的 Backend。先取得它的独占使用权；如果它原来绑定了另一个 Session，就解除原绑定，再用 `OpenSession` 打开 S。成功后才把 S 的绑定记为这个 Backend。
 3. 没有可复用的 cold Backend 时，启动新的 Backend，再打开 S。
 
 Client 对每配置档的空闲 cold 槽位和全局 hot Backend 数量的限制、回收规则见
@@ -122,4 +122,4 @@ Backend 目前已经保证同一时刻至多加载一个会话：`OpenSession` �
 
 `BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 使用 Session 运行时管理 Backend 生命周期。Client 侧的 Session 运行时实现了上面的 Backend 池、会话绑定、冷热选择和事件路由，并通过 session driver 保证同一 Session 只有一个命令发送者。运行时通过 `AddMochiClientSessions` 注册，详见 [Client Session 运行时](client.md)。
 
-Agent loop 的步进状态位于 Backend 的 Session 作用域，通过 `StepAgent` 命令一次推进一个模型帧并自动处理工具调用。`Mochi.Client.Agents` 的 `AgentRunner` 是薄封装：把 `IToolPolicy` 返回的 Allow/Deny 名单交给 Backend、反复调用 `StepAgent`，并把无法自动处理的调用交给可选的 `IToolPolicy`，再通过 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 执行，然后转发 Client 侧事件。每个 Session 同时只允许一个运行，运行关联只在 Client 内使用 `RunId`，不进入协议；取消会硬停 Backend。详见 [Agent loop](agents.md)。
+Agent loop 的步进状态位于 Backend 的 Session 作用域，通过 `StepAgent` 命令推进一次运行（处理待处理工具调用，必要时执行一个模型帧），并自动处理工具调用。`Mochi.Client.Agents` 的 `AgentRunner` 是薄封装：把 `IToolPolicy` 返回的 Allow/Deny 名单交给 Backend、反复调用 `StepAgent`，并把无法自动处理的调用交给可选的 `IToolPolicy`，再通过 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 执行，然后转发 Client 侧事件。每个 Session 同时只允许一个运行，运行关联只在 Client 内使用 `RunId`，不进入协议；取消会硬停 Backend。详见 [Agent loop](agent-loop.md)。

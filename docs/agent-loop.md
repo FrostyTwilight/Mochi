@@ -1,30 +1,34 @@
 # Agent loop
 
-Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域；
-`StepAgent` 命令每次推进一个模型帧。`Mochi.Client.Agents` 提供 `AgentRunner`
-薄封装：把 `IToolPolicy` 返回的工具名单配置到 Backend，反复调用 `StepAgent`，并把
-GlobalEvent 和步骤结果转发成 Client 侧的观察事件；它额外提供一个可选的
-`IToolPolicy` 回调，只接收 Backend 无法自动处理的工具调用。模型调用、自动工具
-决定和运行状态都由 Backend 负责。
+Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域。
+`StepAgent` 每次调用推进一次运行：先处理待处理的工具调用，必要时执行一个模型帧。
+`Mochi.Client.Agents` 提供 `AgentRunner` 薄封装：把 `IToolPolicy` 返回的工具名单
+配置到 Backend，反复调用 `StepAgent`，并把 GlobalEvent 和步骤结果转发成 Client
+侧的观察事件；它额外提供一个可选的 `IToolPolicy` 回调，只接收 Backend 无法自动
+处理的工具调用。模型调用、自动工具决定和运行状态都由 Backend 负责。
 
 ## 已确定的语义
 
 - **每个 Session 单运行。** 一次 `AgentRunner.RunAsync` 在整次运行期间持有该
-Session 的 `SessionDriver`，同一 Session 的第二个运行会等待前一个 driver 释放。
-`RunId` 只在 Client 的 Agent 层生成并随 `AgentEvent`、`AgentRunResult` 传递，
-不进入协议。同一个 driver 同时只允许一个运行。
+  Session 的 `SessionDriver`。通过运行时获取 driver 的并发运行会等待前一个
+  driver 释放，把同一个 driver 同时交给两个运行则会失败。`RunId` 只在 Client 的
+  Agent 层生成并随 `AgentEvent`、`AgentRunResult` 传递，不进入协议。同一个
+  driver 同时只允许一个运行。
 - **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会通过
   `SessionDriver.ForceStopBackendAsync` 立即终止 Backend 进程，不等待在途的
-  `StepAgent` 命令正常结束。已执行的
-工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
-`CancelToolcalls` 把它们标记为取消。下次运行使用新启动的 Backend，从持久化数据
-继续原 Session。
+  `StepAgent` 命令正常结束。已执行的工具副作用不保证回滚，未处理的工具调用留在
+  会话中。下一次运行使用新启动的 Backend，从持久化数据继续原 Session；该
+  Backend 第一次 `StepAgent` 开始新运行时会自行取消这些残留调用，并把取消结果
+  放进 `ToolActions`。Client 不需要另发 `CancelToolcalls`。
 - **工具名单由 IToolPolicy 返回。** `IToolPolicy.GetToolDefaults` 返回 Backend 的
-默认 `Allow` 和 `Deny` 名单；接口的默认实现用 `AgentProfile.AllowedTools` 生成
-名单。Backend 自动运行 `Allow` 中的工具并拒绝 `Deny` 中的工具。没有策略时名单
-为空，未自动处理的调用由 `DecideAsync` 兜底：`Run` 使用 `RunToolcall`，`Deny` 使用
-`DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 直接追加宿主提供
-的文本，不执行工具。没有策略时这些 `WaitingForTools` 调用会被拒绝。
+  默认 `Allow` 和 `Deny` 名单；接口的默认实现把 `AgentProfile.AllowedTools` 作为
+  `Allow`，把其余已注册工具作为 `Deny`。Backend 自动运行 `Allow` 中的工具并拒绝
+  `Deny` 中的工具，同时出现在两个名单中的工具按 `Deny` 处理。没有 `ToolPolicy`
+  时两个名单都为空，Backend 不自动处理任何调用；`WaitingForTools` 中的调用交给
+  Client 逐个决定，没有策略时直接拒绝。策略返回 `Run`、`Deny` 或
+  `ExternalResult` 时，分别使用 `RunToolcall`、`DenyToolcall` 或
+  `AddToolcallResultMessage` 执行；`ExternalResult` 只追加宿主提供的文本，不执行
+  工具。
 
 ## 使用
 
@@ -83,23 +87,24 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 
 ## Backend 步进
 
-`StepAgent` 的完整命令契约见 [Backend 行为与使用](backend.md)。首次调用可以传入
-`Prompt`、`Thinking` 和 `MaxSteps` 启动一次运行；`Prompt` 非空时会先取消活动中
-历史里残留的待处理调用，并把它追加为 User 消息。后续调用可以不带参数继续同一
-运行。运行结束后它的状态被清除，下一次 `StepAgent` 会开始新运行。
+`StepAgent` 的完整命令契约见 [Backend 行为与使用](backend.md)。开始新运行时的
+第一次调用可以传入 `Prompt`、`Thinking` 和 `MaxSteps`；Backend 先取消会话中残留
+的待处理调用，`Prompt` 非空时再把它追加为 User 消息。`Thinking` 和 `MaxSteps`
+只在开始新运行时采用，运行期间固定。后续调用可以不带参数继续同一运行。运行结束
+后它的状态被清除，下一次 `StepAgent` 会开始新运行。
 
-一次步进先尝试按默认名单处理当前待处理工具调用，再执行一个模型帧：
+一次 `StepAgent` 调用按以下顺序推进：
 
 1. 按消息顺序处理所有可以自动处理的待处理调用：在 `Deny` 名单中的自动追加拒绝
    结果，在 `Allow` 名单中的自动执行 `RunToolcall`。不在任一名单中的调用不会阻塞
    其他可以自动处理的调用；全部自动处理完成后，如果仍有未处理的调用就返回
    `WaitingForTools`，`PendingToolCalls` 只包含这些未处理的调用。
-2. 没有待处理调用后把 `Step` 加一，启动并等待一个模型帧结束。帧失败返回
-   `Failed`。
+2. 没有待处理调用后，如果已请求暂停就返回 `Paused`；否则把 `Step` 加一，启动并
+   等待一个模型帧结束。帧失败返回 `Failed`。
 3. 帧结束后没有待处理调用则返回 `Completed`；`Step` 达到 `MaxSteps` 时取消全部
    待处理调用并返回 `MaxStepsReached`。
-4. 否则自动处理该帧产生的工具调用：全部处理完返回 `Continuing`，需要调用方决定
-   时返回 `WaitingForTools`。
+4. 否则自动处理该帧产生的工具调用：全部处理完时，如果已请求暂停就返回 `Paused`，
+   否则返回 `Continuing`；需要调用方决定时返回 `WaitingForTools`。
 
 `Continuing`、`WaitingForTools` 和 `Paused` 保留当前运行，调用方再次发送
 `StepAgent` 即可继续。处于 `WaitingForTools` 时，调用方可以先用 `RunToolcall`、
@@ -123,7 +128,8 @@ user 的顺序组织。
 Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待当前帧的
 `ChatFrameFinished`/`ChatFrameFailed` 和助手消息事件。
 
-默认名单由以下命令维护：
+默认名单由以下命令维护（下面用单行简写表示命令和参数；按线协议发送时每个参数
+各占一行）：
 
 - `SetAgentToolDefaults {"Allow":["echo"],"Deny":["write"]}` 同时替换两个名单；
   `SetAgentTools` 是别名。
@@ -137,10 +143,11 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 
 ## Client 驱动
 
-`AgentRunner` 在开始运行前调用 `AgentRunRequest.ToolPolicy` 的 `GetToolDefaults`
-获取 `Allow` / `Deny` 名单，按名单启用或禁用工具，并把名单交给 Backend 的
-`SetAgentToolDefaults`。默认实现根据 `AgentProfile.AllowedTools` 和已注册工具生成
-名单。运行期间它只循环调用 `StepAgent` 并处理终态；Backend 已自动处理的工具结果
+`AgentRunner` 在开始运行后调用 `AgentRunRequest.ToolPolicy` 的 `GetToolDefaults`
+获取 `Allow` / `Deny` 名单，禁用当前已启用但不在 `Allow` 中的工具，启用 `Allow`
+中尚未启用的工具，并把名单交给 Backend 的 `SetAgentToolDefaults`。默认实现根据
+`AgentProfile.AllowedTools` 和已注册工具生成名单。运行期间它只循环调用
+`StepAgent` 并处理终态；Backend 已自动处理的工具结果
 会通过 `ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装
 只对这些无法自动处理的调用逐个调用 `ToolPolicy.DecideAsync`（没有策略时拒绝），
 并通过前端式的 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 命令

@@ -318,10 +318,11 @@ false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true �
 
 ## Agent loop 命令
 
-Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参数或带启动参数的
-`StepAgent` 每次推进一个模型帧并处理该帧产生的工具调用，返回 `AgentStepResult`；
-`RunAgentStep` 是同一命令的别名。首次调用可以传入 `Prompt`、`Thinking` 和
-`MaxSteps`，后续调用可以不带参数继续当前运行。`AgentStepResult.Outcome` 为
+Agent loop 的状态和默认工具处理列表位于 Session 作用域。每次调用 `StepAgent`
+都会推进一次运行：先处理待处理的工具调用，必要时再执行一个模型帧，并返回
+`AgentStepResult`；`RunAgentStep` 是同一命令的别名。开始新运行时的第一次调用可以
+传入 `Prompt`、`Thinking` 和 `MaxSteps`，`Thinking` 和 `MaxSteps` 在运行期间固定；
+后续调用可以不带参数继续当前运行。`AgentStepResult.Outcome` 为
 `Continuing`、`WaitingForTools`、`Paused`、`Completed`、`MaxStepsReached` 或
 `Failed`，并包含当前 `Step`、最后助手文本 `Text`、`FinishReason`、`Error`、
 `PendingToolCalls` 和本步自动处理的 `ToolActions`。
@@ -352,7 +353,7 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参
 名单，然后再次调用 `StepAgent`。设置 `Allow` 名单和开始新运行时，Backend 会启用
 名单中未被拒绝的工具。`Paused` 是运行中的等待态，不会重新运行模型帧。完整流程、
 运行状态和 Client 驱动方式见
-[Agent loop](agents.md)。
+[Agent loop](agent-loop.md)。
 
 Backend 的 `GlobalEventService` 除写出协议事件外，也支持进程内订阅。订阅回调与
 输出写入在同一发布过程中同步执行，Agent loop 用它等待当前帧的
