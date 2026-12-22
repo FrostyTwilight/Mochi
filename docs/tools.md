@@ -23,7 +23,8 @@
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
   `State`，以及 `IFileSystem FileSystem` 和
-  `ICustomEventEmitter CustomEventEmitter`。`Workspace` 来自 Session 元数据，可能
+  `ICustomEventEmitter CustomEventEmitter`；`ToolCallId` 是当前工具调用的存储 ID，
+  由 `ToolExecutor` 从 `Toolcall` 消息填入。`Workspace` 来自 Session 元数据，可能
   为空；内置工具的 `State` 为空字符串。
 - 工具可以调用 `context.CustomEventEmitter.Emit(customType, customId,
   customPayload)` 发布自定义全局事件。事件到达时 `Kind` 为 `Custom`，`SessionId`
@@ -177,6 +178,7 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | `listdir_danger` | 同 `listdir` | 同 `listdir`，但路径不限于 Session `Workspace` |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
 | `grep_danger` | 同 `grep` | 同 `grep`，但路径不限于 Session `Workspace`；输出使用绝对路径 |
+| `shell` | `{"command": string, "stdin"?: string}` | 用 PowerShell 7 在 Session `Workspace` 中执行命令；成功时返回标准输出，标准错误、标准输入和事件见下文 |
 | `deepseek_read_url` | 无 | 不产生本地结果；由 DeepSeek 服务端阅读最后一条用户消息中的链接 |
 | `deepseek_read_url_local` | `{"url": string}` | 调用 DeepSeek Fetch API，返回网页的 Markdown 正文 |
 | `deepseek_web_search` | 无 | 不产生本地结果；由 DeepSeek 服务端执行联网搜索 |
@@ -240,6 +242,32 @@ Search 和 Fetch API 按成功请求单独计费，不计入服务端联网工�
 `context.FileSystem` 仍是按 `filesystem` 配置包装的访问控制文件系统，白名单、
 黑名单、符号链接解析和目录过滤规则保持不变。`grep_danger` 的每个匹配使用绝对
 路径显示，其余输出格式与 `grep` 相同。`write_danger` 仍要求父目录已存在。
+
+`shell` 只通过 PowerShell 7 的 `pwsh.exe` 执行，不会回退到 Windows PowerShell
+或 `cmd.exe`；从 `PATH` 查找可执行文件，找不到时再检查默认安装目录
+`%ProgramFiles%\PowerShell\7`。命令要求 Session `Workspace` 是已存在的绝对路径，
+进程工作目录设为该路径。命令以 `-NoLogo -NoProfile -NonInteractive -Command`
+运行。可选的 `stdin` 字符串会在进程启动后写入标准输入，随后标准输入被关闭；
+省略时标准输入立即关闭，不能进行交互式输入。退出码为 0 时返回标准
+输出，标准错误非空时在输出后追加 `[stderr]` 段；退出码非零时工具抛出异常，
+异常信息包含退出码以及标准输出和标准错误，由 `ToolcallService` 记录为失败结果。
+取消工具调用会终止整个 `pwsh` 进程树。
+
+`shell` 通过 `CustomEventEmitter` 实时发布事件，所有事件的 `CustomId` 都是当前
+工具调用的存储 `ToolCallId`（直接调用工具且该值为空时使用一次性的 GUID）：
+
+- `shell_started`：进程已启动，`CustomPayload` 是
+  `{"command":"...","pid":123}` JSON 文本。
+- `shell_stdout`、`shell_stderr`：进程的标准输出和标准错误分块，
+  `CustomPayload` 是该块的原文；块边界不是行边界，依次拼接得到完整输出。
+- `shell_stopped`：进程结束或取消后发布，`CustomPayload` 是
+  `{"exitCode": 0, "cancelled": false}` JSON 文本；`exitCode` 在进程未退出时为
+  null。非零退出码和被取消的执行也会发布该事件。
+
+`shell` 直接启动操作系统进程，不经过 `ToolContext.FileSystem`，因此不受
+`filesystem` 的读写规则约束，可以访问操作系统账户允许的任意资源。它的
+`Read`、`Write`、`Danger`、`Shell` 属性都为 `true`，前端应只在用户明确授权时
+启用或自动允许该工具。
 
 `RunToolcall` 校验工具调用后把批次交给后台执行，并返回与工具调用 ID 一一对应的
 请求 ID 数组；结果通过带有对应 `RequestId` 的 `MessageAppended` 事件追加。后台按

@@ -54,7 +54,7 @@ namespace Mochi.Backend.Services.Tools
                 _events, metadata.SessionId);
             return await invocation.Tool.ExecuteAsync(document.RootElement,
                 new(metadata.SessionId, metadata.Workspace, invocation.State,
-                    fileSystem, customEvents),
+                    fileSystem, customEvents, toolcall.ToolCallId ?? ""),
                 cancellationToken);
         }
     }

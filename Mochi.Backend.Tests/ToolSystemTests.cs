@@ -201,6 +201,7 @@ public sealed class ToolSystemTests : IDisposable
         var result = await executor.ExecuteAsync(new Message
         {
             Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-7",
             ToolCallType = "function",
             ToolCallFuncName = tool.Definition.Name,
             ToolCallFuncArgs = """{"text":"hello","count":3}"""
@@ -209,6 +210,7 @@ public sealed class ToolSystemTests : IDisposable
         Assert.Equal(file.SessionId, tool.Context!.SessionId);
         Assert.Equal(@"D:\projects\garden", tool.Context.Workspace);
         Assert.Equal("", tool.Context.State);
+        Assert.Equal("call-7", tool.Context.ToolCallId);
         Assert.Equal(new RecordingTool.Arguments("hello", 3), tool.ReceivedArguments);
         Assert.Equal("hello:3", result);
     }

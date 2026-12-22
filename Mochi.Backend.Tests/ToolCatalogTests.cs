@@ -54,8 +54,8 @@ public sealed class ToolCatalogTests : IDisposable
                 "deepseek_web_search", "deepseek_web_search_local", "echo",
                 "edit", "edit_danger", "fixture_second", "fixture_state_echo",
                 "fixture_wait", "grep", "grep_danger", "listdir",
-                "listdir_danger", "read", "read_danger", "webfetch", "write",
-                "write_danger"
+                "listdir_danger", "read", "read_danger", "shell", "webfetch",
+                "write", "write_danger"
             ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
@@ -178,8 +178,8 @@ public sealed class ToolCatalogTests : IDisposable
                 "deepseek_web_search", "deepseek_web_search_local", "echo",
                 "edit", "edit_danger", "fixture_second", "fixture_state_echo",
                 "fixture_wait", "grep", "grep_danger", "listdir",
-                "listdir_danger", "read", "read_danger", "webfetch", "write",
-                "write_danger"
+                "listdir_danger", "read", "read_danger", "shell", "webfetch",
+                "write", "write_danger"
             ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
         var statuses = toolStatuses.ToDictionary(

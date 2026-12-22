@@ -25,5 +25,6 @@ namespace Mochi.Backend.Abstractions
         string Workspace,
         string State,
         IFileSystem FileSystem,
-        ICustomEventEmitter CustomEventEmitter);
+        ICustomEventEmitter CustomEventEmitter,
+        string ToolCallId = "");
 }
