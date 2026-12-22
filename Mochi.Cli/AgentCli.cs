@@ -341,11 +341,10 @@ namespace Mochi.Cli
 
         private async Task ListSessionsAsync(string? query)
         {
-            await using var controller = CreateController();
-            await controller.StartAsync();
+            await using var driver = await _runtime.OpenColdBackend();
             var sessions = query is null
-                ? await controller.SendAsync<SessionMetadata[]>("QuerySessions")
-                : await controller.SendAsync<SessionMetadata[]>(
+                ? await driver.SendAsync<SessionMetadata[]>("QuerySessions")
+                : await driver.SendAsync<SessionMetadata[]>(
                     "QuerySessions", [query]);
             if (sessions.Length == 0)
             {
