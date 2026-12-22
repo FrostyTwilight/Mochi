@@ -111,17 +111,7 @@ namespace Mochi.Backend.Services
             var sourceMetadata = await services.GetRequiredService<SessionMetadataService>()
                 .GetAsync(cancellationToken);
             var messages = await services.GetRequiredService<SessionMessageManagerService>()
-                .GetMessagesSnapshotAsync();
-            if (messageId is not null)
-            {
-                var boundaryIndex = messages.FindIndex(message => message.Id == messageId);
-                if (boundaryIndex < 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Message {messageId} does not exist in the source session.");
-                }
-                messages = messages.GetRange(0, boundaryIndex + 1);
-            }
+                .GetMessagesSnapshotAsync(messageId);
 
             var sessionId = Guid.NewGuid().ToString("N");
             await using var destinationScope = _serviceProvider.CreateAsyncScope();
@@ -177,7 +167,7 @@ namespace Mochi.Backend.Services
             var sessionId = _sessionScope is null
                 ? ""
                 : _sessionScope.ServiceProvider
-                    .GetRequiredService<SessionInstanceService>().CurrentSessionId;
+                    .GetRequiredService<SessionFileService>().SessionId;
             return new BackendStatus
             {
                 IsIdle = sessionId.Length == 0,

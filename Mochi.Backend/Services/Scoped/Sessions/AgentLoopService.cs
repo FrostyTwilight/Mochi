@@ -45,8 +45,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public AgentToolDefaults SetToolDefaults(AgentToolDefaults defaults)
         {
-            ValidateToolNames(defaults.Allow);
-            ValidateToolNames(defaults.Deny);
+            _registry.ValidateToolNames(defaults.Allow);
+            _registry.ValidateToolNames(defaults.Deny);
             _allowedTools.Clear();
             _allowedTools.UnionWith(defaults.Allow);
             _deniedTools.Clear();
@@ -57,7 +57,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public AgentToolDefaults SetAllowedTools(string[] toolNames)
         {
-            ValidateToolNames(toolNames);
+            _registry.ValidateToolNames(toolNames);
             _allowedTools.Clear();
             _allowedTools.UnionWith(toolNames);
             EnableAllowedTools();
@@ -66,7 +66,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public AgentToolDefaults SetDeniedTools(string[] toolNames)
         {
-            ValidateToolNames(toolNames);
+            _registry.ValidateToolNames(toolNames);
             _deniedTools.Clear();
             _deniedTools.UnionWith(toolNames);
             return GetToolDefaults();
@@ -80,32 +80,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 .ToArray();
             if (names.Length > 0)
             {
-                _registry.SetEnabled(names, true);
-            }
-        }
-
-        private void ValidateToolNames(string[] names)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var name in names)
-            {
-                if (!seen.Add(name))
-                {
-                    throw new InvalidOperationException(
-                        $"Tool '{name}' was specified more than once.");
-                }
-            }
-
-            var known = _registry.GetTools()
-                .Select(tool => tool.Name)
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (var name in names)
-            {
-                if (!known.Contains(name))
-                {
-                    throw new InvalidOperationException(
-                        $"Tool '{name}' is not registered.");
-                }
+                _registry.EnableValidated(names);
             }
         }
 

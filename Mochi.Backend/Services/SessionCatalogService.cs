@@ -18,6 +18,8 @@ namespace Mochi.Backend.Services
         // The catalog is derived from metadata.json, so a schema change discards it
         // and rebuilds it from every metadata.json on disk.
         private const string CatalogSchemaVersion = "6";
+        private const int ErrorSharingViolation = unchecked((int)0x80070020);
+        private const int ErrorLockViolation = unchecked((int)0x80070021);
 
         private readonly string _dataRoot;
         private readonly string _sessionsRoot;
@@ -183,11 +185,16 @@ namespace Mochi.Backend.Services
                     return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
                         FileShare.None, bufferSize: 1, FileOptions.None);
                 }
-                catch (IOException)
+                catch (IOException exception) when (IsLockContention(exception))
                 {
                     await Task.Delay(10, cancellationToken);
                 }
             }
+        }
+
+        internal static bool IsLockContention(IOException exception)
+        {
+            return exception.HResult is ErrorSharingViolation or ErrorLockViolation;
         }
 
         private async Task EnsureSchemaAsync(CancellationToken cancellationToken)

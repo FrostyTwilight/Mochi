@@ -406,6 +406,19 @@ public sealed class SessionCatalogTests : IDisposable
         Assert.Equal("Valid session", session.SummaryName);
     }
 
+    [Fact]
+    public void CatalogLockRetriesOnlyForContentionErrors()
+    {
+        Assert.True(SessionCatalogService.IsLockContention(
+            new IOException("sharing violation", unchecked((int)0x80070020))));
+        Assert.True(SessionCatalogService.IsLockContention(
+            new IOException("lock violation", unchecked((int)0x80070021))));
+        Assert.False(SessionCatalogService.IsLockContention(
+            new IOException("disk full", unchecked((int)0x80070070))));
+        Assert.False(SessionCatalogService.IsLockContention(
+            new IOException("access denied", unchecked((int)0x80070005))));
+    }
+
     public void Dispose()
     {
         _workspace.Dispose();

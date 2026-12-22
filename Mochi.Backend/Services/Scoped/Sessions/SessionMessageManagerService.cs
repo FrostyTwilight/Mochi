@@ -240,19 +240,49 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         }
 
         /// <summary>
+        /// Returns non-broken messages after the given message id and the last
+        /// persisted message id, including broken messages, so history sync can
+        /// advance without rereading skipped rows.
+        /// </summary>
+        public Task<(List<Message> Messages, long LastMessageId)> GetChatMessagesAfterAsync(
+            long id)
+        {
+            return _database.InvokeAsync(database =>
+            {
+                var query = database.Messages.AsNoTracking().Where(x => x.Id > id);
+                var lastMessageId = query
+                    .OrderByDescending(x => x.Id)
+                    .Select(x => (long?)x.Id)
+                    .FirstOrDefault() ?? id;
+                var messages = query
+                    .Where(x => !x.IsBroken)
+                    .OrderBy(x => x.Id)
+                    .ToList();
+                return (messages, lastMessageId);
+            });
+        }
+
+        /// <summary>
         /// Flushes pending chunks and returns every persisted message, including messages
         /// before Compact messages. The returned messages are detached and can be imported
         /// into another session.
         /// </summary>
-        public Task<List<Message>> GetMessagesSnapshotAsync()
+        public Task<List<Message>> GetMessagesSnapshotAsync(long? throughId = null)
         {
             return _database.InvokeAsync(database =>
             {
                 FlushMessageChunks(database);
-                return database.Messages
-                    .AsNoTracking()
-                    .OrderBy(x => x.Id)
-                    .ToList();
+                var query = database.Messages.AsNoTracking();
+                if (throughId is { } id)
+                {
+                    if (!query.Any(x => x.Id == id))
+                    {
+                        throw new InvalidOperationException(
+                            $"Message {id} does not exist in the source session.");
+                    }
+                    query = query.Where(x => x.Id <= id);
+                }
+                return query.OrderBy(x => x.Id).ToList();
             });
         }
 

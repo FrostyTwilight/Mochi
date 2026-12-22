@@ -25,8 +25,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
             }
 
-            var fetchedMessages = await _messages.GetMessagesAfterAsync(lastSyncId);
-            var messages = fetchedMessages.Where(x => !x.IsBroken).ToList();
+            var (messages, lastMessageId) =
+                await _messages.GetChatMessagesAfterAsync(lastSyncId);
 
             var chatMessages = new List<ChatMessage>(_chatMessages);
             var unmatchedToolcalls =
@@ -211,10 +211,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             }
 
-            if (fetchedMessages.Count > 0)
-            {
-                lastSyncId = fetchedMessages[^1].Id;
-            }
+            lastSyncId = lastMessageId;
 
             _chatMessages = chatMessages;
             _unmatchedToolcalls = unmatchedToolcalls;

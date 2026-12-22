@@ -84,6 +84,13 @@ namespace Mochi.Backend.Services.Tools
                     "At least one tool name is required.", nameof(names));
             }
 
+            ValidateToolNames(names);
+            _activation.SetEnabled(names, enabled);
+            return names;
+        }
+
+        internal void ValidateToolNames(string[] names)
+        {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var name in names)
             {
@@ -103,8 +110,11 @@ namespace Mochi.Backend.Services.Tools
                         $"Tool '{name}' is not registered.");
                 }
             }
-            _activation.SetEnabled(names, enabled);
-            return names;
+        }
+
+        internal void EnableValidated(string[] names)
+        {
+            _activation.SetEnabled(names, true);
         }
 
         public ToolStatus[] GetTools()

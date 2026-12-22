@@ -71,6 +71,41 @@ public sealed class SessionMessageQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task ChatHistoryQuerySkipsBrokenMessagesAndAdvancesThroughSkippedRows()
+    {
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+
+        var first = new Message { Kind = Message.MessageKind.User, Content = "first" };
+        await messages.AppendMessageAsync(first);
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "broken",
+            IsBroken = true
+        });
+        var last = new Message { Kind = Message.MessageKind.User, Content = "last" };
+        await messages.AppendMessageAsync(last);
+        var trailingBroken = new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "trailing broken",
+            IsBroken = true
+        };
+        await messages.AppendMessageAsync(trailingBroken);
+
+        var (batch, lastMessageId) = await messages.GetChatMessagesAfterAsync(0);
+        Assert.Equal([first.Id, last.Id], batch.Select(message => message.Id));
+        Assert.Equal(trailingBroken.Id, lastMessageId);
+
+        (batch, lastMessageId) = await messages.GetChatMessagesAfterAsync(lastMessageId);
+        Assert.Empty(batch);
+        Assert.Equal(trailingBroken.Id, lastMessageId);
+    }
+
+    [Fact]
     public async Task ExistingMessageDatabaseGetsFinishReasonColumnAndIndex()
     {
         var sessionId = Guid.NewGuid().ToString("N");

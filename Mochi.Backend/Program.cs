@@ -63,7 +63,6 @@ builder.Services.AddSingleton<ToolActivation>();
 builder.Services.AddSingleton<ToolCatalog>();
 builder.Services.AddScoped<SessionFileService>();
 builder.Services.AddScoped<SessionMetadataService>();
-builder.Services.AddScoped<SessionInstanceService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
 builder.Services.AddScoped<ChatHistoryService>();
 builder.Services.AddScoped<ChatFrameReceiver>();
