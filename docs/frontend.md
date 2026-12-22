@@ -1,66 +1,74 @@
 # 桌面工作台
 
-`mochi/` 是 Mochi 的 Godot 4.8（.NET）桌面客户端：一个承接零散记录、管理历史
-对话并在本地持久化的工作台。对话页接入现有的 `Mochi.Client.Agents` Agent loop，
-由 `AgentRunner` / `SessionDriver` 驱动 DeepSeek，而不是本地假回复。
+`Mochi.Frontend/` 是 Mochi 的 Avalonia 12（.NET 11）桌面客户端：一个承接零散记录、
+管理历史对话并在本地持久化的工作台。对话页接入现有的 `Mochi.Client.Agents` Agent
+loop，由 `AgentRunner` / `SessionDriver` 驱动 DeepSeek，而不是本地假回复。
 
 ## 运行
 
-需要 Windows 11 x64、.NET SDK 11 和 Godot 4.8 .NET 版：
+需要 Windows 11 x64 和 .NET SDK 11。在仓库根目录执行：
 
 ```powershell
 dotnet build Mochi.slnx
 $env:MOCHI_BACKEND_API_KEY = "sk-..."
-
-$godot = "$env:LOCALAPPDATA\godot-hub\installs\4.8-stable-mono\Godot_v4.8-stable_mono_win64_console.exe"
-& $godot --path mochi
+dotnet run --project Mochi.Frontend
 ```
 
+也可以直接运行构建产物 `Mochi.Frontend\bin\Debug\net11.0\Mochi.Frontend.exe`。
 基础工作台、记录、速记悬窗和会话管理不依赖网络；发送对话需要 DeepSeek API Key
 以及 `Mochi.Backend.exe`。
 
-- `MOCHI_BACKEND_EXE` 可指向 `Mochi.Backend.exe`；未设置时会在仓库布局下的
-  `Mochi.Backend/bin/{Debug,Release}/net11.0/` 里查找。
+- `MOCHI_BACKEND_EXE` 可指向 `Mochi.Backend.exe`；未设置时会先在
+  `Mochi.Frontend.exe` 所在目录和 `AppContext.BaseDirectory` 向上查找，再查找
+  相邻的旧版 `data_*` 目录，最后在仓库的 `Mochi.Backend/bin/{Debug,Release}/net11.0/`
+  中查找。
 - `MOCHI_DEEPSEEK_BASE_URL`、`MOCHI_DEEPSEEK_MODEL` 可覆盖默认端点与模型；
   否则读取后端目录的 `mochi.backend.conf.json`，再退回
   `https://api.deepseek.com` 和 `deepseek-flash`。会话运行时的配置快照写到
-  `user://backend/agent-session.conf.json`，后端数据在 `user://agent-data/`。
+  `%LOCALAPPDATA%\Mochi\backend\agent-session.conf.json`，后端数据在
+  `%LOCALAPPDATA%\Mochi\agent-data\`。
 - **同一时间只允许一个前端实例**：进程启动时先获取
   `Local\Mochi.Frontend.SingleInstance` 命名互斥量，拿不到就尝试把已有窗口调到
   前台，然后立即退出。速记悬窗是同一个前端进程里的子窗口，不绕过这个限制。
 
 ## 结构
 
-界面由场景资源搭出，C# 只负责绑定数据、响应事件和调用业务逻辑：
+界面由编译后的 AXAML 布局构成，ViewModel 负责数据绑定和交互状态：
 
-- `mochi/scene/main.tscn`：主壳层，包含侧边栏、顶栏、内容区、输入框、Toast、
-  弹窗层和速记悬窗实例。
-- `mochi/scene/views/`：工作台、记录库、对话三个页面。
-- `mochi/scene/dialogs/`：确认、文本输入、记录编辑、分类管理四个弹窗。
-- `mochi/scene/components/`：记录卡片、会话行、消息气泡、分类项、空状态等列表模板；
-  代码只实例化模板并绑定数据。
-- `mochi/scene/quick_capture_window.tscn`：置顶的速记悬窗。
-- `mochi/theme/workbench.tres`：统一的 Godot Editor 风格深色主题变体。
-- `mochi/scripts/Main.cs`：薄壳层，只负责单实例、侧边栏、顶栏、Toast、导入和
-  页面导航协调。
-- `mochi/scripts/UI/*Page.cs`：每个页面一个脚本，自己管理控件和数据绑定。
-- `mochi/scripts/UI/ComposerBar.cs`：共享输入框的文本、快捷键、分类和忙碌状态。
-- `mochi/scripts/UI/WorkbenchBus.cs`、`DialogCoordinator.cs`：页面间事件总线与
-  共享弹窗协调。
-- `mochi/scripts/Services/AgentChatService.cs`、`BackendRuntime.cs`：注册
-  `ISessionRuntime` / `IAgentRunner`，通过现有 Agent loop 调用 DeepSeek。
+- `Mochi.Frontend/Views/MainWindow.axaml`：主壳层，包含侧边栏、顶栏、内容区、输入框、
+  Toast 和三个页面的宿主。
+- `Mochi.Frontend/Views/HomeView.axaml`、`RecordsView.axaml`、`ChatView.axaml`：
+  工作台、记录库、对话三个页面。
+- `Mochi.Frontend/Views/*Dialog.axaml`：确认、文本输入、记录编辑、分类管理窗口。
+- `Mochi.Frontend/Views/QuickCaptureWindow.axaml`：置顶的速记悬窗。
+- `Mochi.Frontend/Controls/RecordCard.axaml`、`Markdown/MarkdownBlock.cs`：可复用的记录
+  卡片和轻量 Markdown 文本控件。
+- `Mochi.Frontend/Styles/Theme.axaml`：“奶龙 / 奶娃”主题、按钮、卡片、弹窗、输入框和气泡
+  样式。
+- `Mochi.Frontend/ViewModels/MainViewModel.cs`：壳层状态，负责导航、侧边栏、顶栏、
+  Toast、导入和跨页面动作；`HomeViewModel`、`RecordsViewModel`、`ChatViewModel`、
+  `ComposerViewModel` 各自管理页面或共享输入框。
+- `Mochi.Frontend/Services/DialogCoordinator.cs`：显示模态窗口并把结果写回本地存储；
+  `AgentChatService.cs`、`BackendRuntime.cs`：注册 `ISessionRuntime` / `IAgentRunner`，
+  通过现有 Agent loop 调用 DeepSeek。
+- `Mochi.Frontend/Program.cs`：单实例互斥和 Avalonia 启动入口。
 
 主窗口分为三块：左侧是导航、会话搜索与会话列表；中间是当前页面的内容；底部是
-“雷霆输入框”——在工作台和记录库里负责收下速记并自动保存，在对话里负责给 Agent 发消息。
+“雷霆输入框”——在工作台和记录库里负责收下速记并自动保存，在对话里负责给 Agent
+发消息。
 
-### 自适应与主题
+### 自适应、侧边栏与主题
 
-项目关闭了 canvas 拉伸（`window/stretch/mode="disabled"`），不会把固定画布整体
-放大或缩小。侧边栏、顶栏、内容区、输入框都放在容器、锚点和滚动区中，文字换行和
-列表滚动随窗口尺寸变化。默认窗口 1440×900，最小窗口 1120×720。
+默认窗口 1440×900，最小窗口 1120×720。侧边栏和主内容区放在可伸缩的 Grid 列中，
+文字换行、记录列表和消息列表随窗口尺寸变化。
 
-主题 `workbench.tres` 接近 Godot Editor：深色蓝灰面板、细边框、较小的圆角、
-蓝色强调色；按钮、卡片、弹窗、输入框和气泡都通过主题变体声明样式。
+侧边栏与主内容区之间有一条竖向分隔条，可以直接拖动调整宽度；宽度范围是 220–480
+DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `settings.sidebarWidth`，
+下次启动继续使用这个宽度。
+
+主题使用奶黄、奶油白和可可棕配色，搭配蜂蜜色强调、大圆角、柔和的腮红点缀和
+奶龙图标；界面强制使用 Avalonia 浅色变体。类别颜色由
+`ViewModels/CategoryPalette.cs` 映射为同色系的浅底深字标签。
 
 ### 输入框
 
@@ -83,7 +91,8 @@ $godot = "$env:LOCALAPPDATA\godot-hub\installs\4.8-stable-mono\Godot_v4.8-stable
 - 每条记录可以编辑内容与分类，也可以删除；删除前会二次确认。
 - “管理分类”可以新增、重命名和删除分类。重命名同步修改已有记录；删除分类会把
   记录移入固定的“未分类”，不会删掉记录。
-- 支持导入文本文件（`.txt`、`.md`、`.json`、`.csv`，上限 2 MB）为一条记录。
+- 支持通过系统文件选择窗口导入文本文件（`.txt`、`.md`、`.json`、`.csv`，上限
+  2 MB）为一条记录。
 
 ### 对话与 Agent
 
@@ -101,74 +110,55 @@ $godot = "$env:LOCALAPPDATA\godot-hub\installs\4.8-stable-mono\Godot_v4.8-stable
 ## 本地数据
 
 前端不直接读写 Backend 的 Session 数据，也不绕过 Backend 的会话锁。工作台自己的数据
-放在 `user://workbench.json`，即：
-
-```text
-%APPDATA%\Godot\app_userdata\Mochi\workbench.json
-```
+放在 `%LOCALAPPDATA%\Mochi\workbench.json`，可用 `MOCHI_DATA_PATH` 指向隔离的数据
+文件（测试和冒烟场景）。
 
 `WorkbenchStore` 每次修改都会写同目录临时文件再原子替换目标文件。文件里保存：
 
 - `records`：速记、速记悬窗、导入文本及其分类、来源、创建/更新时间；
 - `conversations`：会话标题、置顶、`BackendSessionId`、消息与更新时间；
 - `categories`：分类列表，`未分类` 为固定兜底分类；
-- `settings`：发送快捷键等设置。
+- `settings`：发送快捷键和侧边栏宽度。
 
 首次运行且文件不存在时会放入一组示范记录和一个示范会话，便于直接查看页面；之后
-即使清空内容也不会再次自动填充。
+即使清空内容也不会再次自动填充。旧版 Godot 工作台的数据位于
+`%APPDATA%\Godot\app_userdata\Mochi\`，本版不会自动移动旧数据；需要保留旧内容时，
+可在首次启动前手动复制 `workbench.json` 到新路径（`agent-data` 和 `backend` 如需
+延续旧的后端会话也一并复制）。
 
 ## 测试
-
-核心逻辑测试不依赖 Godot 引擎：
 
 ```powershell
 dotnet test Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj
 ```
 
-Debug 构建内置 UI 冒烟入口，覆盖新增/编辑记录、搜索、分类新增/重命名、速记悬窗、
-Agent 对话（走真实 `AgentRunner` 与流式接口）、停止、会话重命名/置顶/删除和快捷键切换，
-截图写到 `MOCHI_SMOKE_DIR`。对话步骤需要真实 DeepSeek Key，或一个兼容
-`/chat/completions` 的流式 mock：
+测试包含两类：
+
+- `WorkbenchStoreTests`：不依赖 UI 框架的核心逻辑，覆盖持久化、检索、分类、会话、
+  首次填充和侧边栏宽度校验。
+- `AvaloniaUiTests`：使用 `Avalonia.Headless.XUnit` 在真实 Avalonia 调度器上创建
+  `MainWindow`，覆盖渲染、侧边栏宽度恢复/保存、共享输入框新增记录与两种回车发送
+  设置、搜索、页面导航、速记悬窗快捷键与 `Ctrl+Enter` 保存，以及借助测试替身覆盖
+  流式回复持久化、Backend Session ID 保存、停止和失败说明。这些测试不依赖真实
+  DeepSeek Key 或外部 Backend 进程。
+
+## 发布 Windows 程序
+
+`Mochi.Frontend/Mochi.Frontend.csproj` 通过项目引用保证 Backend 先构建，并用
+`CopyBackendToOutput` 把 Backend 的完整输出（exe、dll、deps/runtimeconfig、配置和
+运行时依赖）复制到 `$(OutDir)`。发布示例：
 
 ```powershell
-$env:MOCHI_SMOKE_TEST = "1"
-$env:MOCHI_SMOKE_SIZE = "1120x720"   # 建议分别跑 1120x720、1440x900、1760x1000
-$env:MOCHI_DATA_PATH = "$env:TEMP\mochi-smoke\workbench.json"
-$env:MOCHI_SMOKE_DIR = "$env:TEMP\mochi-smoke"
-$env:MOCHI_BACKEND_API_KEY = "test-key"
-$env:MOCHI_DEEPSEEK_BASE_URL = "http://127.0.0.1:59124"
-$env:MOCHI_BACKEND_EXE = "$PWD\Mochi.Backend\bin\Debug\net11.0\Mochi.Backend.exe"
-& $godot --path mochi
+dotnet publish Mochi.Frontend/Mochi.Frontend.csproj -c Release -r win-x64 --self-contained true -o dist\Mochi-Windows-x64
 ```
 
-`MOCHI_DATA_PATH` 只用于指向隔离的数据文件。成功时日志以 `MOCHI_SMOKE_OK` 结尾并
-自动退出。
-
-## 导出 Windows 程序
-
-`mochi/Mochi.csproj` 正常引用 `Mochi.Backend`，并通过 `CopyBackendToOutput` 把
-Backend 的完整输出（exe、dll、deps/runtimeconfig、配置和运行时依赖）复制到
-`$(OutDir)`。`dotnet publish` 和 Godot 导出会把它们自动放进
-`data_Mochi_windows_x86_64`，与前端程序集同级；不需要手工搬运 Backend 文件。
-运行时依次从 Godot exe 所在目录、`AppContext.BaseDirectory` 及相邻的 `data_*`
-目录查找 `Mochi.Backend.exe`，也可用 `MOCHI_BACKEND_EXE` 显式覆盖。
-
-`mochi/export_presets.cfg` 提供 `Windows Desktop` 预设。先创建目标目录，再导出：
-
-```powershell
-New-Item -ItemType Directory -Force dist\Mochi-Windows-x64 | Out-Null
-& $godot --path mochi --export-release "Windows Desktop" "dist\Mochi-Windows-x64\Mochi.Frontend.exe"
-```
-
-这台机器上的 Godot 4.8 在 `--headless` 下打开 C# 编辑器会崩溃，所以导出时不要加
-`--headless`。导出目录需要预先存在，否则 Godot 会直接报“导出路径不存在”。
-交付时把整个 `Mochi-Windows-x64` 目录打包，`Mochi.Frontend.exe` 和
-`data_Mochi_windows_x86_64` 必须放在一起。
+发布目录中的 `Mochi.Frontend.exe` 和 `Mochi.Backend.exe` 必须放在一起；运行时也
+可以用 `MOCHI_BACKEND_EXE` 显式覆盖 Backend 路径。
 
 ## 当前边界
 
 - 对话依赖 DeepSeek 与 Mochi Backend；未配置 Key 时会明确失败。
 - Agent 工具目前只有文档目录下的只读工具；写文件、Shell、网页等工具尚未接入审批 UI。
 - 不包含记录整合/总结或产物编辑、导出功能。
-- 所有界面都来自 `.tscn` 场景和 `workbench.tres`，运行时代码不拼布局；只有系统文件
-  选择对话框由代码打开。
+- 所有界面都由编译后的 AXAML 和样式表描述；只有系统文件选择窗口由平台存储 API
+  打开。

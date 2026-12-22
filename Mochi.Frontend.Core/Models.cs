@@ -34,7 +34,12 @@ public sealed class ChatMessage
 
 public sealed class WorkbenchSettings
 {
+    public const double DefaultSidebarWidth = 270;
+    public const double MinSidebarWidth = 220;
+    public const double MaxSidebarWidth = 480;
+
     public bool SendWithCtrlEnter { get; set; }
+    public double SidebarWidth { get; set; } = DefaultSidebarWidth;
 }
 
 public sealed class WorkbenchData

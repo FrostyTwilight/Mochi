@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Mochi.Frontend.ViewModels"
+             xmlns:controls="using:Mochi.Frontend.Controls"
+             x:Class="Mochi.Frontend.Views.RecordsView"
+             x:DataType="vm:RecordsViewModel">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="11">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2">
+                <TextBlock Classes="title" FontSize="27" Text="记录库" />
+                <TextBlock Classes="muted" Text="把每条碎片留在手边，也随时能让它们彼此连接。" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="soft" Content="导入文本" Command="{Binding ImportCommand}" />
+                <Button Classes="primary" Content="＋ 记一条" FontSize="12" Command="{Binding AddRecordCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <TextBox Grid.Row="1"
+                 Classes="search"
+                 PlaceholderText="搜索内容、分类或来源…"
+                 Text="{Binding SearchQuery, Mode=TwoWay}" />
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+            <ItemsControl Grid.Column="0" ItemsSource="{Binding CategoryChips}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CategoryChipViewModel">
+                        <Button Classes="chip"
+                                Classes.active="{Binding IsActive}"
+                                Content="{Binding Label}"
+                                Command="{Binding SelectCommand}"
+                                Margin="0,0,7,7" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Grid.Column="1"
+                    Classes="soft"
+                    Content="管理分类"
+                    VerticalAlignment="Top"
+                    Margin="8,0,0,0"
+                    Command="{Binding ManageCategoriesCommand}" />
+        </Grid>
+
+        <TextBlock Grid.Row="3" Classes="smallMuted" Text="{Binding ResultText}" />
+
+        <Grid Grid.Row="4">
+            <ScrollViewer IsVisible="{Binding !HasNoRecords}"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Records}" Margin="0,0,8,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RecordViewModel">
+                            <controls:RecordCard />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <StackPanel IsVisible="{Binding HasNoRecords}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="8">
+                <TextBlock Classes="emptyGlyph" Text="▤" />
+                <TextBlock Classes="emptyTitle" Text="{Binding EmptyTitle}" />
+                <TextBlock Classes="emptyDetail" Text="{Binding EmptyDetail}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

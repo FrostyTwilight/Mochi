@@ -299,6 +299,20 @@ public sealed class WorkbenchStore
         Save();
     }
 
+    public void SetSidebarWidth(double width)
+    {
+        if (!double.IsFinite(width) ||
+            width < WorkbenchSettings.MinSidebarWidth ||
+            width > WorkbenchSettings.MaxSidebarWidth)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width),
+                $"侧边栏宽度必须在 {WorkbenchSettings.MinSidebarWidth} 到 {WorkbenchSettings.MaxSidebarWidth} 之间。");
+        }
+
+        Data.Settings.SidebarWidth = Math.Round(width, 1);
+        Save();
+    }
+
     private string EnsureCategoryValue(string category)
     {
         category = string.IsNullOrWhiteSpace(category) ? Uncategorized : category.Trim();

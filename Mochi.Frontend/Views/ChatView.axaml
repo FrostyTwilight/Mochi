@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Mochi.Frontend.ViewModels"
+             xmlns:markdown="using:Mochi.Frontend.Markdown"
+             x:Class="Mochi.Frontend.Views.ChatView"
+             x:DataType="vm:ChatViewModel">
+    <Grid RowDefinitions="Auto,*" RowSpacing="8">
+        <TextBlock Grid.Row="0"
+                   Classes="smallMuted"
+                   Text="{Binding StatusText}"
+                   IsVisible="{Binding IsStatusVisible}"
+                   HorizontalAlignment="Center" />
+
+        <Grid Grid.Row="1">
+            <StackPanel IsVisible="{Binding ShowEmpty}"
+                        MaxWidth="560"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="10">
+                <Border Classes="pill" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
+                    <TextBlock Classes="pillLabel" Foreground="{DynamicResource AccentTextBrush}" Text="新对话" />
+                </Border>
+                <TextBlock Classes="title" Text="今天想聊点什么？" TextAlignment="Center" />
+                <TextBlock Classes="muted"
+                           Text="记录你的思考，也可以直接问我。对话由 DeepSeek Agent 回复，只读工具仅访问文档目录。"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            Spacing="8"
+                            Margin="0,8,0,0">
+                    <Button Classes="soft"
+                            FontSize="12"
+                            Content="你好，介绍一下你自己"
+                            Command="{Binding QuickAskCommand}"
+                            CommandParameter="你好，介绍一下你自己" />
+                    <Button Classes="soft"
+                            FontSize="12"
+                            Content="帮我把这个想法拆成下一步"
+                            Command="{Binding QuickAskCommand}"
+                            CommandParameter="帮我把这个想法拆成下一步" />
+                    <Button Classes="soft"
+                            FontSize="12"
+                            Content="我该先验证什么？"
+                            Command="{Binding QuickAskCommand}"
+                            CommandParameter="我该先验证什么？" />
+                </StackPanel>
+            </StackPanel>
+
+            <ScrollViewer x:Name="MessageScroll"
+                          IsVisible="{Binding HasMessages}"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Messages}" Margin="0,4,8,8">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="14" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MessageViewModel">
+                            <Border Classes="bubble"
+                                    Classes.user="{Binding IsUser}"
+                                    Classes.assistant="{Binding IsAssistant}">
+                                <StackPanel Spacing="5">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <TextBlock Classes="role"
+                                                   Classes.userRole="{Binding IsUser}"
+                                                   Text="{Binding RoleLabel}" />
+                                        <Border Classes="pill"
+                                                Background="{DynamicResource AccentSoftBrush}"
+                                                Padding="7,2"
+                                                IsVisible="{Binding IsAssistant}">
+                                            <TextBlock Classes="pillLabel"
+                                                       Foreground="{DynamicResource AccentTextBrush}"
+                                                       Text="{Binding OriginLabel}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Classes="bodySoft"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               Text="{Binding Content}"
+                                               IsVisible="{Binding IsUser}" />
+                                    <markdown:MarkdownBlock Markdown="{Binding Content}"
+                                                             IsVisible="{Binding IsAssistant}" />
+                                    <TextBlock Classes="time"
+                                               Text="{Binding TimeText}"
+                                               HorizontalAlignment="Right"
+                                               IsVisible="{Binding IsAssistant}" />
+                                    <TextBlock Classes="timeUser"
+                                               Text="{Binding TimeText}"
+                                               HorizontalAlignment="Right"
+                                               IsVisible="{Binding IsUser}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

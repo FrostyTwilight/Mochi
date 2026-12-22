@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Mochi.Frontend.Views.RecordEditorDialog"
+        Width="580"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/mochi.ico"
+        Title="Mochi · 编辑记录">
+    <Border Classes="modal" Margin="16">
+        <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                    <TextBlock Classes="heading" Text="编辑记录" />
+                    <TextBlock Classes="smallMuted" Text="修改会立即写入本地工作台" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="ghost close"
+                        Content="×"
+                        VerticalAlignment="Top"
+                        Click="OnCancelClick" />
+            </Grid>
+            <TextBlock Classes="smallMuted" Text="内容" />
+            <TextBox x:Name="ContentEdit"
+                     Height="150"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            <TextBlock Classes="smallMuted" Text="分类" />
+            <ComboBox x:Name="CategoryOption"
+                      Width="190"
+                      HorizontalAlignment="Left" />
+            <TextBlock x:Name="SourceText" Classes="tiny" TextWrapping="Wrap" />
+            <TextBlock x:Name="ErrorText" Classes="error" IsVisible="False" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Classes="soft" Content="取消" Click="OnCancelClick" />
+                <Button Classes="primary" Content="保存修改" Click="OnSaveClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

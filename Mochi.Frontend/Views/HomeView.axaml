@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Mochi.Frontend.ViewModels"
+             xmlns:controls="using:Mochi.Frontend.Controls"
+             x:Class="Mochi.Frontend.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="14">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="3">
+                <TextBlock Classes="eyebrow" Text="{Binding DateText}" />
+                <TextBlock Classes="title" Text="把零散的念头，变成清晰的下一步。" />
+                <TextBlock Classes="muted" Text="记录与对话都在一个工作台里完成。" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="soft"
+                    Content="导入文本"
+                    VerticalAlignment="Center"
+                    Command="{Binding ImportCommand}" />
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="12">
+            <Border Grid.Column="0" Classes="stat">
+                <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
+                    <Border Classes="recordBar" Background="#F4B942" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Classes="statNumber" Text="{Binding TodayCount}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="statLabel" Text="今日记录" />
+                            <TextBlock Classes="tiny" Text="先收进来，稍后再整理" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Column="1" Classes="stat">
+                <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
+                    <Border Classes="recordBar" Background="#F1937F" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Classes="statNumber" Text="{Binding AllCount}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="statLabel" Text="全部记录" />
+                            <TextBlock Classes="tiny" Text="每一条都保存在本机" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Classes="stat">
+                <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
+                    <Border Classes="recordBar" Background="#86C9B2" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Classes="statNumber" Text="{Binding ConversationCount}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="statLabel" Text="历史会话" />
+                            <TextBlock Classes="tiny" Text="继续、重命名或删除" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Classes="surface">
+            <Grid RowDefinitions="Auto,*" RowSpacing="9">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Classes="heading" Text="{Binding ListTitle}" />
+                    <Border Grid.Column="1" Classes="pill" Background="{DynamicResource AccentSoftBrush}" Margin="7,0,0,0">
+                        <TextBlock Classes="pillLabel" Foreground="{DynamicResource AccentTextBrush}" Text="{Binding RecordCount}" />
+                    </Border>
+                    <Button Grid.Column="3"
+                            Classes="accentGhost"
+                            Content="全部记录 →"
+                            Command="{Binding OpenRecordsCommand}" />
+                </Grid>
+
+                <Grid Grid.Row="1">
+                    <ScrollViewer IsVisible="{Binding HasRecords}"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Records}" Margin="0,0,8,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RecordViewModel">
+                                    <controls:RecordCard />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <StackPanel IsVisible="{Binding HasNoRecords}"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Spacing="8">
+                        <TextBlock Classes="emptyGlyph" Text="▤" />
+                        <TextBlock Classes="emptyTitle" Text="还没有记录" />
+                        <TextBlock Classes="emptyDetail" Text="在下方输入框写下第一条想法，或从文本文件导入。" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

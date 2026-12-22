@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Mochi.Frontend.Views.QuickCaptureWindow"
+        Title="Mochi · 速记悬窗"
+        Icon="/Assets/mochi.ico"
+        Width="480"
+        Height="370"
+        MinWidth="400"
+        MinHeight="320"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Topmost="True">
+    <Border Classes="surface" Margin="12">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="9">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <TextBlock Classes="heading" Text="速记悬窗" VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Classes="ghost close"
+                        Content="×"
+                        Click="OnCloseClick" />
+            </Grid>
+            <TextBlock Grid.Row="1"
+                       Classes="smallMuted"
+                       Text="先收下来，晚点在工作台里慢慢整理。" />
+            <TextBox Grid.Row="2"
+                     x:Name="CaptureEdit"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     PlaceholderText="记下此刻的想法…"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
+                <TextBlock Grid.Column="0"
+                           Classes="tiny"
+                           Text="归入"
+                           VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1"
+                          x:Name="CategoryOption"
+                          Width="110" />
+                <Button Grid.Column="3"
+                        Classes="primary"
+                        Content="收下"
+                        FontSize="12"
+                        Click="OnSaveClick" />
+            </Grid>
+            <TextBlock Grid.Row="4" x:Name="StatusText" Classes="tiny" TextWrapping="Wrap" />
+        </Grid>
+    </Border>
+</Window>

@@ -13,6 +13,7 @@ Backend 进程；Backend 负责会话持久化、模型请求和工具执行，`
 ```powershell
 dotnet build Mochi.slnx
 dotnet test Mochi.Backend.Tests/Mochi.Backend.Tests.csproj
+dotnet test Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj
 ```
 
 运行 CLI 前设置 `MOCHI_BACKEND_API_KEY`。配置快照默认读取
@@ -28,7 +29,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 
 配置项、协议和全部 CLI 选项见 [Backend 行为与使用](docs/backend.md)。
 
-桌面工作台使用 Godot 4.8 .NET 版运行。对话通过 Mochi Agent loop 调用 DeepSeek，
+桌面工作台使用 Avalonia 12 和 .NET 11 运行，界面采用奶龙 / 奶娃主题。对话通过 Mochi Agent loop 调用 DeepSeek，
 需要在启动前端前设置 `MOCHI_BACKEND_API_KEY`；运行方式、快捷操作和本地数据位置见
 [桌面工作台](docs/frontend.md)。
 
@@ -42,9 +43,9 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 | `Mochi.Cli` | 基于 Agent loop 的命令行客户端。 |
 | `Mochi.Protocol` | Client 与 Backend 共用的协议、消息和事件类型。 |
 | `Mochi.Backend.Tests` | Backend、Client 运行时和 CLI 的测试；`Mochi.Backend.Tests.FixtureTools` 是测试用外部工具程序集。 |
-| `mochi` | Godot 4.8 桌面工作台工程：场景、主题和前端绑定脚本。 |
-| `Mochi.Frontend.Core` | 不依赖 Godot 的前端核心：工作台数据模型、JSON 持久化与检索。 |
-| `Mochi.Frontend.Tests` | 前端核心的 xUnit 测试。 |
+| `Mochi.Frontend` | Avalonia 桌面工作台：XAML 界面、页面模型、弹窗、速记悬窗和 Agent 对话。 |
+| `Mochi.Frontend.Core` | 不依赖 UI 框架的前端核心：工作台数据模型、JSON 持久化与检索。 |
+| `Mochi.Frontend.Tests` | 前端核心测试与 Avalonia Headless UI 测试。 |
 | `docs` | 设计文档。 |
 
 ## 文档
@@ -54,7 +55,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 - [工具扩展](docs/tools.md)：新增工具的方法、注册和执行流程。
 - [Client Session 运行时](docs/client.md)：Backend 池、冷热分配、事件分发和单驱动者约束。
 - [Agent loop](docs/agent-loop.md)：Backend 步进、默认工具名单、进程内事件和客户端驱动。
-- [桌面工作台](docs/frontend.md)：Godot 场景、真实 Agent loop 对话、本地存储、单实例与 Windows 导出。
+- [桌面工作台](docs/frontend.md)：Avalonia 界面、真实 Agent loop 对话、本地存储、单实例与 Windows 发布。
 
 参与开发前请先读 [AGENTS.md](AGENTS.md)。
 

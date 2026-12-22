@@ -1,0 +1,271 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Mochi.Frontend.ViewModels"
+        xmlns:views="using:Mochi.Frontend.Views"
+        x:Class="Mochi.Frontend.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Mochi · 奶龙奶娃工作台"
+        Icon="/Assets/mochi.ico"
+        Width="1440"
+        Height="900"
+        MinWidth="1120"
+        MinHeight="720"
+        WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid x:Name="ShellGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="270"
+                                  MinWidth="220"
+                                  MaxWidth="480" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Classes="sidebar">
+                <DockPanel Margin="16,14,16,8">
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Border Classes="logo">
+                            <TextBlock Text="M"
+                                       Foreground="#55340F"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Mochi" FontSize="20" FontWeight="Bold" />
+                            <TextBlock Classes="tiny" Text="奶龙 / 奶娃主题" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Button DockPanel.Dock="Top"
+                            Classes="primary"
+                            Content="＋  新对话"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            Margin="0,12,0,8"
+                            Command="{Binding NewConversationCommand}" />
+
+                    <StackPanel DockPanel.Dock="Top" Spacing="4">
+                        <Button Classes="nav"
+                                Classes.active="{Binding IsHomeVisible}"
+                                Content="▦  工作台"
+                                Command="{Binding ShowHomeCommand}" />
+                        <Button Classes="nav"
+                                Classes.active="{Binding IsRecordsVisible}"
+                                Content="{Binding RecordsNavText}"
+                                Command="{Binding ShowRecordsCommand}" />
+                    </StackPanel>
+
+                    <Button DockPanel.Dock="Top"
+                            Classes="soft"
+                            Content="✎  速记悬窗"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="10,5"
+                            Margin="0,8,0,8"
+                            Command="{Binding QuickCaptureCommand}" />
+
+                    <Border DockPanel.Dock="Top" Classes="divider" Margin="0,2,0,8" />
+
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,5">
+                        <TextBlock Classes="eyebrow" Text="会话" />
+                        <TextBlock Grid.Column="1"
+                                   Classes="tiny"
+                                   Text="{Binding ConversationCountText}" />
+                    </Grid>
+
+                    <TextBox DockPanel.Dock="Top"
+                             x:Name="ConversationSearch"
+                             Classes="sidebarSearch"
+                             PlaceholderText="搜索会话"
+                             Text="{Binding ConversationSearch, Mode=TwoWay}"
+                             Margin="0,0,0,8" />
+
+                    <Button DockPanel.Dock="Bottom"
+                            Classes="ghost"
+                            Content="{Binding ShortcutText}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="6,5"
+                            FontSize="12"
+                            Margin="0,2,0,0"
+                            Command="{Binding ToggleShortcutCommand}" />
+
+                    <StackPanel DockPanel.Dock="Bottom"
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                Margin="0,6,0,6">
+                        <Border Width="6"
+                                Height="6"
+                                CornerRadius="3"
+                                Background="#E3A426"
+                                VerticalAlignment="Center" />
+                        <TextBlock Classes="tiny" Text="本地保存 · 自动写入" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Border DockPanel.Dock="Bottom" Classes="divider" Margin="0,2,0,4" />
+
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="0,0,-8,0">
+                        <ItemsControl ItemsSource="{Binding Conversations}" Margin="0,0,8,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="3" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ConversationRowViewModel">
+                                    <Button Classes="conversation"
+                                            Classes.active="{Binding IsActive}"
+                                            ToolTip.Tip="{Binding Tooltip}"
+                                            Command="{Binding OpenCommand}">
+                                        <TextBlock Text="{Binding Title}"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter x:Name="SidebarSplitter"
+                          Grid.Column="1"
+                          Classes="sidebarSplitter"
+                          ResizeDirection="Columns"
+                          ResizeBehavior="PreviousAndNext"
+                          Cursor="SizeWestEast"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch" />
+
+            <Grid Grid.Column="2" RowDefinitions="64,*,Auto">
+                <Border Grid.Row="0" Classes="topbar">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Grid ColumnDefinitions="Auto,Auto,*"
+                              ColumnSpacing="6"
+                              Margin="0,0,12,0">
+                            <TextBlock Grid.Column="0" Classes="smallMuted" Text="Mochi" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Classes="tiny" Text="/" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TopbarTitleText"
+                                       Grid.Column="2"
+                                       Classes="subheading"
+                                       Text="{Binding TopbarTitle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left" />
+                        </Grid>
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="4"
+                                    VerticalAlignment="Center">
+                            <Button Classes="ghost"
+                                    FontSize="12"
+                                    Padding="9,5"
+                                    Content="{Binding PinLabel}"
+                                    IsVisible="{Binding HasConversationActions}"
+                                    Command="{Binding Chat.TogglePinCurrentCommand}" />
+                            <Button Classes="ghost"
+                                    FontSize="12"
+                                    Padding="9,5"
+                                    Content="重命名"
+                                    IsVisible="{Binding HasConversationActions}"
+                                    Command="{Binding Chat.RenameCurrentCommand}" />
+                            <Button Classes="dangerGhost"
+                                    Content="删除会话"
+                                    IsVisible="{Binding HasConversationActions}"
+                                    Command="{Binding Chat.DeleteCurrentCommand}" />
+                            <Border Classes="pill" Background="{DynamicResource AccentSoftBrush}" Margin="4,0,0,0">
+                                <TextBlock Classes="pillLabel"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           Text="● 本地保存" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="28,16,28,6">
+                    <Grid x:Name="HomeHost" IsVisible="{Binding IsHomeVisible}">
+                        <views:HomeView DataContext="{Binding Home}" />
+                    </Grid>
+                    <Grid x:Name="RecordsHost" IsVisible="{Binding IsRecordsVisible}">
+                        <views:RecordsView DataContext="{Binding Records}" />
+                    </Grid>
+                    <Grid x:Name="ChatHost" IsVisible="{Binding IsChatVisible}">
+                        <views:ChatView DataContext="{Binding Chat}" />
+                    </Grid>
+                </Grid>
+
+                <Border Grid.Row="2" Classes="composer" Margin="28,8,28,18">
+                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="5">
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
+                            <Border Grid.Column="0" Classes="pill" Background="{DynamicResource AccentSoftBrush}">
+                                <TextBlock Classes="pillLabel"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           Text="{Binding Composer.ModeLabel}" />
+                            </Border>
+                            <TextBlock Grid.Column="1"
+                                       Classes="tiny"
+                                       Text="归入"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding Composer.IsRecordMode}" />
+                            <ComboBox Grid.Column="2"
+                                      Width="110"
+                                      ItemsSource="{Binding Composer.Categories}"
+                                      SelectedItem="{Binding Composer.SelectedCategory, Mode=TwoWay}"
+                                      IsVisible="{Binding Composer.IsRecordMode}" />
+                            <TextBlock Grid.Column="4"
+                                       Classes="tiny"
+                                       Text="{Binding Composer.StatusText}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+
+                        <TextBox Grid.Row="1"
+                                 x:Name="ComposerInput"
+                                 Classes="composerInput"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 MaxHeight="180"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 PlaceholderText="{Binding Composer.Placeholder}"
+                                 Text="{Binding Composer.Input, Mode=TwoWay}" />
+
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Classes="tiny"
+                                       Text="{Binding Composer.HintText}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Classes="dangerGhost"
+                                    Content="停止"
+                                    IsVisible="{Binding Composer.IsStopVisible}"
+                                    Command="{Binding Composer.StopCommand}" />
+                            <Button Grid.Column="2"
+                                    x:Name="SendButton"
+                                    Classes="primary"
+                                    Content="{Binding Composer.SendText}"
+                                    MinWidth="92"
+                                    Height="38"
+                                    IsEnabled="{Binding Composer.CanSend}"
+                                    Command="{Binding Composer.SendCommand}" />
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <Border Classes="toast"
+                Classes.error="{Binding IsToastError}"
+                IsVisible="{Binding IsToastVisible}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,76,28,0"
+                MaxWidth="520"
+                IsHitTestVisible="False"
+                ZIndex="80">
+            <TextBlock Foreground="#FFF8E8"
+                       FontSize="13"
+                       Text="{Binding ToastMessage}"
+                       TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</Window>

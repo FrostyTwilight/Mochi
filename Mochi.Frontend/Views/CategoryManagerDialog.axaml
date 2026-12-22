@@ -1,0 +1,83 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Mochi.Frontend.ViewModels"
+        xmlns:views="using:Mochi.Frontend.Views"
+        x:Class="Mochi.Frontend.Views.CategoryManagerDialog"
+        x:DataType="views:CategoryManagerDialog"
+        Width="560"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/mochi.ico"
+        Title="Mochi · 管理分类">
+    <Border Classes="modal" Margin="16">
+        <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                    <TextBlock Classes="heading" Text="管理分类" />
+                    <TextBlock Classes="smallMuted" Text="重命名或删除分类会同步更新已有记录。" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="ghost close"
+                        Content="×"
+                        VerticalAlignment="Top"
+                        Click="OnCloseClick" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="NewCategoryField"
+                         PlaceholderText="新分类名称"
+                         MaxLength="16" />
+                <Button Grid.Column="1"
+                        Classes="primary"
+                        Content="添加"
+                        FontSize="12"
+                        Click="OnAddClick" />
+            </Grid>
+            <TextBlock x:Name="ErrorText" Classes="error" IsVisible="False" />
+            <Border Classes="divider" />
+            <ScrollViewer Height="220" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Rows}" Margin="0,0,8,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CategoryRowViewModel">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
+                                <Border Grid.Column="0"
+                                        Classes="pill"
+                                        Background="{Binding Background}"
+                                        Padding="10,4">
+                                    <TextBlock Classes="pillLabel"
+                                               Foreground="{Binding Foreground}"
+                                               Text="{Binding Name}" />
+                                </Border>
+                                <Button Grid.Column="2"
+                                        Classes="ghost accentGhost"
+                                        Content="重命名"
+                                        Command="{Binding RenameCommand}"
+                                        IsVisible="{Binding CanModify}" />
+                                <Button Grid.Column="3"
+                                        Classes="ghost"
+                                        FontSize="12"
+                                        Content="删除"
+                                        Command="{Binding DeleteCommand}"
+                                        IsVisible="{Binding CanModify}" />
+                                <TextBlock Grid.Column="4"
+                                           Classes="tiny"
+                                           Text="固定分类"
+                                           VerticalAlignment="Center"
+                                           IsVisible="{Binding !CanModify}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Classes="primary" Content="完成" Click="OnCloseClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

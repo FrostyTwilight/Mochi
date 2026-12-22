@@ -110,4 +110,20 @@ public sealed class WorkbenchStoreTests : IDisposable
         var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: true);
         Assert.Equal(seeded.Data.Records.Count, reopened.Data.Records.Count);
     }
+
+    [Fact]
+    public void SidebarWidth_IsPersistedAndValidated()
+    {
+        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+
+        store.SetSidebarWidth(342.56);
+        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+
+        Assert.Equal(342.6, reopened.Data.Settings.SidebarWidth);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            store.SetSidebarWidth(WorkbenchSettings.MinSidebarWidth - 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            store.SetSidebarWidth(WorkbenchSettings.MaxSidebarWidth + 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => store.SetSidebarWidth(double.NaN));
+    }
 }

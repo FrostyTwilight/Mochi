@@ -404,5 +404,4 @@ launchSettings.json
 
 vcpkg_installed/
 
-.godot/
 mochi.backend.conf.json

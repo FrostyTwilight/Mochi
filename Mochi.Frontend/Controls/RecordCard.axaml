@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Mochi.Frontend.ViewModels"
+             x:Class="Mochi.Frontend.Controls.RecordCard"
+             x:DataType="vm:RecordViewModel">
+    <Border Classes="card">
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="5">
+                <TextBlock Classes="bodySoft"
+                           Text="{Binding Content}"
+                           MaxLines="4"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Content}" />
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Border Classes="pill" Background="{Binding CategoryBackground}" Padding="8,3">
+                        <TextBlock Classes="pillLabel"
+                                   Foreground="{Binding CategoryForeground}"
+                                   Text="{Binding Category}" />
+                    </Border>
+                    <TextBlock Classes="tiny" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                    <TextBlock Classes="tiny" Text="{Binding SourceText}" VerticalAlignment="Center" />
+                </StackPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="8,0,0,0"
+                        Spacing="1">
+                <Button Classes="ghost"
+                        Content="编辑"
+                        Command="{Binding EditCommand}"
+                        FontSize="11"
+                        Padding="7,4" />
+                <Button Classes="ghost"
+                        Content="删除"
+                        Command="{Binding DeleteCommand}"
+                        FontSize="11"
+                        Padding="7,4" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

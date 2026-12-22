@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Mochi.Frontend.Views.TextPromptDialog"
+        Width="460"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/mochi.ico"
+        Title="Mochi · 输入名称">
+    <Border Classes="modal" Margin="16">
+        <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                    <TextBlock x:Name="TitleText" Classes="heading" />
+                    <TextBlock x:Name="SubtitleText" Classes="smallMuted" IsVisible="False" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="ghost close"
+                        Content="×"
+                        VerticalAlignment="Top"
+                        Click="OnCancelClick" />
+            </Grid>
+            <TextBox x:Name="Field" PlaceholderText="输入名称" />
+            <TextBlock x:Name="ErrorText" Classes="error" IsVisible="False" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Classes="soft" Content="取消" Click="OnCancelClick" />
+                <Button x:Name="ConfirmButton" Classes="primary" Content="保存" Click="OnConfirmClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

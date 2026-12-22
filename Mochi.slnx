@@ -13,6 +13,10 @@
     <BuildType Solution="ExportRelease|*" Project="Release" />
   </Project>
   <Project Path="Mochi.Frontend.Core/Mochi.Frontend.Core.csproj" />
+  <Project Path="Mochi.Frontend/Mochi.Frontend.csproj">
+    <BuildType Solution="ExportDebug|*" Project="Release" />
+    <BuildType Solution="ExportRelease|*" Project="Release" />
+  </Project>
   <Project Path="Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj" />
   <Project Path="Mochi.Backend/Mochi.Backend.csproj">
     <BuildType Solution="ExportDebug|*" Project="Release" />
@@ -34,5 +38,4 @@
     <BuildType Solution="ExportDebug|*" Project="Release" />
     <BuildType Solution="ExportRelease|*" Project="Release" />
   </Project>
-  <Project Path="mochi/Mochi.csproj" />
 </Solution>
