@@ -68,7 +68,7 @@ namespace Mochi.Client.Sessions
                 }
                 _activeSends++;
             }
-            TouchBackend();
+            _touchBackend();
 
             try
             {
@@ -85,7 +85,7 @@ namespace Mochi.Client.Sessions
                         _sendsDrained?.TrySetResult();
                     }
                 }
-                TouchBackend();
+                _touchBackend();
             }
         }
 
@@ -131,7 +131,7 @@ namespace Mochi.Client.Sessions
 
         internal void Publish(GlobalEvent ev)
         {
-            TouchBackend();
+            _touchBackend();
             _events.Writer.TryWrite(ev);
         }
 
@@ -144,7 +144,7 @@ namespace Mochi.Client.Sessions
                     return false;
                 }
                 _runActive = true;
-                TouchBackend();
+                _touchBackend();
                 return true;
             }
         }
@@ -166,7 +166,7 @@ namespace Mochi.Client.Sessions
             {
                 _runActive = false;
             }
-            TouchBackend();
+            _touchBackend();
         }
 
         internal void Invalidate(Exception? error = null)
@@ -196,11 +196,6 @@ namespace Mochi.Client.Sessions
         {
             await sendsDrained;
             await ReleaseAsync();
-        }
-
-        private void TouchBackend()
-        {
-            _touchBackend();
         }
     }
 }

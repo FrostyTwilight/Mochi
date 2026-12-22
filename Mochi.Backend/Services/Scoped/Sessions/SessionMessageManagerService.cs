@@ -20,17 +20,17 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly GlobalEventService _events;
         private readonly SessionMetadataService _metadata;
         private readonly AsyncMessageContext<MessageContext> _database;
+        private readonly Stopwatch _autoRefresh = new();
         private readonly List<MessageContentChunk> _pendingChunks = [];
         private long _nextChunkId;
 
-        private readonly Stopwatch _autoRefresh = new();
         public SessionMessageManagerService(SessionFileService file,
-            IOptions<BackendConfig> _options,
+            IOptions<BackendConfig> options,
             GlobalEventService events,
             SessionMetadataService metadata)
         {
             _file = file;
-            this._options = _options;
+            _options = options;
             _events = events;
             _metadata = metadata;
 
@@ -40,12 +40,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 DataSource = dbPath,
                 Pooling = true
             }.ToString();
-            var options = new DbContextOptionsBuilder<MessageContext>()
+            var contextOptions = new DbContextOptionsBuilder<MessageContext>()
                 .UseSqlite(connectionString)
                 .Options;
 
             _database = new AsyncMessageContext<MessageContext>(
-                () => new MessageContext(options), EnsureMessageSchema);
+                () => new MessageContext(contextOptions), EnsureMessageSchema);
 
             _autoRefresh.Start();
         }
@@ -149,7 +149,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     Chunk = chunk
                 });
 
-                if(_autoRefresh.Elapsed.TotalSeconds > _options.Value.AutoFlushChunkTime)
+                if (_autoRefresh.Elapsed.TotalSeconds > _options.Value.AutoFlushChunkTime)
                 {
                     _autoRefresh.Restart();
                     FlushMessageChunks(database);
@@ -363,42 +363,32 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var parents = database.Messages
                 .Where(message => parentIds.Contains(message.Id))
                 .ToDictionary(message => message.Id);
-            Dictionary<long, (Message parent, 
-                StringBuilder content, 
-                StringBuilder reasoning,
-                StringBuilder tcfArgs)> contents = [];
-            foreach(var v in chunks)
+            var pendingGroups = chunks
+                .GroupBy(chunk => chunk.Parent)
+                .ToArray();
+            var updatedMessages = new List<Message>(pendingGroups.Length);
+            foreach (var group in pendingGroups)
             {
-                if(!contents.TryGetValue(v.Parent, out var ct))
+                var parent = parents[group.Key];
+                var content = new StringBuilder(parent.Content);
+                var reasoning = new StringBuilder(parent.ReasoningContent);
+                var toolCallArgs = new StringBuilder(parent.ToolCallFuncArgs);
+                foreach (var chunk in group)
                 {
-                    ct.parent = parents[v.Parent];
-                    ct.content = new();
-                    ct.content.Append(ct.parent.Content);
-
-                    ct.reasoning = new();
-                    ct.reasoning.Append(ct.parent.ReasoningContent);
-
-                    ct.tcfArgs = new();
-                    ct.tcfArgs.Append(ct.parent.ToolCallFuncArgs);
-
-                    contents.Add(v.Parent, ct);
+                    content.Append(chunk.ChunkContent);
+                    reasoning.Append(chunk.ChunkReasoningContent);
+                    toolCallArgs.Append(chunk.ToolCallFunctionArgs);
                 }
 
-                ct.content.Append(v.ChunkContent);
-                ct.reasoning.Append(v.ChunkReasoningContent);
-                ct.tcfArgs.Append(v.ToolCallFunctionArgs);
-            }
-
-            foreach((var p, (var parent, var c, var r, var tcfArgs)) in contents)
-            {
                 parent.LastUpdatedAt = DateTime.UtcNow.ToBinary();
-                parent.Content = c.ToString();
-                parent.ReasoningContent = r.ToString();
-                parent.ToolCallFuncArgs = tcfArgs.ToString();
+                parent.Content = content.ToString();
+                parent.ReasoningContent = reasoning.ToString();
+                parent.ToolCallFuncArgs = toolCallArgs.ToString();
+                updatedMessages.Add(parent);
             }
             database.SaveChanges();
             _pendingChunks.RemoveRange(0, chunks.Count);
-            foreach((_, (var parent, _, _, _)) in contents)
+            foreach (var parent in updatedMessages)
             {
                 _events.Publish(new()
                 {

@@ -11,34 +11,32 @@ namespace Mochi.Backend
 {
     internal static class ServiceUtils
     {
-        public static IServiceCollection AddCommands(this IServiceCollection collection)
+        public static IServiceCollection AddCommands(this IServiceCollection services)
         {
-            foreach(var v in typeof(ServiceUtils).Assembly.GetTypes())
+            foreach (var commandType in GetCommandTypes())
             {
-                if (v.IsSubclassOf(typeof(CommandBase)) &&
-                    v.GetCustomAttributes<CommandAttribute>().Any())
-                {
-                    collection.AddTransient(v);
-                }
+                services.AddTransient(commandType);
             }
-            return collection;
-        }
-        public static IServiceCollection AddCommand<T>(this IServiceCollection collection) where T : CommandBase
-        {
-            collection.AddTransient<T>();
-            return collection;
+            return services;
         }
 
-        public static IServiceCollection AddTools(this IServiceCollection collection)
+        public static IEnumerable<Type> GetCommandTypes()
+        {
+            return typeof(ServiceUtils).Assembly.GetTypes()
+                .Where(type => type.IsSubclassOf(typeof(CommandBase)) &&
+                    type.GetCustomAttributes<CommandAttribute>().Any());
+        }
+
+        public static IServiceCollection AddTools(this IServiceCollection services)
         {
             foreach (var type in typeof(ServiceUtils).Assembly.GetTypes())
             {
                 if (!type.IsAbstract && typeof(ITool).IsAssignableFrom(type))
                 {
-                    collection.AddScoped(typeof(ITool), type);
+                    services.AddScoped(typeof(ITool), type);
                 }
             }
-            return collection;
+            return services;
         }
     }
 }

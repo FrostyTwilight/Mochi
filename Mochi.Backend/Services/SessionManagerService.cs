@@ -226,7 +226,7 @@ namespace Mochi.Backend.Services
             var scope = _sessionScope;
             _sessionScope = null;
 
-            if(scope != null)
+            if (scope is not null)
             {
                 await ((IAsyncDisposable)scope).DisposeAsync();
             }

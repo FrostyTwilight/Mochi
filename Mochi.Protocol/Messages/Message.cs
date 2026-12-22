@@ -30,9 +30,9 @@ namespace Mochi.Protocol.Messages
 
         [Key]
         public long Id { get; set; }
-        public long Parent {  get; set; }
+        public long Parent { get; set; }
         public long CreateAt { get; set; } = DateTime.UtcNow.ToBinary();
-        public long LastUpdatedAt {  get; set; }
+        public long LastUpdatedAt { get; set; }
 
         public MessageContentKind ContentKind { get; set; }
         public MessageKind Kind { get; set; }
@@ -45,7 +45,7 @@ namespace Mochi.Protocol.Messages
         public string? ToolCallId { get; set; }
         public string? ToolCallFuncName { get; set; }
         public string? ToolCallFuncArgs { get; set; }
-        
+
         public string? ExtraData { get; set; }
 
         public bool IsBroken { get; set; }

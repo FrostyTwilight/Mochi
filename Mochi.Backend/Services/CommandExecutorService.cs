@@ -11,7 +11,7 @@ namespace Mochi.Backend.Services
 {
     internal class CommandExecutorService
     {
-        private readonly Dictionary<string, Type> commands = [];
+        private readonly Dictionary<string, Type> _commands = [];
         private readonly AppGlobalContext _context;
         private readonly BackendOutputService _output;
         private readonly BackendStateService _state;
@@ -25,18 +25,18 @@ namespace Mochi.Backend.Services
             _output = output;
             _state = state;
 
-            foreach(var v in typeof(CommandExecutorService).Assembly.GetTypes())
+            foreach (var commandType in ServiceUtils.GetCommandTypes())
             {
-                foreach (var attr in v.GetCustomAttributes<CommandAttribute>())
+                foreach (var attribute in commandType.GetCustomAttributes<CommandAttribute>())
                 {
-                    commands.Add(attr.Name.ToLowerOrdinal(), v);
+                    _commands.Add(attribute.Name.ToLowerOrdinal(), commandType);
                 }
             }
         }
 
         public string[] GetCommandNames()
         {
-            return commands.Values
+            return _commands.Values
                 .Distinct()
                 .SelectMany(type => type.GetCustomAttributes<CommandAttribute>())
                 .Select(attribute => attribute.Name)
@@ -50,15 +50,15 @@ namespace Mochi.Backend.Services
             object? result;
             try
             {
-                var commandType = commands[command.Name.ToLowerOrdinal()];
+                var commandType = _commands[command.Name.ToLowerOrdinal()];
                 if (commandType.GetCustomAttributes<CommandAttribute>()
                     .Any(attribute => attribute.Hot))
                 {
                     _state.MarkHot();
                 }
-                var inst = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
-                var arguments = CommandArgumentParser.Parse(inst.ArgumentsType, command.Args);
-                result = await inst.Execute(arguments, err, cancellationToken);
+                var instance = (CommandBase)_context.CommandProvider.GetRequiredService(commandType);
+                var arguments = CommandArgumentParser.Parse(instance.ArgumentsType, command.Args);
+                result = await instance.Execute(arguments, err, cancellationToken);
             }
             catch (Exception ex)
             {
