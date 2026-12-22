@@ -108,7 +108,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             {
                 throw new InvalidOperationException(
                     "The session is invalid because the model input limit was exceeded. " +
-                    "Add a compact message with AddCompactText before continuing.");
+                    "Add a compact message with AddCompactText or run CompactAgent " +
+                    "before continuing.");
             }
         }
 

@@ -33,6 +33,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
 | 推进 agent loop | `StepAgent`、`RunAgentStep` | 变为 hot |
 | 暂停 agent loop | `PauseAgent`、`StopAgent` | 变为 hot |
+| 压缩当前对话 | `CompactAgent`、`AgentCompact` | 变为 hot |
 | 执行、拒绝或取消工具调用、追加工具结果 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls`、`AddToolcallResultMessage` | 变为 hot |
 | 设置 agent 的默认工具处理列表 | `SetAgentToolDefaults`、`SetAgentTools`、`SetAgentAllowedTools`、`SetAgentDeniedTools` | 变为 hot |
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
@@ -112,7 +113,7 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 判定失效不会让本次已经形成的超限请求在本地被拦截。它仍会尝试发送给模型，但不保证请求成功：模型可能接受，也可能返回错误。无论请求成功还是失败，失效判定都不会仅因这次请求的结果而撤销。
 
-失效期间，`QueueRunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。已经保存的历史仍然保留并可供读取。
+失效期间，`QueueRunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。`CompactAgent` 生成摘要成功后同样会追加 `Compact` 消息并清除失效标记。已经保存的历史仍然保留并可供读取。
 
 这一判定只作用于该 Session。与它绑定的 Backend 仍然是 hot Backend，按原规则不能复用；其他 Session 和它们的 Backend 不受影响。Client 应明确告知用户该 Session 已因输入超限而失效。
 

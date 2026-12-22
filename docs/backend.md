@@ -50,7 +50,8 @@ Backend 不会根据进程工作目录推断它。
 请求，Backend 仍会将该失败报告为 `ChatFrameFailed` 事件，并把 `IsInvalid` 设为
 true。此标记为 true 时，`QueueRunFrame` 和 `UserAsk` 会在本地失败，不会调用模型。
 `AddCompactText` 会追加一条 `Compact` 消息并清除 `IsInvalid`，使后续对话帧可以
-继续。`SetMetadata` 不能修改 `IsInvalid`。
+继续；`CompactAgent` 在生成并追加压缩消息后也会清除该标记。`SetMetadata` 不能修改
+`IsInvalid`。
 
 会话表存储在 `<data>/sessions.db`（SQLite，表名 `Sessions`），包含每个 Session 的
 `SessionId`、`Parent`、`SummaryName`、`Workspace`、`CreatedAt` 和 `IsInvalid`。Session 创建、
@@ -273,6 +274,14 @@ assistant tool-calls → tool results → user 顺序。
 仍保留在 Session 中，只有为模型构建的聊天消息受影响。Compact 消息作为 system
 消息发送，并清除它之前构建的所有聊天消息。
 
+`CompactAgent`（别名 `AgentCompact`）让模型压缩当前活动对话，追加一条
+新的 `Compact` 消息并返回其消息 ID。它先按聊天构建的规则同步历史，再把同步后的
+聊天消息连同摘要指令发送给模型；请求不携带工具定义，也不请求会话标题。可以在
+`CompactAgent` 后传入 thinking 强度（`low`、`high`、`max` 或 `none`，省略时默认
+`low`）。命令成功时不会删除原始消息；新 Compact 消息清除 `IsInvalid`。对话帧仍在
+运行时，或活动历史中的工具调用与结果尚未配对时，命令失败且不调用模型。没有可
+压缩的消息时同样失败。
+
 Session 作用域中的首次聊天构建从最新的 Compact 消息开始，而不是加载全部历史。
 之后的构建只处理新消息；如果遇到新的 Compact 消息，会丢弃此前构建的聊天消息。
 没有 Compact 消息时，首次构建从第一条消息开始。
@@ -333,6 +342,9 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。每次
 运行可以暂停。`Paused` 保留运行状态，此时可以安全地用 `AddUserText` 追加用户消息，
 下一次 `StepAgent`（可以把新用户文本放在 `Prompt` 参数中）会恢复运行并继续下一帧。
 没有活动运行时命令返回 false。
+
+`CompactAgent` 可以在两次 `StepAgent` 之间压缩当前对话，下一次模型帧会
+从压缩摘要开始，详见 [Compact 消息](#compact-消息)。
 
 `AddUserText` 也可以在工具调用尚未全部解决时追加 User 消息用于插话；它不会启动
 新帧，下一次 `StepAgent` 会把该消息交给模型。

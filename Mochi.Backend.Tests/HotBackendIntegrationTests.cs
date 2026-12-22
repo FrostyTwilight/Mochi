@@ -130,6 +130,7 @@ public sealed class HotBackendIntegrationTests
             "CancelToolcalls", "AddToolcallResultMessage", "EnableTool",
             "DisableTool", "StopFrame", "TemporaryChat", "StepAgent",
             "RunAgentStep", "PauseAgent", "StopAgent",
+            "CompactAgent", "AgentCompact",
             "SetAgentToolDefaults", "SetAgentTools",
             "SetAgentAllowedTools", "SetAgentDeniedTools"
         ];

@@ -72,6 +72,7 @@ builder.Services.AddScoped<ToolRegistry>();
 builder.Services.AddScoped<ToolExecutor>();
 builder.Services.AddScoped<ToolcallService>();
 builder.Services.AddScoped<AgentLoopService>();
+builder.Services.AddScoped<AgentCompactService>();
 
 builder.Services.AddCommands();
 

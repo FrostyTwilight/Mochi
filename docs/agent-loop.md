@@ -119,6 +119,12 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 `AddUserText`，下一次 `StepAgent`（可以带新的 `Prompt`，也可以不带参数）恢复运行。
 没有活动运行时 `PauseAgent` 返回 false。
 
+`CompactAgent`（别名 `AgentCompact`）在当前对话帧结束后把活动聊天历史交给模型
+生成摘要，追加一条 `Compact` 消息并返回消息 ID，下一次模型帧从该摘要开始。它可以
+作为 `StepAgent` 之间的独立命令调用；对话帧仍在运行或活动工具调用尚未配对时失败。
+可选的 thinking 强度与 `StepAgent` 的取值相同，省略时为 `low`。契约见
+[Compact 消息](backend.md#compact-消息)。
+
 `AddUserText` 允许在运行中追加一条 User 文本，即使当前还有工具调用没有结果。
 它只写入消息，不直接启动模型帧；下一次 `StepAgent` 会同步历史并把用户插话交给
 下一帧。历史同步会把之后到达的工具结果插入到对应助手
