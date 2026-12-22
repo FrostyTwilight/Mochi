@@ -240,6 +240,14 @@ Backend 目前内置 `echo`、`edit`、`write`、`read`、`listdir`、`grep` 工
 未匹配或重复的结果会一直视为无效，直到 compact 消息重置活动历史。最新 compact
 消息之前的消息不参与配对检查。
 
+`UserInterject`（别名 `InterjectUser`）追加一条 User 文本消息并返回消息 ID，
+不会启动模型帧。它可以在 Agent loop 运行中、工具调用尚未全部解决时使用：同步历史
+会记录未解决 `Toolcall` 所在的助手消息位置和调用顺序，之后遇到匹配的
+`ToolcallResult` 时，把对应的 `tool` 消息插入到该助手消息之后的工具结果块中，
+而不是留在中间插入的用户消息之后。存储顺序保持不变，只有发送给模型的聊天历史会
+这样重排；因此用户插话不会导致工具调用配对失效，下一模型帧也能收到合法的
+assistant tool-calls → tool results → user 顺序。
+
 存储的 `ToolCallId` 是形如 `guid:providerToolCallId` 的所有者标识。每条存储的
 `Toolcall` 消息都会生成一个新的 N 格式 GUID。事件和命令使用这个存储标识；Backend
 构建请求历史时会去掉 GUID 前缀，为助手的工具调用和工具结果恢复
@@ -310,6 +318,11 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参
 运行可以暂停。`Paused` 保留运行状态，此时可以安全地用 `AddUserText` 追加用户消息，
 下一次 `StepAgent`（可以把新用户文本放在 `Prompt` 参数中）会恢复运行并继续下一帧。
 没有活动运行时命令返回 false。
+
+`UserInterject`（别名 `InterjectUser`）在运行中追加一条 User 消息，用于在
+工具调用尚未全部解决时插话；它不会启动新帧，下一次 `StepAgent` 会把该消息交给模型。
+历史同步会把后续到达的工具结果放到对应助手消息的 tool 结果块中，保持在用户插话
+之前。
 
 `SetAgentToolDefaults` 接收一个 JSON 对象，例如
 `{"Allow":["echo","read"],"Deny":["write"]}`，同时替换默认自动运行和默认自动拒绝的

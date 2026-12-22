@@ -7,7 +7,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
     internal class ChatHistoryService(SessionMessageManagerService _messages)
     {
         private List<ChatMessage> _chatMessages = [];
-        private Dictionary<string, long> _unmatchedToolcalls = [];
+        private Dictionary<string, ToolcallPosition> _unmatchedToolcalls = [];
         private bool _hasInvalidToolcallPairing;
         private long _lastSyncId = -1;
 
@@ -29,13 +29,15 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             var messages = fetchedMessages.Where(x => !x.IsBroken).ToList();
 
             var chatMessages = new List<ChatMessage>(_chatMessages);
-            var unmatchedToolcalls = new Dictionary<string, long>(_unmatchedToolcalls);
+            var unmatchedToolcalls =
+                new Dictionary<string, ToolcallPosition>(_unmatchedToolcalls);
             var hasInvalidToolcallPairing = _hasInvalidToolcallPairing;
 
             List<ChatContentPart> parts = [];
             List<ToolCall> toolCalls = [];
             List<JsonElement> serverCalls = [];
             List<JsonElement> annotations = [];
+            List<(string ToolCallId, int Ordinal)> blockToolcalls = [];
 
             for (int i = 0; i < messages.Count; i++)
             {
@@ -48,6 +50,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     toolCalls.Clear();
                     serverCalls.Clear();
                     annotations.Clear();
+                    blockToolcalls.Clear();
 
                     for (; i < messages.Count; i++)
                     {
@@ -55,11 +58,11 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                         if (v.Kind == Message.MessageKind.Toolcall)
                         {
-                            if (string.IsNullOrEmpty(v.ToolCallId) ||
-                                !unmatchedToolcalls.TryAdd(v.ToolCallId, v.Id))
+                            if (string.IsNullOrEmpty(v.ToolCallId))
                             {
                                 hasInvalidToolcallPairing = true;
                             }
+                            var ordinal = toolCalls.Count;
 
                             var tc = new ToolCall()
                             {
@@ -78,6 +81,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                             }
 
                             toolCalls.Add(tc);
+                            if (!string.IsNullOrEmpty(v.ToolCallId))
+                            {
+                                blockToolcalls.Add((v.ToolCallId, ordinal));
+                            }
                             continue;
                         }
                         else if (v.Kind == Message.MessageKind.ServerToolCall)
@@ -119,14 +126,24 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
                     msg = messages[i];
 
-                    chatMessages.Add(new()
+                    var chatMessage = new ChatMessage
                     {
                         Role = lastKind == Message.MessageKind.User ? "user" : "assistant",
                         Content = new(parts),
                         ToolCalls = toolCalls.Count > 0 ? [.. toolCalls] : null,
                         ServerToolCalls = serverCalls.Count > 0 ? [.. serverCalls] : null,
                         Annotations = annotations.Count > 0 ? [.. annotations] : null,
-                    });
+                    };
+                    chatMessages.Add(chatMessage);
+                    foreach (var (toolcallId, ordinal) in blockToolcalls)
+                    {
+                        if (!unmatchedToolcalls.TryAdd(
+                                toolcallId,
+                                new ToolcallPosition(chatMessage, ordinal)))
+                        {
+                            hasInvalidToolcallPairing = true;
+                        }
+                    }
                 }
                 else if (msg.Kind == Message.MessageKind.System)
                 {
@@ -138,20 +155,43 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 else if (msg.Kind == Message.MessageKind.ToolcallResult)
                 {
-                    if (string.IsNullOrEmpty(msg.ToolCallId) ||
-                        !unmatchedToolcalls.Remove(msg.ToolCallId))
-                    {
-                        hasInvalidToolcallPairing = true;
-                    }
-
-                    chatMessages.Add(new()
+                    var toolMessage = new ChatMessage
                     {
                         Role = "tool",
                         ToolCallId = msg.ToolCallId is null
                             ? null
                             : ToolcallIds.GetProviderId(msg.ToolCallId),
                         Content = msg.Content,
-                    });
+                    };
+                    if (string.IsNullOrEmpty(msg.ToolCallId) ||
+                        !unmatchedToolcalls.Remove(
+                            msg.ToolCallId, out var toolcallPosition))
+                    {
+                        hasInvalidToolcallPairing = true;
+                        chatMessages.Add(toolMessage);
+                        continue;
+                    }
+
+                    var toolcallIndex = chatMessages.FindIndex(message =>
+                        ReferenceEquals(message, toolcallPosition.Message));
+                    if (toolcallIndex < 0)
+                    {
+                        hasInvalidToolcallPairing = true;
+                        chatMessages.Add(toolMessage);
+                        continue;
+                    }
+
+                    var insertIndex = toolcallIndex + 1;
+                    while (insertIndex < chatMessages.Count &&
+                           chatMessages[insertIndex].Role == "tool" &&
+                           GetToolcallOrdinal(
+                               toolcallPosition.Message,
+                               chatMessages[insertIndex].ToolCallId) <=
+                           toolcallPosition.Ordinal)
+                    {
+                        insertIndex++;
+                    }
+                    chatMessages.Insert(insertIndex, toolMessage);
                 }
                 else if (msg.Kind == Message.MessageKind.Compact)
                 {
@@ -186,5 +226,25 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
             return _chatMessages;
         }
+
+        private static int GetToolcallOrdinal(ChatMessage message,
+            string? providerToolCallId)
+        {
+            var toolcalls = message.ToolCalls;
+            if (toolcalls is null || providerToolCallId is null)
+            {
+                return int.MaxValue;
+            }
+            for (var index = 0; index < toolcalls.Count; index++)
+            {
+                if (toolcalls[index].Id == providerToolCallId)
+                {
+                    return index;
+                }
+            }
+            return int.MaxValue;
+        }
+
+        private sealed record ToolcallPosition(ChatMessage Message, int Ordinal);
     }
 }

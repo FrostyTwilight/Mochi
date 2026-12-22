@@ -232,6 +232,35 @@ public sealed class AgentLoopBackendTests
     }
 
     [Fact]
+    public async Task UserInterjectDuringPendingToolWaitsUntilToolResultInHistory()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await SendOkAsync(backend, "CreateSession");
+        model.ReturnToolCallOnce("call_wait", "echo", """{"text":"tool result"}""");
+
+        var waiting = (await SendOkAsync(backend, "StepAgent",
+                "start", "low", "4"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
+        var pending = Assert.Single(waiting.PendingToolCalls);
+        await SendOkAsync(backend, "UserInterject", "please hurry");
+        await SendOkAsync(backend, "DenyToolcall", pending.ToolCallId!);
+
+        var completed = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
+        Assert.Equal(2, model.RequestCount);
+        using var body = JsonDocument.Parse(model.RequestBodies[1]);
+        Assert.Equal(["user", "assistant", "tool", "user"],
+            body.RootElement.GetProperty("messages").EnumerateArray()
+                .Select(message => message.GetProperty("role").GetString()));
+        Assert.Contains("please hurry", model.RequestBodies[1]);
+    }
+
+    [Fact]
     public async Task AgentToolListCommandsReplaceTheirLists()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

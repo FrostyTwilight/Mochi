@@ -111,6 +111,12 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 `AddUserText`，下一次 `StepAgent`（可以带新的 `Prompt`，也可以不带参数）恢复运行。
 没有活动运行时 `PauseAgent` 返回 false。
 
+`UserInterject`（别名 `InterjectUser`）允许在运行中追加一条 User 文本，即使
+当前还有工具调用没有结果。它只写入消息，不直接启动模型帧；下一次 `StepAgent`
+会同步历史并把用户插话交给下一帧。历史同步会把之后到达的工具结果插入到对应助手
+消息的 tool 结果块中，因此模型请求仍按 assistant tool-calls → tool results →
+user 的顺序组织。
+
 Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待当前帧的
 `ChatFrameFinished`/`ChatFrameFailed` 和助手消息事件。
 

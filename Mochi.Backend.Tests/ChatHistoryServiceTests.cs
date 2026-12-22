@@ -1,3 +1,4 @@
+using DeepSeek.Chat;
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
@@ -124,6 +125,76 @@ public sealed class ChatHistoryServiceTests : IDisposable
             chatMessages[1].ToolCallId);
         Assert.Equal(ToolcallIds.GetProviderId(second.ToolCallId!),
             chatMessages[2].ToolCallId);
+    }
+
+    [Fact]
+    public async Task InterjectedUserTextStaysAfterOutOfOrderToolResults()
+    {
+        await using var provider = CreateProvider();
+        var messages = OpenSession(provider);
+        var history = provider.GetRequiredService<ChatHistoryService>();
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "question"
+        });
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.Assistant,
+            Content = "Let me check both."
+        });
+        var first = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-first",
+            ToolCallType = "function",
+            ToolCallFuncName = "first",
+            ToolCallFuncArgs = "{}"
+        };
+        var second = new Message
+        {
+            Kind = Message.MessageKind.Toolcall,
+            ToolCallId = "call-second",
+            ToolCallType = "function",
+            ToolCallFuncName = "second",
+            ToolCallFuncArgs = "{}"
+        };
+        await messages.AppendMessageAsync(first);
+        await messages.AppendMessageAsync(second);
+        Assert.Null(await history.SyncAsync());
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = second.ToolCallId,
+            Content = "second result"
+        });
+        Assert.Null(await history.SyncAsync());
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.User,
+            Content = "interjection"
+        });
+        Assert.Null(await history.SyncAsync());
+
+        await messages.AppendMessageAsync(new Message
+        {
+            Kind = Message.MessageKind.ToolcallResult,
+            ToolCallId = first.ToolCallId,
+            Content = "first result"
+        });
+        var chatMessages = await history.SyncAsync();
+
+        Assert.NotNull(chatMessages);
+        Assert.Equal(["user", "assistant", "tool", "tool", "user"],
+            chatMessages.Select(message => message.Role));
+        Assert.Equal(
+            [ToolcallIds.GetProviderId(first.ToolCallId!),
+                ToolcallIds.GetProviderId(second.ToolCallId!)],
+            chatMessages.Skip(2).Take(2).Select(message => message.ToolCallId));
+        var interjection = Assert.IsType<ChatTextContentPart>(
+            Assert.Single(chatMessages[4].Content!.Parts!));
+        Assert.Equal("interjection", interjection.Text);
     }
 
     [Fact]
