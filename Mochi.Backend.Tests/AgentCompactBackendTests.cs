@@ -74,6 +74,39 @@ public sealed class AgentCompactBackendTests
     }
 
     [Fact]
+    public async Task CompactAgentRejectsAnActiveAgentRun()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await SendOkAsync(backend, "CreateSession");
+        await SendOkAsync(backend, "SetAgentToolDefaults",
+            JsonSerializer.Serialize(new AgentToolDefaults
+            {
+                Allow = ["echo"]
+            }));
+        model.ReturnToolCallOnce("call_echo", "echo", """{"text":"hello"}""");
+        var continuing = (await SendOkAsync(backend, "StepAgent",
+                "use echo", "low", "4"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Continuing, continuing.Outcome);
+
+        var response = await backend.SendAsync("CompactAgent");
+
+        Assert.Equal(0, response.GetProperty("ok").GetInt32());
+        Assert.Equal("System.InvalidOperationException",
+            response.GetProperty("error").GetProperty("Type").GetString());
+        Assert.Equal(1, model.RequestCount);
+
+        var completed = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
+        await SendOkAsync(backend, "CompactAgent");
+        Assert.Equal(3, model.RequestCount);
+    }
+
+    [Fact]
     public async Task CompactAgentRejectsUnpairedToolcalls()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

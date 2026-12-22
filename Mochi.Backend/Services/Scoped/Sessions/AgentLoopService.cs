@@ -21,6 +21,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private bool _pauseRequested;
         private bool _paused;
 
+        public bool HasActiveRun => _run is not null;
+
         public bool RequestPause()
         {
             if (_run is null)

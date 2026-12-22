@@ -22,6 +22,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly ChatClient _chat;
         private readonly ChatHistoryService _history;
         private readonly ChatFrameService _frames;
+        private readonly AgentLoopService _agent;
         private readonly SessionMessageManagerService _messages;
 
         public AgentCompactService(
@@ -29,6 +30,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             ApiKeyCredential credential,
             ChatHistoryService history,
             ChatFrameService frames,
+            AgentLoopService agent,
             SessionMessageManagerService messages)
         {
             var client = new DeepSeekClient(
@@ -40,16 +42,17 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _chat = client.GetChatClient(options.Value.OpenAIModel);
             _history = history;
             _frames = frames;
+            _agent = agent;
             _messages = messages;
         }
 
         public async Task<long> CompactAsync(ChatReasoningEffort thinking,
             CancellationToken cancellationToken)
         {
-            if (_frames.GetStatus().IsRunning)
+            if (_agent.HasActiveRun || _frames.GetStatus().IsRunning)
             {
                 throw new InvalidOperationException(
-                    "The chat frame must finish before the conversation can be compacted.");
+                    "The agent must be idle before the conversation can be compacted.");
             }
 
             var chatMessages = await _history.SyncAsync();
