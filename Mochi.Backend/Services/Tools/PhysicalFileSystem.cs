@@ -25,7 +25,7 @@ namespace Mochi.Backend.Services.Tools
                 path, FileMode.Create, FileAccess.Write, FileShare.None);
         }
 
-        public string ResolvePath(string path)
+        public string ResolvePath(string path, FileSystemAccess? access = null)
         {
             var fullPath = Path.GetFullPath(path);
             var root = Path.GetPathRoot(fullPath)!;
@@ -52,11 +52,6 @@ namespace Mochi.Backend.Services.Tools
                 }
             }
             return Path.GetFullPath(current);
-        }
-
-        public string ResolvePath(string path, FileSystemAccess access)
-        {
-            return ResolvePath(path);
         }
 
         public bool IsPathAllowed(string path, FileSystemAccess access)

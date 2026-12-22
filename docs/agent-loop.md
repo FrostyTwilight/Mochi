@@ -57,7 +57,7 @@ var result = await runner.RunAsync(new AgentRunRequest
         MaxSteps = 16
     },
     Observer = myObserver
-}, cancellationToken);
+}, cancellationToken: cancellationToken);
 ```
 
 `SessionId` 为 null 会创建新 Session；传入已有 Session ID 会重新打开它并继续其
@@ -67,7 +67,7 @@ var result = await runner.RunAsync(new AgentRunRequest
 `AgentRunRequest.BackendProfile` 可以指定运行需要打开或创建 Session 时使用的
 Backend 配置档；为 null 时使用 Session 运行时的默认配置档。已有 Session 绑定的
 Backend 配置档与请求不一致时，运行时会停止旧 Backend 并以请求的配置档重启，再从
-持久化数据打开同一个 Session。传入已有 `SessionDriver` 的 `RunAsync` 重载不接受
+持久化数据打开同一个 Session。给 `RunAsync` 传入已有的 `SessionDriver` 时不接受
 `BackendProfile`，因为配置档已由该 driver 的 Session 决定。
 
 如果宿主已经持有一个 driver，可以直接把它交给运行，不需要重新获取新的 driver：

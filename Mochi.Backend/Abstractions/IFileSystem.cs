@@ -10,9 +10,7 @@ namespace Mochi.Backend.Abstractions
 
         Stream OpenWrite(string path);
 
-        string ResolvePath(string path);
-
-        string ResolvePath(string path, FileSystemAccess access);
+        string ResolvePath(string path, FileSystemAccess? access = null);
 
         bool IsPathAllowed(string path, FileSystemAccess access);
 

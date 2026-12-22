@@ -15,21 +15,47 @@ namespace Mochi.Client.Agents
         }
 
         public async Task<AgentRunResult> RunAsync(AgentRunRequest request,
-            CancellationToken cancellationToken = default)
+            SessionDriver? driver = null, CancellationToken cancellationToken = default)
         {
             ValidateRequest(request);
 
-            SessionDriver driver;
+            if (driver is not null)
+            {
+                if (request.BackendProfile is not null)
+                {
+                    throw new ArgumentException(
+                        "BackendProfile cannot be used with a supplied driver.",
+                        nameof(request));
+                }
+                if (driver.SessionId is null)
+                {
+                    throw new ArgumentException(
+                        "An agent run requires a session-bound driver.",
+                        nameof(driver));
+                }
+                if (request.SessionId is not null &&
+                    Guid.Parse(request.SessionId).ToString("N") != driver.SessionId)
+                {
+                    throw new ArgumentException(
+                        "The request's session id does not match the supplied driver.",
+                        nameof(request));
+                }
+
+                return await RunCoreAsync(request, driver,
+                    isNewSession: false, ownsDriver: false, cancellationToken);
+            }
+
+            SessionDriver acquiredDriver;
             if (request.SessionId is null)
             {
-                driver = request.BackendProfile is null
+                acquiredDriver = request.BackendProfile is null
                     ? await _runtime.CreateSessionAsync(cancellationToken)
                     : await _runtime.CreateSessionAsync(
                         request.BackendProfile, cancellationToken);
             }
             else
             {
-                driver = request.BackendProfile is null
+                acquiredDriver = request.BackendProfile is null
                     ? await _runtime.OpenSessionAsync(
                         request.SessionId, cancellationToken)
                     : await _runtime.OpenSessionAsync(
@@ -37,44 +63,15 @@ namespace Mochi.Client.Agents
             }
             try
             {
-                return await RunCoreAsync(request, driver,
+                return await RunCoreAsync(request, acquiredDriver,
                     isNewSession: request.SessionId is null,
                     ownsDriver: true, cancellationToken);
             }
             catch
             {
-                await driver.DisposeAsync();
+                await acquiredDriver.DisposeAsync();
                 throw;
             }
-        }
-
-        public async Task<AgentRunResult> RunAsync(AgentRunRequest request,
-            SessionDriver driver, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(driver);
-            ValidateRequest(request);
-            if (request.BackendProfile is not null)
-            {
-                throw new ArgumentException(
-                    "BackendProfile cannot be used with a supplied driver.",
-                    nameof(request));
-            }
-            if (driver.SessionId is null)
-            {
-                throw new ArgumentException(
-                    "An agent run requires a session-bound driver.",
-                    nameof(driver));
-            }
-            if (request.SessionId is not null &&
-                Guid.Parse(request.SessionId).ToString("N") != driver.SessionId)
-            {
-                throw new ArgumentException(
-                    "The request's session id does not match the supplied driver.",
-                    nameof(request));
-            }
-
-            return await RunCoreAsync(request, driver,
-                isNewSession: false, ownsDriver: false, cancellationToken);
         }
 
         private static void ValidateRequest(AgentRunRequest request)

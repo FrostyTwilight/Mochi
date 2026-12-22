@@ -96,8 +96,9 @@ public sealed class EchoTool : ToolBase<EchoTool.Arguments>
 允许该路径。它只管访问规则，不检查路径是否存在；路径无法解析时按解析错误抛出。
 或者用 Try 风格的 `TryResolvePath(path, access, out fullPath)` 同时检查权限并取得
 解析后的完整目标路径：在允许时返回 `true`；权限拒绝或路径无效时返回 `false`，并把
-`fullPath` 设为空字符串。非 Try 风格的 `ResolvePath(path, access)` 在允许时直接返回
-解析后的完整目标路径，权限拒绝时抛出 `UnauthorizedAccessException`。
+`fullPath` 设为空字符串。非 Try 风格的 `ResolvePath(path, access)` 在传入 `access`
+时检查权限，允许时直接返回解析后的完整目标路径，权限拒绝时抛出
+`UnauthorizedAccessException`；省略 `access` 时只解析最终物理路径，不检查访问规则。
 `AccessControlledFileSystem` 的读写和访问检查都依据同一套最终目标路径与 glob 规则；
 `FileSystemAccess` 只接受 `Read` 和 `Write`。
 

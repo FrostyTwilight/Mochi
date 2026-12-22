@@ -47,16 +47,14 @@ namespace Mochi.Backend.Services.Tools
             return _inner.OpenWrite(target);
         }
 
-        public string ResolvePath(string path)
-        {
-            return _inner.ResolvePath(path);
-        }
-
-        public string ResolvePath(string path, FileSystemAccess access)
+        public string ResolvePath(string path, FileSystemAccess? access = null)
         {
             var target = _inner.ResolvePath(path);
-            EnsureAllowed(GetRule(access), target,
-                _inner.DirectoryExists(target));
+            if (access is { } checksAccess)
+            {
+                EnsureAllowed(GetRule(checksAccess), target,
+                    _inner.DirectoryExists(target));
+            }
             return target;
         }
 

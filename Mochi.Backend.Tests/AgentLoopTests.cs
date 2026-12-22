@@ -34,7 +34,7 @@ public sealed class AgentLoopTests
             Prompt = "hello",
             Profile = new AgentProfile(),
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(1, result.Steps);
@@ -58,7 +58,7 @@ public sealed class AgentLoopTests
             SessionId = result.SessionId,
             Prompt = "again",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, second.Outcome);
         Assert.Equal(1, second.Steps);
@@ -98,7 +98,7 @@ public sealed class AgentLoopTests
             Prompt = "hello",
             Profile = new AgentProfile(),
             BackendProfile = selectedProfile
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(0, defaultModel.RequestCount);
@@ -113,7 +113,7 @@ public sealed class AgentLoopTests
             Prompt = "again",
             Profile = new AgentProfile(),
             BackendProfile = selectedProfile
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, next.Outcome);
         Assert.Equal(2, selectedModel.RequestCount);
@@ -126,7 +126,7 @@ public sealed class AgentLoopTests
             Prompt = "switch profile",
             Profile = new AgentProfile(),
             BackendProfile = defaultProfile
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, restarted.Outcome);
         Assert.Equal(1, defaultModel.RequestCount);
@@ -160,7 +160,7 @@ public sealed class AgentLoopTests
         {
             Prompt = "warmup",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
         model.StreamDelay = TimeSpan.FromSeconds(1);
         var started = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -183,14 +183,14 @@ public sealed class AgentLoopTests
             Prompt = "first",
             Profile = new AgentProfile(),
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         var second = runner.RunAsync(new AgentRunRequest
         {
             SessionId = warmup.SessionId,
             Prompt = "second",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
         await Task.Delay(100, cancellationToken);
 
         Assert.False(second.IsCompleted);
@@ -222,7 +222,7 @@ public sealed class AgentLoopTests
             Profile = new AgentProfile { AllowedTools = ["echo"] },
             ToolPolicy = RunAllowedToolsPolicy.Instance,
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, result.Steps);
@@ -260,7 +260,7 @@ public sealed class AgentLoopTests
             Profile = new AgentProfile(),
             ToolPolicy = policy,
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, model.RequestCount);
@@ -290,7 +290,7 @@ public sealed class AgentLoopTests
             Profile = new AgentProfile(),
             ToolPolicy = policy,
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, result.Steps);
@@ -322,7 +322,7 @@ public sealed class AgentLoopTests
             Prompt = "use echo",
             Profile = new AgentProfile { AllowedTools = ["echo"] },
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, model.RequestCount);
@@ -352,7 +352,7 @@ public sealed class AgentLoopTests
             Profile = new AgentProfile { AllowedTools = ["echo"] },
             ToolPolicy = policy,
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, result.Steps);
@@ -386,7 +386,7 @@ public sealed class AgentLoopTests
             },
             ToolPolicy = policy,
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.MaxStepsReached, result.Outcome);
         Assert.Equal(1, result.Steps);
@@ -402,7 +402,7 @@ public sealed class AgentLoopTests
             SessionId = result.SessionId,
             Prompt = "continue",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, next.Outcome);
         Assert.Equal(1, next.Steps);
@@ -441,7 +441,7 @@ public sealed class AgentLoopTests
             Prompt = "hello",
             Profile = new AgentProfile(),
             Observer = observer
-        }, runCancellation.Token);
+        }, cancellationToken: runCancellation.Token);
 
         Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
         Assert.Equal(1, result.Steps);
@@ -478,7 +478,7 @@ public sealed class AgentLoopTests
             Profile = new AgentProfile { AllowedTools = ["echo"] },
             ToolPolicy = new CancellingPolicy(runCancellation),
             Observer = observer
-        }, runCancellation.Token);
+        }, cancellationToken: runCancellation.Token);
 
         Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
         Assert.Equal(1, result.Steps);
@@ -489,7 +489,7 @@ public sealed class AgentLoopTests
             SessionId = result.SessionId,
             Prompt = "continue",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, next.Outcome);
         Assert.Equal(1, next.Steps);
@@ -515,7 +515,7 @@ public sealed class AgentLoopTests
             Prompt = "hello",
             Profile = new AgentProfile(),
             Observer = observer
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Failed, result.Outcome);
         Assert.Equal(1, result.Steps);
@@ -529,7 +529,7 @@ public sealed class AgentLoopTests
             SessionId = result.SessionId,
             Prompt = "retry",
             Profile = new AgentProfile()
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, retry.Outcome);
         Assert.Equal(1, retry.Steps);
@@ -694,7 +694,7 @@ public sealed class AgentLoopTests
                 chunks.Add(chunk);
                 return ValueTask.CompletedTask;
             }
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         var chunk = Assert.Single(chunks);
@@ -757,7 +757,7 @@ public sealed class AgentLoopTests
                 customEvents.Add(customEvent);
                 return ValueTask.CompletedTask;
             }
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, result.Steps);

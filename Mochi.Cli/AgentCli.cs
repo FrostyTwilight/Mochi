@@ -116,7 +116,7 @@ namespace Mochi.Cli
                     ToolPolicy = RunAllowedToolsPolicy.Instance,
                     Observer = observer,
                     OnChunk = observer.OnChunkAsync
-                }, cancellation.Token);
+                }, cancellationToken: cancellation.Token);
             }
             finally
             {

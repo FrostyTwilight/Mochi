@@ -477,12 +477,7 @@ public sealed class FileToolTests : IDisposable
             return new CommitStream(bytes => _files[path] = bytes);
         }
 
-        public string ResolvePath(string path)
-        {
-            return path;
-        }
-
-        public string ResolvePath(string path, FileSystemAccess access)
+        public string ResolvePath(string path, FileSystemAccess? access = null)
         {
             return path;
         }
