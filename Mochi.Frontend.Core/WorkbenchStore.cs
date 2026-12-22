@@ -215,7 +215,8 @@ public sealed class WorkbenchStore
         return conversation;
     }
 
-    public ChatMessage AddMessage(string conversationId, string role, string content, string origin = "local")
+    public ChatMessage AddMessage(string conversationId, string role, string content,
+        string origin = "local", string reasoning = "", IReadOnlyList<ChatToolCall>? toolCalls = null)
     {
         var conversation = FindConversation(conversationId);
         var message = new ChatMessage
@@ -223,6 +224,8 @@ public sealed class WorkbenchStore
             Role = role,
             Content = content.Trim(),
             Origin = origin,
+            Reasoning = reasoning,
+            ToolCalls = toolCalls is null ? [] : [.. toolCalls],
             CreatedAt = _time.GetLocalNow()
         };
         conversation.Messages.Add(message);
@@ -313,35 +316,55 @@ public sealed class WorkbenchStore
         Save();
     }
 
-    public void SetAgentSettings(string workspacePath, ToolPolicyPreset policy,
-        IReadOnlyList<string> customAllowedTools)
+    public void UpdateSettings(WorkbenchSettingsUpdate update)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workspacePath);
-        if (!Path.IsPathFullyQualified(workspacePath))
+        ArgumentException.ThrowIfNullOrWhiteSpace(update.WorkspacePath);
+        if (!Path.IsPathFullyQualified(update.WorkspacePath))
         {
-            throw new ArgumentException("工作区必须是完整的文件夹路径。", nameof(workspacePath));
+            throw new ArgumentException("工作区必须是完整的文件夹路径。", nameof(update));
         }
 
-        var fullPath = Path.GetFullPath(workspacePath);
+        var fullPath = Path.GetFullPath(update.WorkspacePath);
         if (!Directory.Exists(fullPath))
         {
             throw new DirectoryNotFoundException($"工作区文件夹不存在：{fullPath}");
         }
 
+        if (update.AgentMaxSteps is < WorkbenchSettings.MinAgentMaxSteps or > WorkbenchSettings.MaxAgentMaxSteps)
+        {
+            throw new ArgumentOutOfRangeException(nameof(update),
+                $"Agent 最大步数必须在 {WorkbenchSettings.MinAgentMaxSteps} 到 {WorkbenchSettings.MaxAgentMaxSteps} 之间。");
+        }
+
+        if (!Enum.IsDefined(update.ToolPolicy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(update), "未知的工具策略。");
+        }
+
+        if (!Enum.IsDefined(update.Thinking))
+        {
+            throw new ArgumentOutOfRangeException(nameof(update), "未知的思考强度。");
+        }
+
         var knownTools = WorkbenchTools.Available.Select(tool => tool.Name)
             .ToHashSet(StringComparer.Ordinal);
-        var tools = customAllowedTools.Distinct(StringComparer.Ordinal).ToArray();
+        var tools = update.CustomAllowedTools.Distinct(StringComparer.Ordinal).ToArray();
         foreach (var tool in tools)
         {
             if (!knownTools.Contains(tool))
             {
-                throw new ArgumentException($"未知工具：{tool}", nameof(customAllowedTools));
+                throw new ArgumentException($"未知工具：{tool}", nameof(update));
             }
         }
 
         Data.Settings.WorkspacePath = fullPath;
-        Data.Settings.ToolPolicy = policy;
+        Data.Settings.ToolPolicy = update.ToolPolicy;
         Data.Settings.CustomAllowedTools = [.. tools];
+        Data.Settings.Thinking = update.Thinking;
+        Data.Settings.AgentMaxSteps = update.AgentMaxSteps;
+        Data.Settings.ShowReasoning = update.ShowReasoning;
+        Data.Settings.ShowToolCalls = update.ShowToolCalls;
+        Data.Settings.SendWithCtrlEnter = update.SendWithCtrlEnter;
         Save();
     }
 

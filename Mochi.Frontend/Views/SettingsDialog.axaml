@@ -6,8 +6,8 @@
         x:DataType="views:SettingsDialog"
         Title="Mochi · 设置"
         Icon="/Assets/mochi.ico"
-        Width="680"
-        SizeToContent="Height"
+        Width="700"
+        Height="700"
         CanResize="False"
         WindowDecorations="None"
         TransparencyLevelHint="Transparent"
@@ -15,85 +15,135 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
     <Border Classes="modal" Margin="16">
-        <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,Auto">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="2">
                     <TextBlock Classes="heading" Text="设置" />
                     <TextBlock Classes="smallMuted" Text="设置保存在本机；修改会在下一轮对话中使用。" />
                 </StackPanel>
                 <Button Grid.Column="1"
                         Classes="ghost close"
-                        Content="×"
-                        VerticalAlignment="Top"
-                        Click="OnCancelClick" />
+                        Click="OnCancelClick"
+                        ToolTip.Tip="关闭"
+                        AutomationProperties.Name="关闭"
+                        VerticalAlignment="Top">
+                    <PathIcon Width="12"
+                              Height="12"
+                              Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                              Foreground="{Binding $parent[Button].Foreground}" />
+                </Button>
             </Grid>
 
-            <Border Classes="divider" />
+            <Border Grid.Row="1" Classes="divider" />
 
-            <StackPanel Spacing="6">
-                <TextBlock Classes="subheading" Text="工作区" />
-                <TextBlock Classes="smallMuted"
-                           Text="Agent 的文件工具以这个文件夹为根，不能访问工作区之外的文件。Shell 命令和联网工具仍受各自策略控制。" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBox x:Name="WorkspaceField"
-                             PlaceholderText="工作区文件夹的完整路径" />
-                    <Button Grid.Column="1"
-                            Classes="soft"
-                            Content="选择文件夹…"
-                            Click="OnBrowseClick" />
-                </Grid>
-            </StackPanel>
+            <ScrollViewer Grid.Row="2"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="16" Margin="0,2,10,2">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="工作区" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="Agent 的文件工具以这个文件夹为根，不能访问工作区之外的文件。Shell 命令和联网工具仍受各自策略控制。" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="WorkspaceField"
+                                     PlaceholderText="工作区文件夹的完整路径" />
+                            <Button Grid.Column="1"
+                                    Classes="soft"
+                                    Content="选择文件夹…"
+                                    Click="OnBrowseClick" />
+                        </Grid>
+                    </StackPanel>
 
-            <StackPanel Spacing="6">
-                <TextBlock Classes="subheading" Text="工具策略" />
-                <TextBlock Classes="smallMuted"
-                           Text="选择 Agent 可以自动调用的工具。未选中的工具会被禁用，无法在后台执行。" />
-                <ComboBox x:Name="PolicyCombo"
-                          Width="220"
-                          HorizontalAlignment="Left"
-                          SelectionChanged="OnPolicyChanged" />
-                <TextBlock x:Name="PolicyDescription" Classes="smallMuted" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="工具策略" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="选择 Agent 可以自动调用的工具。未选中的工具会被禁用，无法在后台执行。" />
+                        <ComboBox x:Name="PolicyCombo"
+                                  Width="220"
+                                  HorizontalAlignment="Left"
+                                  SelectionChanged="OnPolicyChanged" />
+                        <TextBlock x:Name="PolicyDescription" Classes="smallMuted" />
 
-                <Border Classes="surface" Padding="12,8">
-                    <ScrollViewer MaxHeight="250"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding ToolOptions}" Margin="0,0,8,0">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Spacing="2" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ToolOptionViewModel">
-                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                              IsEnabled="{Binding IsEnabled}"
-                                              AutomationProperties.Name="{Binding AccessibleName}"
-                                              Margin="0,0,0,4">
-                                        <StackPanel Spacing="2" Margin="4,0,0,0">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Title}" FontWeight="Medium" />
-                                            </StackPanel>
-                                            <TextBlock Classes="smallMuted"
-                                                       Text="{Binding Description}" />
-                                        </StackPanel>
-                                    </CheckBox>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                </Border>
-            </StackPanel>
+                        <Border Classes="surface" Padding="12,8">
+                            <ScrollViewer MaxHeight="220"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding ToolOptions}" Margin="0,0,8,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ToolOptionViewModel">
+                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      IsEnabled="{Binding IsEnabled}"
+                                                      AutomationProperties.Name="{Binding AccessibleName}"
+                                                      Margin="0,0,0,4">
+                                                <StackPanel Spacing="2" Margin="4,0,0,0">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Title}" FontWeight="Medium" />
+                                                    </StackPanel>
+                                                    <TextBlock Classes="smallMuted"
+                                                               Text="{Binding Description}" />
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
 
-            <TextBlock x:Name="ErrorText" Classes="error" IsVisible="False" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="Agent" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="控制每轮回复的思考强度和最多执行的模型步数。" />
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0"
+                                       Text="思考强度"
+                                       VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1"
+                                      x:Name="ThinkingCombo"
+                                      Width="130"
+                                      HorizontalAlignment="Left" />
+                            <TextBlock Grid.Column="2"
+                                       Text="最大步数"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0" />
+                            <NumericUpDown Grid.Column="3"
+                                           x:Name="MaxStepsInput"
+                                           Width="130"
+                                           Minimum="1"
+                                           Maximum="64"
+                                           Increment="1"
+                                           FormatString="0" />
+                        </Grid>
+                    </StackPanel>
 
-            <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="显示与输入" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="思考过程来自模型接口返回的 reasoning 内容；工具调用会随会话记录保存。" />
+                        <CheckBox x:Name="ShowReasoningCheck"
+                                  Content="显示模型的思考过程" />
+                        <CheckBox x:Name="ShowToolCallsCheck"
+                                  Content="显示工具调用的参数和结果" />
+                        <CheckBox x:Name="CtrlEnterCheck"
+                                  Content="使用 Ctrl+Enter 发送（关闭时 Enter 发送）" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <TextBlock Grid.Row="3" x:Name="ErrorText" Classes="error" IsVisible="False" />
+
+            <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
                 <TextBlock Classes="tiny"
-                           Text="工作区与工具策略保存在 workbench.json。"
+                           Text="工作区、工具策略与 Agent 设置保存在 workbench.json。"
                            VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <Button Classes="soft" Content="取消" Click="OnCancelClick" />
@@ -103,6 +153,6 @@
                             Click="OnSaveClick" />
                 </StackPanel>
             </Grid>
-        </StackPanel>
+        </Grid>
     </Border>
 </Window>

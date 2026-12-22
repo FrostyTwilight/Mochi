@@ -28,6 +28,13 @@ public partial class SettingsDialog : Window
             WorkbenchTools.DisplayName(ToolPolicyPreset.FullAccess),
             WorkbenchTools.DisplayName(ToolPolicyPreset.Custom)
         };
+        ThinkingCombo.ItemsSource = new[]
+        {
+            WorkbenchTools.DisplayName(AgentThinkingLevel.Low),
+            WorkbenchTools.DisplayName(AgentThinkingLevel.High),
+            WorkbenchTools.DisplayName(AgentThinkingLevel.Max),
+            WorkbenchTools.DisplayName(AgentThinkingLevel.None)
+        };
         foreach (var tool in WorkbenchTools.Available)
         {
             ToolOptions.Add(new ToolOptionViewModel(tool.Name, tool.Title, tool.Description, OnToolToggled));
@@ -45,6 +52,11 @@ public partial class SettingsDialog : Window
         PolicyCombo.SelectedIndex = (int)settings.ToolPolicy;
         ApplyPolicy(settings.ToolPolicy);
         _changingPolicy = false;
+        ThinkingCombo.SelectedIndex = (int)settings.Thinking;
+        MaxStepsInput.Value = settings.AgentMaxSteps;
+        ShowReasoningCheck.IsChecked = settings.ShowReasoning;
+        ShowToolCallsCheck.IsChecked = settings.ShowToolCalls;
+        CtrlEnterCheck.IsChecked = settings.SendWithCtrlEnter;
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += (_, _) => WorkspaceField.Focus();
@@ -158,12 +170,34 @@ public partial class SettingsDialog : Window
             return;
         }
 
+        var maxSteps = (int)(MaxStepsInput.Value ?? 0);
+        if (maxSteps is < WorkbenchSettings.MinAgentMaxSteps or > WorkbenchSettings.MaxAgentMaxSteps)
+        {
+            ShowError("最大步数必须在 1 到 64 之间。");
+            return;
+        }
+
+        if (ThinkingCombo.SelectedIndex < 0)
+        {
+            ShowError("请选择思考强度。");
+            return;
+        }
+
         _customSelection.Clear();
         _customSelection.UnionWith(ToolOptions.Where(tool => tool.IsSelected).Select(tool => tool.Name));
+        var update = new WorkbenchSettingsUpdate(
+            workspace,
+            _currentPolicy,
+            [.. _customSelection],
+            (AgentThinkingLevel)ThinkingCombo.SelectedIndex,
+            maxSteps,
+            ShowReasoningCheck.IsChecked == true,
+            ShowToolCallsCheck.IsChecked == true,
+            CtrlEnterCheck.IsChecked == true);
 
         try
         {
-            _store.SetAgentSettings(workspace, _currentPolicy, [.. _customSelection]);
+            _store.UpdateSettings(update);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException)
         {

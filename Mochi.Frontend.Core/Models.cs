@@ -29,7 +29,18 @@ public sealed class ChatMessage
     public string Role { get; set; } = "user";
     public string Content { get; set; } = "";
     public string Origin { get; set; } = "local";
+    public string Reasoning { get; set; } = "";
+    public List<ChatToolCall> ToolCalls { get; set; } = [];
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
+}
+
+public sealed class ChatToolCall
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Arguments { get; set; } = "";
+    public string Status { get; set; } = "running";
+    public string? Result { get; set; }
 }
 
 public sealed class WorkbenchSettings
@@ -37,13 +48,30 @@ public sealed class WorkbenchSettings
     public const double DefaultSidebarWidth = 270;
     public const double MinSidebarWidth = 220;
     public const double MaxSidebarWidth = 480;
+    public const int DefaultAgentMaxSteps = 16;
+    public const int MinAgentMaxSteps = 1;
+    public const int MaxAgentMaxSteps = 64;
 
     public bool SendWithCtrlEnter { get; set; }
     public double SidebarWidth { get; set; } = DefaultSidebarWidth;
     public string WorkspacePath { get; set; } = "";
     public ToolPolicyPreset ToolPolicy { get; set; } = ToolPolicyPreset.ReadOnly;
     public List<string> CustomAllowedTools { get; set; } = [];
+    public AgentThinkingLevel Thinking { get; set; } = AgentThinkingLevel.Low;
+    public int AgentMaxSteps { get; set; } = DefaultAgentMaxSteps;
+    public bool ShowReasoning { get; set; } = true;
+    public bool ShowToolCalls { get; set; } = true;
 }
+
+public sealed record WorkbenchSettingsUpdate(
+    string WorkspacePath,
+    ToolPolicyPreset ToolPolicy,
+    IReadOnlyList<string> CustomAllowedTools,
+    AgentThinkingLevel Thinking,
+    int AgentMaxSteps,
+    bool ShowReasoning,
+    bool ShowToolCalls,
+    bool SendWithCtrlEnter);
 
 public sealed class WorkbenchData
 {

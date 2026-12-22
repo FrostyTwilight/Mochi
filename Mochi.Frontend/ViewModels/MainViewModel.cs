@@ -249,6 +249,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         RefreshSettingsSummary();
+        Chat.Refresh();
+        RefreshSidebar();
+        UpdateComposer();
         _bus.Notify("设置已保存");
     }
 

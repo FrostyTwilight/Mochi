@@ -134,20 +134,30 @@ public sealed class WorkbenchStoreTests : IDisposable
         var workspace = Path.Combine(_directory, "workspace");
         Directory.CreateDirectory(workspace);
 
-        store.SetAgentSettings(workspace, ToolPolicyPreset.Custom, ["read", "shell", "read"]);
+        store.UpdateSettings(Update(workspace, ToolPolicyPreset.Custom, ["read", "shell", "read"],
+            AgentThinkingLevel.High, 24, showReasoning: false, showToolCalls: false, sendWithCtrlEnter: true));
         var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
 
         Assert.Equal(Path.GetFullPath(workspace), reopened.Data.Settings.WorkspacePath);
         Assert.Equal(ToolPolicyPreset.Custom, reopened.Data.Settings.ToolPolicy);
         Assert.Equal(["read", "shell"], reopened.Data.Settings.CustomAllowedTools);
         Assert.Equal(["read", "shell"], WorkbenchTools.Resolve(reopened.Data.Settings));
+        Assert.Equal(AgentThinkingLevel.High, reopened.Data.Settings.Thinking);
+        Assert.Equal(24, reopened.Data.Settings.AgentMaxSteps);
+        Assert.False(reopened.Data.Settings.ShowReasoning);
+        Assert.False(reopened.Data.Settings.ShowToolCalls);
+        Assert.True(reopened.Data.Settings.SendWithCtrlEnter);
 
         Assert.Throws<ArgumentException>(() =>
-            store.SetAgentSettings("relative-workspace", ToolPolicyPreset.ReadOnly, []));
+            store.UpdateSettings(Update("relative-workspace", ToolPolicyPreset.ReadOnly, [])));
         Assert.Throws<DirectoryNotFoundException>(() =>
-            store.SetAgentSettings(Path.Combine(_directory, "missing"), ToolPolicyPreset.ReadOnly, []));
+            store.UpdateSettings(Update(Path.Combine(_directory, "missing"), ToolPolicyPreset.ReadOnly, [])));
         Assert.Throws<ArgumentException>(() =>
-            store.SetAgentSettings(workspace, ToolPolicyPreset.Custom, ["not_a_tool"]));
+            store.UpdateSettings(Update(workspace, ToolPolicyPreset.Custom, ["not_a_tool"])));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            store.UpdateSettings(Update(workspace, ToolPolicyPreset.ReadOnly, [], maxSteps: 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            store.UpdateSettings(Update(workspace, ToolPolicyPreset.ReadOnly, [], maxSteps: 65)));
     }
 
     [Fact]
@@ -166,6 +176,10 @@ public sealed class WorkbenchStoreTests : IDisposable
         Assert.Contains("webfetch", full);
         Assert.DoesNotContain("read_danger", full);
         Assert.DoesNotContain("shell_danger", full);
+        Assert.Equal("low", WorkbenchTools.ThinkingValue(AgentThinkingLevel.Low));
+        Assert.Equal("high", WorkbenchTools.ThinkingValue(AgentThinkingLevel.High));
+        Assert.Equal("max", WorkbenchTools.ThinkingValue(AgentThinkingLevel.Max));
+        Assert.Equal("none", WorkbenchTools.ThinkingValue(AgentThinkingLevel.None));
     }
 
     [Fact]
@@ -182,5 +196,43 @@ public sealed class WorkbenchStoreTests : IDisposable
         Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             WorkbenchWorkspace.Resolve(store.Data.Settings));
         Assert.Equal(["read", "listdir", "grep"], WorkbenchTools.Resolve(store.Data.Settings));
+        Assert.Equal(AgentThinkingLevel.Low, store.Data.Settings.Thinking);
+        Assert.Equal(WorkbenchSettings.DefaultAgentMaxSteps, store.Data.Settings.AgentMaxSteps);
+        Assert.True(store.Data.Settings.ShowReasoning);
+        Assert.True(store.Data.Settings.ShowToolCalls);
+        Assert.False(store.Data.Settings.SendWithCtrlEnter);
     }
+
+    [Fact]
+    public void ChatMessage_PersistsReasoningAndToolCalls()
+    {
+        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var conversation = store.CreateConversation("工具调用测试");
+        store.AddMessage(conversation.Id, "assistant", "已经读取文件。", "deepseek",
+            "先查看工作区中的目标文件。",
+            [new ChatToolCall
+            {
+                Id = "call-1",
+                Name = "read",
+                Arguments = """{"path":"note.txt"}""",
+                Status = "completed",
+                Result = "hello"
+            }]);
+
+        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var message = Assert.Single(reopened.FindConversation(conversation.Id).Messages);
+        var toolCall = Assert.Single(message.ToolCalls);
+
+        Assert.Equal("先查看工作区中的目标文件。", message.Reasoning);
+        Assert.Equal("call-1", toolCall.Id);
+        Assert.Equal("read", toolCall.Name);
+        Assert.Equal("completed", toolCall.Status);
+        Assert.Equal("hello", toolCall.Result);
+    }
+
+    private static WorkbenchSettingsUpdate Update(string workspace, ToolPolicyPreset policy,
+        IReadOnlyList<string> tools, AgentThinkingLevel thinking = AgentThinkingLevel.Low,
+        int maxSteps = WorkbenchSettings.DefaultAgentMaxSteps, bool showReasoning = true,
+        bool showToolCalls = true, bool sendWithCtrlEnter = false) =>
+        new(workspace, policy, tools, thinking, maxSteps, showReasoning, showToolCalls, sendWithCtrlEnter);
 }

@@ -22,6 +22,8 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     private string? _replyConversationId;
     private MessageViewModel? _pendingAssistant;
     private string _streamingContent = "";
+    private string _streamingReasoning = "";
+    private bool _reasoningNeedsSeparator;
     private int _streamingStep = -1;
     private string _statusText = "";
     private bool _hasMessages;
@@ -113,7 +115,7 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         {
             foreach (var message in conversation.Messages)
             {
-                Messages.Add(new MessageViewModel(message));
+                Messages.Add(new MessageViewModel(message, _store.Data.Settings));
             }
         }
 
@@ -147,8 +149,10 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
             Role = "assistant",
             Origin = "deepseek",
             CreatedAt = DateTimeOffset.Now
-        });
+        }, _store.Data.Settings);
         _streamingContent = "";
+        _streamingReasoning = "";
+        _reasoningNeedsSeparator = false;
         _streamingStep = -1;
         SetActivity("正在连接 DeepSeek Agent…");
         Refresh();
@@ -175,21 +179,25 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
             {
                 case AgentRunOutcome.Completed when stillExists:
                     _store.AddMessage(conversation.Id, "assistant",
-                        finalText.Length > 0 ? finalText : "DeepSeek 返回了空回复。", "deepseek");
+                        finalText.Length > 0 ? finalText : "DeepSeek 返回了空回复。", "deepseek",
+                        ReasoningSnapshot(), SnapshotToolCalls());
                     break;
                 case AgentRunOutcome.Cancelled when stillExists:
-                    _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local");
+                    _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local",
+                        ReasoningSnapshot(), SnapshotToolCalls());
                     break;
                 case AgentRunOutcome.Failed:
                     _bus.Notify("对话失败：" + FirstLine(result.Error?.Message ?? "未知错误"), error: true);
                     break;
                 case AgentRunOutcome.MaxStepsReached when stillExists:
                     _store.AddMessage(conversation.Id, "assistant",
-                        finalText.Length > 0 ? finalText : $"已达到最大步数（{result.Steps} 步），本轮已暂停。", "deepseek");
+                        finalText.Length > 0 ? finalText : $"已达到最大步数（{result.Steps} 步），本轮已暂停。",
+                        "deepseek", ReasoningSnapshot(), SnapshotToolCalls());
                     break;
                 case AgentRunOutcome.Paused when stillExists:
                     _store.AddMessage(conversation.Id, "assistant",
-                        finalText.Length > 0 ? finalText : "Agent 已暂停。", "deepseek");
+                        finalText.Length > 0 ? finalText : "Agent 已暂停。", "deepseek",
+                        ReasoningSnapshot(), SnapshotToolCalls());
                     break;
             }
         }
@@ -197,7 +205,8 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         {
             if (_store.Data.Conversations.Any(c => c.Id == conversation.Id))
             {
-                _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local");
+                _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local",
+                    ReasoningSnapshot(), SnapshotToolCalls());
             }
         }
         catch (Exception exception)
@@ -212,6 +221,8 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
             _pendingAssistant = null;
             _replyConversationId = null;
             _streamingContent = "";
+            _streamingReasoning = "";
+            _reasoningNeedsSeparator = false;
             _replyCancellation?.Dispose();
             _replyCancellation = null;
             StatusText = "";
@@ -337,6 +348,19 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         {
             _streamingStep = chunk.Step;
             _streamingContent = "";
+            _reasoningNeedsSeparator = _streamingReasoning.Length > 0;
+        }
+
+        if (!string.IsNullOrEmpty(chunk.ReasoningContent) && _pendingAssistant is not null)
+        {
+            if (_reasoningNeedsSeparator)
+            {
+                _streamingReasoning += "\n\n";
+                _reasoningNeedsSeparator = false;
+            }
+
+            _streamingReasoning += chunk.ReasoningContent;
+            _pendingAssistant.Reasoning = _streamingReasoning;
         }
 
         if (!string.IsNullOrEmpty(chunk.Content) && _pendingAssistant is not null)
@@ -348,33 +372,122 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
 
     private async ValueTask HandleEventAsync(AgentEvent agentEvent)
     {
-        var activity = agentEvent.Kind switch
-        {
-            AgentEventKind.RunStarted => "Agent 正在启动…",
-            AgentEventKind.StepStarted => $"Agent 第 {agentEvent.Step} 步 · 正在思考…",
-            AgentEventKind.ToolCallDecided when agentEvent.ToolCall is not null =>
-                $"工具 {agentEvent.ToolCall.Name} · {agentEvent.Decision?.Kind}",
-            AgentEventKind.ToolCallCompleted when agentEvent.ToolCall is not null =>
-                $"工具 {agentEvent.ToolCall.Name} 已完成",
-            AgentEventKind.RunCompleted => "回复完成",
-            AgentEventKind.RunFailed => "Agent 运行失败",
-            AgentEventKind.RunCancelled => "已停止",
-            _ => null
-        };
-        if (activity is null)
-        {
-            return;
-        }
-
         if (Dispatcher.UIThread.CheckAccess())
         {
-            SetActivity(activity);
+            HandleAgentEvent(agentEvent);
         }
         else
         {
-            await Dispatcher.UIThread.InvokeAsync(() => SetActivity(activity));
+            await Dispatcher.UIThread.InvokeAsync(() => HandleAgentEvent(agentEvent));
         }
     }
+
+    private void HandleAgentEvent(AgentEvent agentEvent)
+    {
+        switch (agentEvent.Kind)
+        {
+            case AgentEventKind.ToolCallDecided when agentEvent.ToolCall is not null:
+                var decided = GetOrAddToolCall(agentEvent.ToolCall);
+                if (decided is null)
+                {
+                    return;
+                }
+
+                decided.Arguments = agentEvent.ToolCall.Arguments;
+                switch (agentEvent.Decision?.Kind)
+                {
+                    case ToolDecisionKind.Deny:
+                        decided.Status = "denied";
+                        break;
+                    case ToolDecisionKind.ExternalResult:
+                        decided.Result = agentEvent.Decision.Content;
+                        decided.Status = "completed";
+                        break;
+                    default:
+                        decided.Status = "running";
+                        break;
+                }
+
+                SetActivity($"工具 {agentEvent.ToolCall.Name} · {DecisionLabel(agentEvent.Decision?.Kind)}");
+                break;
+            case AgentEventKind.ToolCallCompleted when agentEvent.ToolCall is not null:
+                var completed = GetOrAddToolCall(agentEvent.ToolCall);
+                if (completed is null)
+                {
+                    return;
+                }
+
+                completed.Arguments = agentEvent.ToolCall.Arguments;
+                if (completed.Status != "denied")
+                {
+                    completed.Status = "completed";
+                }
+
+                completed.Result = agentEvent.ToolResult?.Content;
+                SetActivity($"工具 {agentEvent.ToolCall.Name} 已完成");
+                break;
+            case AgentEventKind.ToolCallCancelled when agentEvent.ToolCall is not null:
+                var cancelled = GetOrAddToolCall(agentEvent.ToolCall);
+                if (cancelled is null)
+                {
+                    return;
+                }
+
+                cancelled.Arguments = agentEvent.ToolCall.Arguments;
+                cancelled.Result = agentEvent.ToolResult?.Content;
+                cancelled.Status = "cancelled";
+                SetActivity($"工具 {agentEvent.ToolCall.Name} 已取消");
+                break;
+            case AgentEventKind.RunStarted:
+                SetActivity("Agent 正在启动…");
+                break;
+            case AgentEventKind.StepStarted:
+                SetActivity($"Agent 第 {agentEvent.Step} 步 · 正在思考…");
+                break;
+            case AgentEventKind.RunCompleted:
+                SetActivity("回复完成");
+                break;
+            case AgentEventKind.RunFailed:
+                SetActivity("Agent 运行失败");
+                break;
+            case AgentEventKind.RunCancelled:
+                SetActivity("已停止");
+                break;
+            case AgentEventKind.RunPaused:
+                SetActivity("Agent 已暂停");
+                break;
+        }
+    }
+
+    private ToolCallViewModel? GetOrAddToolCall(AgentToolCall call)
+    {
+        if (_pendingAssistant is null)
+        {
+            return null;
+        }
+
+        var viewModel = _pendingAssistant.ToolCalls.FirstOrDefault(item => item.Id == call.Id);
+        if (viewModel is null)
+        {
+            viewModel = new ToolCallViewModel(call.Id, call.Name, call.Arguments);
+            _pendingAssistant.ToolCalls.Add(viewModel);
+        }
+
+        return viewModel;
+    }
+
+    private static string DecisionLabel(ToolDecisionKind? kind) => kind switch
+    {
+        ToolDecisionKind.Run => "运行",
+        ToolDecisionKind.Deny => "拒绝",
+        ToolDecisionKind.ExternalResult => "外部结果",
+        _ => "处理中"
+    };
+
+    private string ReasoningSnapshot() => _streamingReasoning.Trim();
+
+    private IReadOnlyList<ChatToolCall> SnapshotToolCalls() =>
+        _pendingAssistant?.ToolCalls.Select(call => call.ToModel()).ToArray() ?? [];
 
     private void SetActivity(string text)
     {

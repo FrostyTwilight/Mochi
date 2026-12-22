@@ -87,6 +87,7 @@ internal sealed class FakeAgentModelServer : IAsyncDisposable
     private static string ToolCallStartChunk() => Chunk(new Dictionary<string, object?>
     {
         ["role"] = "assistant",
+        ["reasoning_content"] = "先读取工作区里的 note.txt，再回答。",
         ["tool_calls"] = new[]
         {
             new Dictionary<string, object?>
@@ -106,6 +107,7 @@ internal sealed class FakeAgentModelServer : IAsyncDisposable
     private static string TextStartChunk() => Chunk(new Dictionary<string, object?>
     {
         ["role"] = "assistant",
+        ["reasoning_content"] = "根据文件内容整理回答。",
         ["content"] = "已读取工作区文件。"
     }, null);
 

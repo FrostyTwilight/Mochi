@@ -48,7 +48,10 @@ public sealed class AgentChatIntegrationTests : IDisposable
 
             var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"),
                 seedOnFirstRun: false);
-            store.SetAgentSettings(workspace, ToolPolicyPreset.Custom, ["read"]);
+            store.UpdateSettings(new WorkbenchSettingsUpdate(
+                workspace, ToolPolicyPreset.Custom, ["read"],
+                AgentThinkingLevel.High, 4, ShowReasoning: true, ShowToolCalls: true,
+                SendWithCtrlEnter: false));
             var conversation = store.CreateConversation("真实 Agent 集成测试");
             var bus = new WorkbenchBus();
             string? toast = null;
@@ -66,9 +69,16 @@ public sealed class AgentChatIntegrationTests : IDisposable
             Assert.Equal("assistant", reply.Role);
             Assert.Equal("deepseek", reply.Origin);
             Assert.Equal("已读取工作区文件。", reply.Content);
+            Assert.Equal("先读取工作区里的 note.txt，再回答。\n\n根据文件内容整理回答。",
+                reply.Reasoning);
+            var recordedToolCall = Assert.Single(reply.ToolCalls);
+            Assert.Equal("read", recordedToolCall.Name);
+            Assert.Equal("completed", recordedToolCall.Status);
+            Assert.Equal("workspace-ok", recordedToolCall.Result);
 
             var bodies = server.RequestBodies;
             Assert.Equal(2, bodies.Length);
+            Assert.Contains("\"reasoning_effort\":\"high\"", bodies[0]);
             using (var first = JsonDocument.Parse(bodies[0]))
             {
                 var tools = first.RootElement.GetProperty("tools").EnumerateArray()

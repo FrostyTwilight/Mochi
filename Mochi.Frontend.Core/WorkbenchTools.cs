@@ -8,6 +8,14 @@ public enum ToolPolicyPreset
     Custom
 }
 
+public enum AgentThinkingLevel
+{
+    Low,
+    High,
+    Max,
+    None
+}
+
 public sealed record WorkbenchToolInfo(string Name, string Title, string Description);
 
 /// <summary>
@@ -54,6 +62,24 @@ public static class WorkbenchTools
         ToolPolicyPreset.FullAccess => "完整工具",
         ToolPolicyPreset.Custom => "自定义",
         _ => throw new ArgumentOutOfRangeException(nameof(policy))
+    };
+
+    public static string DisplayName(AgentThinkingLevel level) => level switch
+    {
+        AgentThinkingLevel.Low => "低",
+        AgentThinkingLevel.High => "高",
+        AgentThinkingLevel.Max => "最高",
+        AgentThinkingLevel.None => "关闭",
+        _ => throw new ArgumentOutOfRangeException(nameof(level))
+    };
+
+    public static string ThinkingValue(AgentThinkingLevel level) => level switch
+    {
+        AgentThinkingLevel.Low => "low",
+        AgentThinkingLevel.High => "high",
+        AgentThinkingLevel.Max => "max",
+        AgentThinkingLevel.None => "none",
+        _ => throw new ArgumentOutOfRangeException(nameof(level))
     };
 
     private static IReadOnlyList<string> ResolveCustom(IReadOnlyList<string> allowedTools)

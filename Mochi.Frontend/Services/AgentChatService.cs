@@ -68,8 +68,8 @@ public sealed class AgentChatService : IAgentChatService, IAsyncDisposable
                 {
                     Instructions = instructions,
                     AllowedTools = allowedTools,
-                    Thinking = "low",
-                    MaxSteps = 16
+                    Thinking = WorkbenchTools.ThinkingValue(settings.Thinking),
+                    MaxSteps = settings.AgentMaxSteps
                 },
                 ToolPolicy = DenyUnlistedToolPolicy.Instance,
                 Observer = observer,

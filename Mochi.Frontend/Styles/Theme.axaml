@@ -327,6 +327,8 @@
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="18" />
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
@@ -488,6 +490,13 @@
         <Setter Property="BorderBrush" Value="{DynamicResource UserBubbleBorderBrush}" />
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="MaxWidth" Value="720" />
+    </Style>
+    <Style Selector="Border.toolCall">
+        <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="10,8" />
     </Style>
     <Style Selector="Border.toast">
         <Setter Property="Background" Value="{DynamicResource ToastBrush}" />

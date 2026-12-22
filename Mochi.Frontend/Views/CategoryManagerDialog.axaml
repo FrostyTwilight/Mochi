@@ -23,9 +23,15 @@
                 </StackPanel>
                 <Button Grid.Column="1"
                         Classes="ghost close"
-                        Content="×"
                         VerticalAlignment="Top"
-                        Click="OnCloseClick" />
+                        Click="OnCloseClick"
+                        ToolTip.Tip="关闭"
+                        AutomationProperties.Name="关闭">
+                    <PathIcon Width="12"
+                              Height="12"
+                              Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                              Foreground="{Binding $parent[Button].Foreground}" />
+                </Button>
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBox x:Name="NewCategoryField"

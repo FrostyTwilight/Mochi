@@ -173,8 +173,28 @@ public sealed class AvaloniaUiTests : IDisposable
             {
                 var runId = Guid.NewGuid();
                 var backendSessionId = sessionId ?? "backend-session-1";
+                var toolCall = new AgentToolCall("call-1", "read", """{"path":"note.txt"}""");
+                await observer.OnEventAsync(new AgentEvent
+                {
+                    Kind = AgentEventKind.ToolCallDecided,
+                    RunId = runId,
+                    SessionId = backendSessionId,
+                    Step = 1,
+                    ToolCall = toolCall,
+                    Decision = ToolDecision.Run
+                });
                 await onChunk(Chunk(runId, backendSessionId, "**你好**"), cancellationToken);
+                await onChunk(Chunk(runId, backendSessionId, "", "先读取 note.txt。"), cancellationToken);
                 await gate.Task.WaitAsync(cancellationToken);
+                await observer.OnEventAsync(new AgentEvent
+                {
+                    Kind = AgentEventKind.ToolCallCompleted,
+                    RunId = runId,
+                    SessionId = backendSessionId,
+                    Step = 1,
+                    ToolCall = toolCall,
+                    ToolResult = new AgentToolResult("call-1", "note content", 1)
+                });
                 await onChunk(Chunk(runId, backendSessionId, "，世界"), cancellationToken);
                 return new AgentRunResult
                 {
@@ -193,6 +213,11 @@ public sealed class AvaloniaUiTests : IDisposable
         Assert.True(chat.IsReplying);
         Assert.Equal(2, chat.Messages.Count);
         Assert.Equal("**你好**", chat.Messages[1].Content);
+        Assert.Equal("先读取 note.txt。", chat.Messages[1].Reasoning);
+        Assert.True(chat.Messages[1].IsReasoningVisible);
+        var pendingToolCall = Assert.Single(chat.Messages[1].ToolCalls);
+        Assert.Equal("read", pendingToolCall.Name);
+        Assert.Equal("running", pendingToolCall.Status);
         gate.SetResult();
         await send;
 
@@ -201,6 +226,10 @@ public sealed class AvaloniaUiTests : IDisposable
         Assert.Equal(2, store.FindConversation(conversation.Id).Messages.Count);
         Assert.Equal("**你好**，世界", store.FindConversation(conversation.Id).Messages[^1].Content);
         Assert.Equal("deepseek", store.FindConversation(conversation.Id).Messages[^1].Origin);
+        Assert.Equal("先读取 note.txt。", store.FindConversation(conversation.Id).Messages[^1].Reasoning);
+        var storedToolCall = Assert.Single(store.FindConversation(conversation.Id).Messages[^1].ToolCalls);
+        Assert.Equal("completed", storedToolCall.Status);
+        Assert.Equal("note content", storedToolCall.Result);
     }
 
     [AvaloniaFact]
@@ -354,6 +383,22 @@ public sealed class AvaloniaUiTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.True(shell.IsEnabled);
             shell.IsSelected = false;
+
+            var thinking = dialog.FindControl<ComboBox>("ThinkingCombo");
+            var maxSteps = dialog.FindControl<NumericUpDown>("MaxStepsInput");
+            var showReasoning = dialog.FindControl<CheckBox>("ShowReasoningCheck");
+            var showToolCalls = dialog.FindControl<CheckBox>("ShowToolCallsCheck");
+            var ctrlEnter = dialog.FindControl<CheckBox>("CtrlEnterCheck");
+            Assert.NotNull(thinking);
+            Assert.NotNull(maxSteps);
+            Assert.NotNull(showReasoning);
+            Assert.NotNull(showToolCalls);
+            Assert.NotNull(ctrlEnter);
+            thinking.SelectedIndex = (int)AgentThinkingLevel.High;
+            maxSteps.Value = 27;
+            showReasoning.IsChecked = false;
+            showToolCalls.IsChecked = false;
+            ctrlEnter.IsChecked = true;
             SaveScreenshot(dialog, "settings-dialog-custom.png");
 
             var save = dialog.FindControl<Button>("SaveButton");
@@ -365,6 +410,11 @@ public sealed class AvaloniaUiTests : IDisposable
             Assert.Equal(ToolPolicyPreset.Custom, store.Data.Settings.ToolPolicy);
             Assert.DoesNotContain("shell", store.Data.Settings.CustomAllowedTools);
             Assert.Contains("read", store.Data.Settings.CustomAllowedTools);
+            Assert.Equal(AgentThinkingLevel.High, store.Data.Settings.Thinking);
+            Assert.Equal(27, store.Data.Settings.AgentMaxSteps);
+            Assert.False(store.Data.Settings.ShowReasoning);
+            Assert.False(store.Data.Settings.ShowToolCalls);
+            Assert.True(store.Data.Settings.SendWithCtrlEnter);
         }
         finally
         {
@@ -412,6 +462,55 @@ public sealed class AvaloniaUiTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public void ChatView_ShowsReasoningAndToolCalls()
+    {
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var workspace = Path.Combine(_directory, "chat-workspace");
+        Directory.CreateDirectory(workspace);
+        store.UpdateSettings(new WorkbenchSettingsUpdate(
+            workspace, ToolPolicyPreset.Custom, ["read"], AgentThinkingLevel.High, 8,
+            ShowReasoning: true, ShowToolCalls: true, SendWithCtrlEnter: false));
+        var conversation = store.CreateConversation("思维链展示");
+        store.AddMessage(conversation.Id, "user", "读取工作区里的 note.txt。", "local");
+        store.AddMessage(conversation.Id, "assistant", "已读取工作区文件。", "deepseek",
+            "先读取工作区里的 note.txt，再根据内容回答。",
+            [new ChatToolCall
+            {
+                Id = "call-read",
+                Name = "read",
+                Arguments = """{"path":"note.txt"}""",
+                Status = "completed",
+                Result = "workspace-ok"
+            }]);
+        var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
+        window.Show();
+        try
+        {
+            var row = window.ViewModel.Conversations.Single(item => item.Id == conversation.Id);
+            row.OpenCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var assistant = window.ViewModel.Chat.Messages[1];
+            Assert.True(assistant.IsReasoningVisible);
+            Assert.True(assistant.IsToolCallsVisible);
+            Assert.Equal("先读取工作区里的 note.txt，再根据内容回答。", assistant.Reasoning);
+            Assert.Equal("completed", Assert.Single(assistant.ToolCalls).Status);
+            SaveScreenshot(window, "chat-reasoning-tools.png");
+
+            var hidden = new MessageViewModel(
+                store.FindConversation(conversation.Id).Messages[^1],
+                new WorkbenchSettings { ShowReasoning = false, ShowToolCalls = false });
+            Assert.False(hidden.IsReasoningVisible);
+            Assert.False(hidden.IsToolCallsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
     private static ChatViewModel CreateChat(WorkbenchStore store, WorkbenchBus bus, IAgentChatService chatService)
     {
         var owner = new Window();
@@ -430,8 +529,8 @@ public sealed class AvaloniaUiTests : IDisposable
         window.CaptureRenderedFrame()?.Save(Path.Combine(directory, fileName), new PngBitmapEncoderOptions());
     }
 
-    private static AgentChunk Chunk(Guid runId, string sessionId, string content) =>
-        new(runId, sessionId, 1, 1, 0, content, null, null, 0);
+    private static AgentChunk Chunk(Guid runId, string sessionId, string content, string? reasoning = null) =>
+        new(runId, sessionId, 1, 1, 0, content, reasoning, null, 0);
 
     private sealed class FakeAgentChatService : IAgentChatService
     {
