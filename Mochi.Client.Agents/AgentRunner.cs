@@ -108,7 +108,8 @@ namespace Mochi.Client.Agents
                     RunId = runId,
                     SessionId = sessionId
                 });
-                await ConfigureToolsAsync(driver, allowedTools, cancellationToken);
+                await ConfigureToolsAsync(driver, request, allowedTools,
+                    cancellationToken);
                 if (isNewSession &&
                     !string.IsNullOrWhiteSpace(request.Profile.Instructions))
                 {
@@ -149,7 +150,7 @@ namespace Mochi.Client.Agents
                         case AgentStepOutcome.Continuing:
                             continue;
                         case AgentStepOutcome.WaitingForTools:
-                            await DenyPendingAsync(driver, request,
+                            await ProcessPendingToolCallsAsync(driver, request,
                                 result.PendingToolCalls, runId, sessionId, step,
                                 cancellationToken);
                             continue;
@@ -206,7 +207,8 @@ namespace Mochi.Client.Agents
         }
 
         private static async Task ConfigureToolsAsync(SessionDriver driver,
-            HashSet<string> allowedTools, CancellationToken cancellationToken)
+            AgentRunRequest request, HashSet<string> allowedTools,
+            CancellationToken cancellationToken)
         {
             var tools = await driver.SendAsync<ToolStatus[]>(
                 "GetTools", cancellationToken);
@@ -214,10 +216,19 @@ namespace Mochi.Client.Agents
                 .Where(tool => tool.IsEnabled && !allowedTools.Contains(tool.Name))
                 .Select(tool => tool.Name)
                 .ToArray();
+            var toEnable = allowedTools
+                .Where(name => tools.All(tool =>
+                    tool.Name != name || !tool.IsEnabled))
+                .ToArray();
             if (toDisable.Length != 0)
             {
                 await driver.SendAsync<string[]>(
                     "DisableTool", toDisable, cancellationToken);
+            }
+            if (toEnable.Length != 0)
+            {
+                await driver.SendAsync<string[]>(
+                    "EnableTool", toEnable, cancellationToken);
             }
 
             var defaults = new AgentToolDefaults
@@ -364,46 +375,106 @@ namespace Mochi.Client.Agents
             }
         }
 
-        private static async Task DenyPendingAsync(SessionDriver driver,
-            AgentRunRequest request, Message[] pending, Guid runId,
-            string sessionId, int step, CancellationToken cancellationToken)
+        private static async Task ProcessPendingToolCallsAsync(
+            SessionDriver driver, AgentRunRequest request,
+            Message[] pending, Guid runId, string sessionId, int step,
+            CancellationToken cancellationToken)
         {
-            if (pending.Length == 0)
-            {
-                return;
-            }
             foreach (var message in pending)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                var call = ToToolCall(message);
+                ToolDecision decision;
+                if (request.ToolPolicy is null)
+                {
+                    decision = ToolDecision.Deny;
+                }
+                else
+                {
+                    decision = await request.ToolPolicy.DecideAsync(
+                        call,
+                        new AgentToolCallContext(runId, sessionId, step),
+                        cancellationToken)
+                        ?? throw new InvalidOperationException(
+                            "The tool policy returned no decision.");
+                }
                 await EmitAsync(request.Observer, new AgentEvent
                 {
                     Kind = AgentEventKind.ToolCallDecided,
                     RunId = runId,
                     SessionId = sessionId,
                     Step = step,
-                    ToolCall = ToToolCall(message),
-                    Decision = ToolDecision.Deny
+                    ToolCall = call,
+                    Decision = decision
+                });
+                cancellationToken.ThrowIfCancellationRequested();
+
+                AgentToolResult result;
+                switch (decision.Kind)
+                {
+                    case ToolDecisionKind.Run:
+                        result = await RunToolcallAsync(
+                            driver, call, request, runId, sessionId, step,
+                            cancellationToken);
+                        break;
+                    case ToolDecisionKind.Deny:
+                        var denyResults = await driver.SendAsync<Message[]>(
+                            "DenyToolcall", [call.Id], cancellationToken);
+                        result = ToToolResult(denyResults.Single());
+                        break;
+                    case ToolDecisionKind.ExternalResult:
+                        var content = decision.Content
+                            ?? throw new InvalidOperationException(
+                                "An external tool result requires content.");
+                        var resultId = await driver.SendAsync<long>(
+                            "AddToolcallResultMessage",
+                            [call.Id, content], cancellationToken);
+                        result = new AgentToolResult(call.Id, content, resultId);
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unsupported tool decision '{decision.Kind}'.");
+                }
+                await DrainBackendEventsAsync(driver, request, runId, sessionId,
+                    step, cancellationToken);
+
+                await EmitAsync(request.Observer, new AgentEvent
+                {
+                    Kind = AgentEventKind.ToolCallCompleted,
+                    RunId = runId,
+                    SessionId = sessionId,
+                    Step = step,
+                    ToolCall = call,
+                    ToolResult = result
                 });
             }
-            var ids = pending.Select(message => message.ToolCallId!).ToArray();
-            var results = await driver.SendAsync<Message[]>(
-                "DenyToolcall", ids, cancellationToken);
-            await DrainBackendEventsAsync(driver, request, runId, sessionId,
-                step, cancellationToken);
-            var resultsById = results.ToDictionary(
-                result => result.ToolCallId!, StringComparer.Ordinal);
-            foreach (var message in pending)
+        }
+
+        private static async Task<AgentToolResult> RunToolcallAsync(
+            SessionDriver driver, AgentToolCall call, AgentRunRequest request,
+            Guid runId, string sessionId, int step,
+            CancellationToken cancellationToken)
+        {
+            var requestId = (await driver.SendAsync<string[]>(
+                "RunToolcall", [call.Id], cancellationToken)).Single();
+            while (true)
             {
-                if (resultsById.TryGetValue(message.ToolCallId!, out var result))
+                var ev = await driver.Events.ReadAsync(cancellationToken);
+                await HandleBackendEventAsync(ev, request, runId, sessionId,
+                    step, cancellationToken);
+                if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
+                    ev.RequestId == requestId &&
+                    ev.Message is { Kind: Message.MessageKind.ToolcallResult } message)
                 {
-                    await EmitAsync(request.Observer, new AgentEvent
-                    {
-                        Kind = AgentEventKind.ToolCallCompleted,
-                        RunId = runId,
-                        SessionId = sessionId,
-                        Step = step,
-                        ToolCall = ToToolCall(message),
-                        ToolResult = ToToolResult(result)
-                    });
+                    return ToToolResult(message);
+                }
+                if (ev.Kind == GlobalEvent.EventKind.ToolcallRunFailed &&
+                    ev.RequestId == requestId)
+                {
+                    throw ev.Error is null
+                        ? new InvalidOperationException(
+                            "The backend reported a tool call failure without details.")
+                        : new BackendCommandException(ev.Error);
                 }
             }
         }

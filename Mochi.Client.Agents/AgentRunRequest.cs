@@ -19,6 +19,12 @@ namespace Mochi.Client.Agents
         public required string Prompt { get; init; }
         public required AgentProfile Profile { get; init; }
 
+        /// <summary>
+        /// Decides tool calls that the backend could not handle automatically.
+        /// When null, those remaining calls are denied.
+        /// </summary>
+        public IToolPolicy? ToolPolicy { get; init; }
+
         public IAgentObserver? Observer { get; init; }
 
         /// <summary>

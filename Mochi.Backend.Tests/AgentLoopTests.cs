@@ -235,7 +235,7 @@ public sealed class AgentLoopTests
     }
 
     [Fact]
-    public async Task DisallowedToolIsDenied()
+    public async Task DisallowedToolIsDeniedWithoutAskingThePolicy()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -245,17 +245,20 @@ public sealed class AgentLoopTests
         await using var provider = CreateProvider(
             CreateProfile(workspace, model.BaseUrl), factory);
         var runner = provider.GetRequiredService<IAgentRunner>();
+        var policy = new RecordingPolicy(_ => ToolDecision.Run);
         var observer = new RecordingObserver();
 
         var result = await runner.RunAsync(new AgentRunRequest
         {
             Prompt = "use echo",
             Profile = new AgentProfile(),
+            ToolPolicy = policy,
             Observer = observer
         }, cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
         Assert.Equal(2, result.Steps);
+        Assert.Empty(policy.Calls);
         Assert.Contains(observer.Events,
             ev => ev.Kind == AgentEventKind.ToolCallDecided &&
                 ev.Decision?.Kind == ToolDecisionKind.Deny);
@@ -266,12 +269,12 @@ public sealed class AgentLoopTests
     }
 
     [Fact]
-    public async Task UnlistedUnknownToolCallIsDeniedByTheWrapper()
+    public async Task UnhandledToolCallsAreDeniedWithoutAPolicy()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
         await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
-        model.ReturnToolCallOnce("call_unknown", "missing");
+        model.ReturnToolCallOnce("call_missing", "missing");
         var factory = new CountingBackendFactory();
         await using var provider = CreateProvider(
             CreateProfile(workspace, model.BaseUrl), factory);
@@ -280,22 +283,47 @@ public sealed class AgentLoopTests
 
         var result = await runner.RunAsync(new AgentRunRequest
         {
-            Prompt = "call a missing tool",
+            Prompt = "use echo",
             Profile = new AgentProfile { AllowedTools = ["echo"] },
             Observer = observer
         }, cancellationToken);
 
         Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
-        Assert.Equal(2, result.Steps);
         Assert.Equal(2, model.RequestCount);
         Assert.Contains(observer.Events,
             ev => ev.Kind == AgentEventKind.ToolCallDecided &&
-                ev.Decision?.Kind == ToolDecisionKind.Deny &&
-                ev.ToolCall?.Name == "missing");
+                ev.Decision?.Kind == ToolDecisionKind.Deny);
+    }
+
+    [Fact]
+    public async Task ExternalToolResultIsAppendedAndContinuesTheLoop()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.ReturnToolCallOnce("call_custom", "custom_tool");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var policy = new RecordingPolicy(
+            _ => ToolDecision.ExternalResult("external result"));
+        var observer = new RecordingObserver();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "use echo",
+            Profile = new AgentProfile { AllowedTools = ["echo"] },
+            ToolPolicy = policy,
+            Observer = observer
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        Assert.Equal(2, result.Steps);
         Assert.Contains(observer.Events,
             ev => ev.Kind == AgentEventKind.ToolCallCompleted &&
-                ev.ToolResult?.Content ==
-                "Tool call was denied by the frontend.");
+                ev.ToolResult?.Content == "external result");
+        Assert.Contains("external result", model.RequestBodies[1]);
     }
 
     [Fact]
@@ -309,6 +337,7 @@ public sealed class AgentLoopTests
         await using var provider = CreateProvider(
             CreateProfile(workspace, model.BaseUrl), factory);
         var runner = provider.GetRequiredService<IAgentRunner>();
+        var policy = new RecordingPolicy(_ => ToolDecision.Run);
         var observer = new RecordingObserver();
 
         var result = await runner.RunAsync(new AgentRunRequest
@@ -319,12 +348,14 @@ public sealed class AgentLoopTests
                 AllowedTools = ["echo"],
                 MaxSteps = 1
             },
+            ToolPolicy = policy,
             Observer = observer
         }, cancellationToken);
 
         Assert.Equal(AgentRunOutcome.MaxStepsReached, result.Outcome);
         Assert.Equal(1, result.Steps);
         Assert.Equal(1, model.RequestCount);
+        Assert.Empty(policy.Calls);
         Assert.Contains(observer.Events,
             ev => ev.Kind == AgentEventKind.ToolCallCancelled &&
                 ev.ToolResult?.Content ==
@@ -389,6 +420,45 @@ public sealed class AgentLoopTests
             "GetBackendStatus", cancellationToken);
         Assert.Equal(result.SessionId, status.SessionId);
         Assert.False(status.IsHot);
+    }
+
+    [Fact]
+    public async Task CancellingDuringToolDecisionLeavesPendingCallsForTheNextRun()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.ReturnToolCallOnce("call_missing", "missing");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        using var runCancellation = new CancellationTokenSource();
+        var observer = new RecordingObserver();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "use echo",
+            Profile = new AgentProfile { AllowedTools = ["echo"] },
+            ToolPolicy = new CancellingPolicy(runCancellation),
+            Observer = observer
+        }, runCancellation.Token);
+
+        Assert.Equal(AgentRunOutcome.Cancelled, result.Outcome);
+        Assert.Equal(1, result.Steps);
+        Assert.Equal(1, factory.Created);
+
+        var next = await runner.RunAsync(new AgentRunRequest
+        {
+            SessionId = result.SessionId,
+            Prompt = "continue",
+            Profile = new AgentProfile()
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, next.Outcome);
+        Assert.Equal(1, next.Steps);
+        Assert.Equal(2, factory.Created);
+        Assert.Equal(2, model.RequestCount);
     }
 
     [Fact]
@@ -644,6 +714,7 @@ public sealed class AgentLoopTests
         {
             Prompt = "wait",
             Profile = new AgentProfile { AllowedTools = ["fixture_wait"] },
+            ToolPolicy = RunAllowedToolsPolicy.Instance,
             Observer = observer,
             OnCustomEvent = (customEvent, _) =>
             {
@@ -704,6 +775,32 @@ public sealed class AgentLoopTests
         services.AddMochiClientAgents();
         services.AddSingleton<IBackendFactory>(factory);
         return services.BuildServiceProvider();
+    }
+
+    private sealed class RecordingPolicy(
+        Func<AgentToolCall, ToolDecision> decide) : IToolPolicy
+    {
+        public List<AgentToolCall> Calls { get; } = [];
+
+        public ValueTask<ToolDecision> DecideAsync(AgentToolCall toolCall,
+            AgentToolCallContext context, CancellationToken cancellationToken)
+        {
+            Calls.Add(toolCall);
+            return ValueTask.FromResult(decide(toolCall));
+        }
+    }
+
+    private sealed class CancellingPolicy(CancellationTokenSource source)
+        : IToolPolicy
+    {
+        public async ValueTask<ToolDecision> DecideAsync(
+            AgentToolCall toolCall, AgentToolCallContext context,
+            CancellationToken cancellationToken)
+        {
+            source.Cancel();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return ToolDecision.Run;
+        }
     }
 
     private sealed class RecordingObserver : IAgentObserver

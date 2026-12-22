@@ -112,4 +112,4 @@ Backend 目前已经保证同一时刻至多加载一个会话：`OpenSession` �
 
 `BackendController` 目前只管理单个 Backend 进程，不能重新启动；CLI 使用 Session 运行时管理 Backend 生命周期。Client 侧的 Session 运行时实现了上面的 Backend 池、会话绑定、冷热选择和事件路由，并通过 session driver 保证同一 Session 只有一个命令发送者。运行时通过 `AddMochiClientSessions` 注册，详见 [Client Session 运行时](client.md)。
 
-Agent loop 的步进状态位于 Backend 的 Session 作用域，通过 `StepAgent` 命令一次推进一个模型帧并自动处理工具调用。`Mochi.Client.Agents` 的 `AgentRunner` 是薄封装：把工具名单映射为 Backend 的默认工具名单、反复调用 `StepAgent`、拒绝未列入允许列表的待处理调用，并转发 Client 侧事件。每个 Session 同时只允许一个运行，运行关联只在 Client 内使用 `RunId`，不进入协议；取消会硬停 Backend。详见 [Agent loop](agents.md)。
+Agent loop 的步进状态位于 Backend 的 Session 作用域，通过 `StepAgent` 命令一次推进一个模型帧并自动处理工具调用。`Mochi.Client.Agents` 的 `AgentRunner` 是薄封装：把工具名单映射为 Backend 的默认工具名单、反复调用 `StepAgent`，并把无法自动处理的调用交给可选的 `IToolPolicy`，再通过 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 执行，然后转发 Client 侧事件。每个 Session 同时只允许一个运行，运行关联只在 Client 内使用 `RunId`，不进入协议；取消会硬停 Backend。详见 [Agent loop](agents.md)。
