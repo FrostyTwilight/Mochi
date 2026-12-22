@@ -1,6 +1,7 @@
+using Mochi.Backend.Commands;
 using Mochi.Backend.Services.Tools;
 
-namespace Mochi.Backend.Commands
+namespace Mochi.Backend.Commands.Tools
 {
     [Command("GetTools")]
     internal sealed class GetToolsCommand(

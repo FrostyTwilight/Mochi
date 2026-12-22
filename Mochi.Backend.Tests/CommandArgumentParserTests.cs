@@ -1,5 +1,6 @@
 using DeepSeek.Chat;
 using Mochi.Backend.Commands;
+using Mochi.Backend.Commands.Host;
 using Mochi.Backend.Commands.Sessions;
 using Mochi.Protocol.Sessions;
 using System.Text.Json;

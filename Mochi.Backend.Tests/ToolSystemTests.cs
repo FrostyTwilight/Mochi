@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Mochi.Backend.Abstractions;
 using Mochi.Backend.Commands;
+using Mochi.Backend.Commands.Tools;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;

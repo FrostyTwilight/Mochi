@@ -1,6 +1,7 @@
+using Mochi.Backend.Commands;
 using Mochi.Backend.Services;
 
-namespace Mochi.Backend.Commands
+namespace Mochi.Backend.Commands.Host
 {
     [Command("GetCommands")]
     internal class GetCommandsCommand(

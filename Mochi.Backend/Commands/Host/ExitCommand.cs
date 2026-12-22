@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Hosting;
+using Mochi.Backend.Commands;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Mochi.Backend.Commands
+namespace Mochi.Backend.Commands.Host
 {
     [Command("Exit")]
     internal class ExitCommand(

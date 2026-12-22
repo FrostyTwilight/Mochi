@@ -42,6 +42,13 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 
 `AddUserText`、`AddSystemText`、`AddAssistantText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
+Backend 命令类型按目录和命名空间分层：`Mochi.Backend.Commands` 放置
+`CommandBase`、`CommandAttribute` 和参数解析器等命令基础设施；`.Host` 放置
+`Exit`、`GetCommands`、`GetBackendStatus`、`TemporaryChat` 等 Backend 进程级
+命令；`.Tools` 放置 `EnableTool`、`DisableTool`、`GetTools`；`.Sessions` 放置
+其余依赖 Session 作用域的命令（包括会话、消息、对话帧和 Agent 命令）。命令通过
+程序集内带 `CommandAttribute` 的类型发现，不依赖命名空间。
+
 几个判定细节：
 
 - Backend 收到对话命令就立即把自己标为 hot，不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
