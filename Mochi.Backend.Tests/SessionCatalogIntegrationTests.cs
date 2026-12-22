@@ -192,6 +192,9 @@ public sealed class SessionCatalogIntegrationTests
 
         Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
             .GetProperty("ok").GetInt32());
+        await WaitForAsync(async () => (await GetMessagesAsync(backend)).Any(message =>
+            message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.ToolcallResult), cancellationToken);
         var toolResult = Assert.Single(await GetMessagesAsync(backend), message =>
             message.GetProperty("Kind").GetInt32() ==
                 (int)Message.MessageKind.ToolcallResult);
@@ -236,6 +239,9 @@ public sealed class SessionCatalogIntegrationTests
 
         Assert.Equal(1, (await backend.SendAsync("RunToolcall", storedToolcallId))
             .GetProperty("ok").GetInt32());
+        await WaitForAsync(async () => (await GetMessagesAsync(backend)).Any(message =>
+            message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.ToolcallResult), cancellationToken);
         Assert.Equal(1, (await backend.SendAsync("QueueRunFrame"))
             .GetProperty("ok").GetInt32());
         await WaitForFrameFinishedAsync(backend, cancellationToken);

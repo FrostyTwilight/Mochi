@@ -73,8 +73,8 @@ public sealed class ToolcallServiceTests : IDisposable
         var toolcallId = toolcallEvent.Message!.ToolCallId!;
         Assert.Equal(runMessage.ToolCallId, toolcallId);
 
-        var result = Assert.Single((Message[])(await new RunToolcallCommand(tools).Execute(
-            new RunToolcallArgs([toolcallId]), TextWriter.Null, cancellationToken))!);
+        var result = Assert.Single(await tools.RunAsync(
+            [toolcallId], cancellationToken));
         Assert.Equal(Message.MessageKind.ToolcallResult, result.Kind);
         Assert.Equal(toolcallId, result.ToolCallId);
         Assert.Equal("run result", result.Content);
@@ -166,9 +166,8 @@ public sealed class ToolcallServiceTests : IDisposable
                 await AppendToolcallAsync(messages, rawToolCallId));
         }
 
-        var runResults = (Message[])(await new RunToolcallCommand(tools).Execute(
-            new RunToolcallArgs([toolCallIds["run-1"], toolCallIds["run-2"]]),
-            TextWriter.Null, cancellationToken))!;
+        var runResults = await tools.RunAsync(
+            [toolCallIds["run-1"], toolCallIds["run-2"]], cancellationToken);
         Assert.Equal(
             [toolCallIds["run-1"], toolCallIds["run-2"]],
             runResults.Select(x => x.ToolCallId));
@@ -508,6 +507,163 @@ public sealed class ToolcallServiceTests : IDisposable
         Assert.Equal(4, await messages.GetMessagesCountAsync());
     }
 
+    [Fact]
+    public async Task RunToolcallCommandReturnsBeforeToolFinishesAndPublishesItsResult()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = new BlockingTool
+        {
+            OnExecute = async cancellationToken =>
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken);
+                return "finished";
+            }
+        };
+        await using var provider = CreateProvider(blocking);
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>()
+            .SetEnabled([BlockingTool.ToolName], true);
+        var toolCallId = await AppendToolcallAsync(
+            messages, "blocking", BlockingTool.ToolName, "{}");
+        events.Clear();
+
+        var execute = new RunToolcallCommand(tools).Execute(
+            new RunToolcallArgs([toolCallId]), TextWriter.Null, cancellationToken);
+        var requestId = Assert.Single(await execute.WaitAsync(
+            TimeSpan.FromSeconds(5), cancellationToken) as string[]
+            ?? throw new InvalidOperationException(
+                "RunToolcall did not return request IDs."));
+        Assert.True(Guid.TryParseExact(requestId, "N", out _));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        Assert.Equal(1, await messages.GetMessagesCountAsync());
+
+        var duplicate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new RunToolcallCommand(tools).Execute(
+                new RunToolcallArgs([toolCallId]), TextWriter.Null,
+                cancellationToken));
+        Assert.Contains("already being executed", duplicate.Message);
+
+        release.TrySetResult();
+        await WaitForAsync(async () =>
+            (await messages.GetPendingToolcallsAsync()).Count == 0,
+            cancellationToken);
+
+        var result = Assert.Single(
+            await messages.GetMessagesAfterAsync(0), message =>
+                message.Kind == Message.MessageKind.ToolcallResult);
+        Assert.Equal(toolCallId, result.ToolCallId);
+        Assert.Equal("finished", result.Content);
+        Assert.True(events.TryDequeue(out var appended));
+        Assert.Equal(GlobalEvent.EventKind.MessageAppended, appended.Kind);
+        Assert.Equal(result.Id, appended.Message!.Id);
+        Assert.Equal(requestId, appended.RequestId);
+    }
+
+    [Fact]
+    public async Task RunToolcallCommandReturnsOneRequestIdPerToolcallInOrder()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var provider = CreateProvider();
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>().SetEnabled(["echo"], true);
+        var firstId = await AppendToolcallAsync(
+            messages, "first", "echo", """{"text":"one"}""");
+        var secondId = await AppendToolcallAsync(
+            messages, "second", "echo", """{"text":"two"}""");
+        events.Clear();
+
+        var requestIds = (string[])(await new RunToolcallCommand(tools).Execute(
+            new RunToolcallArgs([firstId, secondId]), TextWriter.Null,
+            cancellationToken))!;
+
+        Assert.Equal(2, requestIds.Length);
+        Assert.All(requestIds,
+            requestId => Assert.True(Guid.TryParseExact(requestId, "N", out _)));
+        Assert.NotEqual(requestIds[0], requestIds[1]);
+        await WaitForAsync(async () =>
+            (await messages.GetPendingToolcallsAsync()).Count == 0,
+            cancellationToken);
+        var resultEvents = new List<GlobalEvent>();
+        while (events.TryDequeue(out var ev))
+        {
+            if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
+                ev.Message?.Kind == Message.MessageKind.ToolcallResult)
+            {
+                resultEvents.Add(ev);
+            }
+        }
+        Assert.Equal([firstId, secondId],
+            resultEvents.Select(ev => ev.Message!.ToolCallId));
+        Assert.Equal(requestIds, resultEvents.Select(ev => ev.RequestId));
+        Assert.Equal(["one", "two"],
+            resultEvents.Select(ev => ev.Message!.Content));
+    }
+
+    [Fact]
+    public async Task CancelPendingStopsAnInFlightRunAndAppendsOnlyTheCancelledResult()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = new BlockingTool
+        {
+            OnExecute = async cancellationToken =>
+            {
+                started.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                finally
+                {
+                    stopped.TrySetResult();
+                }
+                return "unreachable";
+            }
+        };
+        await using var provider = CreateProvider(blocking);
+        var file = provider.GetRequiredService<SessionFileService>();
+        file.SetId(Guid.NewGuid().ToString("N"));
+        var messages = provider.GetRequiredService<SessionMessageManagerService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
+        var tools = provider.GetRequiredService<ToolcallService>();
+        provider.GetRequiredService<ToolRegistry>()
+            .SetEnabled([BlockingTool.ToolName], true);
+        var toolCallId = await AppendToolcallAsync(
+            messages, "cancel-running", BlockingTool.ToolName, "{}");
+        events.Clear();
+
+        var requestId = Assert.Single(
+            await tools.QueueRunAsync([toolCallId], cancellationToken));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        var cancelled = await tools.CancelPendingAsync(cancellationToken);
+
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        var result = Assert.Single(cancelled);
+        Assert.Equal(toolCallId, result.ToolCallId);
+        Assert.Equal(ToolcallService.CancelledResult, result.Content);
+        Assert.True(events.TryDequeue(out var appended));
+        Assert.Equal(requestId, appended.RequestId);
+        var allMessages = await messages.GetMessagesAfterAsync(0);
+        Assert.Equal(1, allMessages.Count(message =>
+            message.Kind == Message.MessageKind.ToolcallResult));
+    }
+
     private static async Task<string> AppendToolcallAsync(
         SessionMessageManagerService messages,
         string toolCallId,
@@ -561,6 +717,37 @@ public sealed class ToolcallServiceTests : IDisposable
                 await OnExecute();
             }
             return "inspected";
+        }
+    }
+
+    private sealed class BlockingTool : ITool
+    {
+        public const string ToolName = "blocking";
+
+        public Func<CancellationToken, Task<string>> OnExecute { get; set; } =
+            _ => Task.FromResult("done");
+
+        public ToolDefinition Definition { get; } = new(
+            ToolName, "Waits for the test to release it.", new());
+
+        public Task<string> ExecuteAsync(JsonElement arguments,
+            ToolContext context, CancellationToken cancellationToken = default)
+        {
+            return OnExecute(cancellationToken);
+        }
+    }
+
+    private static async Task WaitForAsync(Func<Task<bool>> condition,
+        CancellationToken cancellationToken)
+    {
+        var timeout = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!await condition())
+        {
+            if (DateTime.UtcNow >= timeout)
+            {
+                throw new TimeoutException("The expected state was not reached in time.");
+            }
+            await Task.Delay(20, cancellationToken);
         }
     }
 

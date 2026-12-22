@@ -363,7 +363,7 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
-    public async Task CancelingInFlightCommandStopsBackend()
+    public async Task RunToolcallReturnsImmediatelyAndLaterCommandsAreServed()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -401,19 +401,27 @@ public sealed class BackendControllerIntegrationTests
             "GetMessages", ["0", "100"], cancellationToken);
         var toolcall = Assert.Single(messages, message =>
             message.Kind == Message.MessageKind.Toolcall);
-        using var cancelSource =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var running = controller.SendAsync<object?>("RunToolcall",
-            [toolcall.ToolCallId!], cancelSource.Token);
-        var started = await WaitForEventAsync(
-            controller, GlobalEvent.EventKind.Custom, cancellationToken);
+        var requestIds = await controller.SendAsync<string[]>("RunToolcall",
+            [toolcall.ToolCallId!], cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
+        var requestId = Assert.Single(requestIds);
+        Assert.True(Guid.TryParseExact(requestId, "N", out _));
+        var started = await WaitForEventAsync(controller,
+            ev => ev.Kind == GlobalEvent.EventKind.Custom &&
+                ev.CustomType == "fixture_wait_started",
+            cancellationToken);
         Assert.Equal("fixture_wait_started", started.CustomType);
-        Assert.False(running.IsCompleted);
+        Assert.True(controller.IsRunning);
 
-        cancelSource.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
-        Assert.False(controller.IsRunning);
+        var status = await controller.GetStatusAsync(cancellationToken);
+        Assert.False(status.IsIdle);
+        var completed = await WaitForEventAsync(controller,
+            ev => ev.Kind == GlobalEvent.EventKind.MessageAppended &&
+                ev.Message is { Kind: Message.MessageKind.ToolcallResult } &&
+                ev.Message.ToolCallId == toolcall.ToolCallId,
+            cancellationToken);
+        Assert.Equal("done", completed.Message!.Content);
+        Assert.Equal(requestId, completed.RequestId);
     }
 
     [Fact]
@@ -444,6 +452,14 @@ public sealed class BackendControllerIntegrationTests
         BackendController controller, GlobalEvent.EventKind kind,
         CancellationToken cancellationToken)
     {
+        return await WaitForEventAsync(
+            controller, ev => ev.Kind == kind, cancellationToken);
+    }
+
+    private static async Task<GlobalEvent> WaitForEventAsync(
+        BackendController controller, Func<GlobalEvent, bool> predicate,
+        CancellationToken cancellationToken)
+    {
         using var timeout =
             CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -452,7 +468,7 @@ public sealed class BackendControllerIntegrationTests
             while (true)
             {
                 var ev = await controller.GlobalEvents.ReadAsync(timeout.Token);
-                if (ev.Kind == kind)
+                if (predicate(ev))
                 {
                     return ev;
                 }

@@ -96,7 +96,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
         public string SessionId => _file.SessionId;
 
-        public async Task AppendMessageAsync(Message msg)
+        public async Task AppendMessageAsync(Message msg, string? requestId = null)
         {
             await _database.InvokeAsync(database =>
             {
@@ -118,7 +118,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 {
                     Kind = GlobalEvent.EventKind.MessageAppended,
                     SessionId = _file.SessionId,
-                    Message = msg
+                    Message = msg,
+                    RequestId = requestId
                 });
             });
             if (msg.Kind == Message.MessageKind.Compact)

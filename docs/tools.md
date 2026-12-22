@@ -184,9 +184,14 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 `write` 用 `content` 覆盖整个文件，文件不存在时创建，父目录必须已存在。内容以
 不带 BOM 的 UTF-8 写入，写入后不添加换行。
 
-`RunToolcall` 按 `ToolCallFuncName` 从 `ToolRegistry` 查找工具，将
-`ToolCallFuncArgs` 解析为 JSON 对象，再交给 `ToolExecutor`。工具名不存在、调用类型
-不是 `function`，或参数解析失败，都按工具执行失败处理。`ToolExecutor` 自身继续抛出
-这些异常；`ToolcallService` 把非取消异常转成内容以 `Tool execution failed: ` 开头
-的 `ToolcallResult`，每完成一个调用就立即追加它并继续处理同批次的其他调用。执行
-阶段的取消会继续向外传播；已完成调用的结果已保留，当前和之后的调用不追加结果。
+`RunToolcall` 校验工具调用后把批次交给后台执行，并返回与工具调用 ID 一一对应的
+请求 ID 数组；结果通过带有对应 `RequestId` 的 `MessageAppended` 事件追加。后台按
+`ToolCallFuncName` 从 `ToolRegistry` 查找工具，将 `ToolCallFuncArgs` 解析为 JSON
+对象，再交给 `ToolExecutor`。工具名不存在、调用类型不是 `function`，或参数解析
+失败，都按工具执行失败处理。`ToolExecutor` 自身继续抛出这些异常；`ToolcallService`
+把非取消异常转成内容以 `Tool execution failed: ` 开头的 `ToolcallResult`，每完成
+一个调用就立即追加它并继续处理同批次的其他调用。`CancelToolcalls` 或 Backend 停止
+会取消执行阶段的令牌；取消会继续向外传播。`CancelToolcalls` 会为仍未处理的调用
+追加取消结果，Backend 停止时已完成调用的结果已保留，当前和之后的调用不追加结果。
+后台批次自身在追加结果之外失败时发布 `ToolcallRunFailed` 事件，详见
+[Backend 行为与使用](backend.md)。

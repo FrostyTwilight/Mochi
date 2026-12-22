@@ -12,7 +12,7 @@ namespace Mochi.Backend.Commands.Sessions
         public override async Task<object?> Execute(RunToolcallArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _tools.RunAsync(args.ToolCallIds, cancellationToken);
+            return await _tools.QueueRunAsync(args.ToolCallIds, cancellationToken);
         }
     }
 }

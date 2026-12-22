@@ -157,24 +157,37 @@ external result text
 <空行>
 ```
 
-`RunToolcall` 和 `DenyToolcall` 接受一个或多个工具调用 ID，并按参数顺序返回追加的
-`ToolcallResult` 消息。`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，
-将 `ToolCallFuncArgs` 解析为 JSON 对象后执行；`DenyToolcall` 追加拒绝结果。
-`RunToolcall` 和 `DenyToolcall` 只接受与 `CancelToolcalls` 相同的活动历史中尚未
-处理的工具调用：必须在最近一条非 broken `Compact` 之后、自身非 broken 且没有非
-broken `ToolcallResult`。所有 ID 都会在追加任何结果之前完成校验：工具调用不存在、
-重复或不符合上述条件都会使整个命令失败，不追加任何结果。校验通过后按下发顺序逐个
-执行，每个调用完成后立即追加它的 `ToolcallResult`，再执行下一个调用。单个工具执行
-失败仍会追加一条 `ToolcallResult`，其 `Content` 为 `Tool execution failed: <原因>`；
-同批次的其他调用继续执行，命令成功返回本批次的全部结果。已经发生的工具副作用不会
-被回滚；执行阶段被取消时，已完成调用的结果已经保留，当前调用及之后的调用不追加
-结果。
+`RunToolcall` 和 `DenyToolcall` 接受一个或多个工具调用 ID，只接受与
+`CancelToolcalls` 相同的活动历史中尚未处理的工具调用：必须在最近一条非 broken
+`Compact` 之后、自身非 broken 且没有非 broken `ToolcallResult`。所有 ID 都会在
+执行任何调用之前完成校验：工具调用不存在、重复或不符合上述条件都会使整个命令失败，
+不追加任何结果。`DenyToolcall` 追加拒绝结果，并按参数顺序返回本批次的
+`ToolcallResult` 消息。`RunToolcall` 校验通过后把该批次交给后台执行并立即返回一个
+请求 ID 数组，数组与参数中的工具调用 ID 一一对应，每个请求 ID 是 N 格式的 GUID。
+命令不等待工具完成；命令返回时这些调用仍没有 `ToolcallResult`。同一批次在后台按
+参数顺序逐个执行：`RunToolcall` 按 `ToolCallFuncName` 查找内置或配置的工具，将
+`ToolCallFuncArgs` 解析为 JSON 对象后执行。每个调用完成后立即追加它的
+`ToolcallResult` 并发布 `MessageAppended` 事件，该事件的 `RequestId` 是命令返回的
+对应请求 ID，再执行下一个调用。不同批次可以并行执行。
 
-无参数的 `CancelToolcalls` 放弃当前有效历史中所有尚未处理的工具调用：只处理最近
-一条非 broken 的 `Compact` 消息之后、自身非 broken 且还没有非 broken
-`ToolcallResult` 的 `Toolcall`。它按消息顺序为每个调用追加一条 `ToolcallResult`，
+单个工具执行失败仍会追加一条 `ToolcallResult`，其 `Content` 为
+`Tool execution failed: <原因>`；同批次的其他调用继续执行。一个调用已经进入后台
+批次但结果尚未追加时，再次对它使用 `RunToolcall`、`DenyToolcall` 或
+`AddToolcallResultMessage` 会失败并报告该调用正在执行；`GetPendingToolcalls`
+仍会返回它，因为它还没有 `ToolcallResult`。后台批次在追加结果之外自身失败时（例如
+访问消息数据库失败）会为每个尚未完成的调用发布 `ToolcallRunFailed` 事件，
+`RequestId` 是命令返回的对应请求 ID，`ToolCallIds` 只包含该调用的 ID，`Error`
+描述失败原因；尚未完成的调用不会追加结果。
+
+已经发生的工具副作用不会被回滚。无参数的 `CancelToolcalls` 放弃当前有效历史中所有
+尚未处理的工具调用：只处理最近一条非 broken 的 `Compact` 消息之后、自身非 broken
+且还没有非 broken `ToolcallResult` 的 `Toolcall`。它会先取消正在执行的后台批次并
+等待它们响应取消，再按消息顺序为所有仍没有结果的调用追加一条 `ToolcallResult`，
 `Content` 为 `Tool call was cancelled by the frontend.`，并返回这些结果；没有待处理
-调用时返回空数组。该命令不会执行工具，也不会修改 compact 之前或 broken 的工具调用。
+调用时返回空数组。该命令不会启动新的工具执行，也不会修改 compact 之前或 broken
+的工具调用。取消一个已经通过 `RunToolcall` 启动的调用时，它追加的取消结果对应的
+`MessageAppended` 事件仍带有原来的 `RequestId`。Backend 停止时后台批次也会被取消；
+此时已完成调用的结果已经保留，当前调用及之后的调用不追加结果。
 
 `AddToolcallResultMessage` 接受工具调用 ID 和结果内容，为当前有效历史中尚未处理的
 工具调用追加一条 `ToolcallResult` 消息并返回消息 ID。它只追加结果，不执行工具；
@@ -270,7 +283,8 @@ Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事�
 - `SessionLoaded`：Session 已打开，可接受会话命令。
 - `SessionLoadFailed`：打开有效的 Session ID 失败；`Error` 描述失败原因。如果打开
   失败同时解除了此前加载的 Session，Backend 仍保持可用且空闲。
-- `MessageAppended`：已追加 `Message`。
+- `MessageAppended`：已追加 `Message`。由 `RunToolcall` 追加的 `ToolcallResult`
+  带有命令返回的对应 `RequestId`。
 - `MessageChunkAppended`：已追加 `Chunk`。
 - `MessageChunkFlushed`：`Message` 已接收其待处理分块。
 - `ChatFrameFinished`：后台流式对话帧正常完成或被正常停止，发生在待处理分块刷新
@@ -284,6 +298,9 @@ Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事�
 - `Custom`：工具通过 `ToolContext.CustomEventEmitter` 发布的自定义事件；
   `CustomType`、`CustomId` 和 `CustomPayload` 为工具提供的字符串。`SessionId`
   为发布工具的 Session，`CustomType` 和 `CustomId` 可用于前端路由。
+- `ToolcallRunFailed`：后台的 `RunToolcall` 批次自身失败，不是单个工具执行失败；
+  `RequestId` 是命令返回的对应请求 ID，`ToolCallIds` 只包含该调用的 ID，`Error`
+  描述失败原因。
 
 ## Backend 协议与控制器
 

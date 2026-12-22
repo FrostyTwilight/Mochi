@@ -91,8 +91,11 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 
 工具调用按顺序处理：策略返回 `ToolDecision.Run` 使用 `RunToolcall`，`Deny` 使用
 `DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 追加宿主提供的
-文本。工具执行失败由 Backend 转成失败的工具结果，循环继续；策略抛异常或后端命令
-失败会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
+文本。`RunToolcall` 会立即返回该调用的请求 ID，循环等待 `RequestId` 与它匹配的
+`ToolcallResult` `MessageAppended` 事件后才发出 `ToolCallCompleted` 并继续下一个
+调用。工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时
+Backend 发布带有同一 `RequestId` 的 `ToolcallRunFailed`，本次运行以 `Failed` 结束。
+策略抛异常或后端命令失败也会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
 
 ## 事件与结果
 
@@ -111,10 +114,10 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
   `AgentCustomEvent`，包含 RunId、SessionId、Step、`CustomType`、`CustomId` 和
   `CustomPayload`。
 
-顺序是先把原始后端事件作为 `BackendEvent` 发给 `Observer`，再调用对应回调。工具
-执行期间产生的 `Custom` 和结果消息事件会在 `RunToolcall` 返回后立即读取并分发，
-因此自定义事件在 `ToolCallCompleted` 之前到达。回调接收本次运行的取消令牌；回调
-抛出的异常会使本次运行以 `Failed` 结束。
+顺序是先把原始后端事件作为 `BackendEvent` 发给 `Observer`，再调用对应回调。循环
+等待工具结果期间，工具执行产生的 `Custom` 等事件会按到达顺序读取并分发，匹配的
+结果消息用于完成调用，因此自定义事件在 `ToolCallCompleted` 之前到达。回调接收本次
+运行的取消令牌；回调抛出的异常会使本次运行以 `Failed` 结束。
 
 `AgentRunResult` 包含 `RunId`、`SessionId`、`Outcome`、模型帧数 `Steps`、最后一条
 助手文本 `Text`、`FinishReason` 以及失败时的 `Error`。`Outcome` 为

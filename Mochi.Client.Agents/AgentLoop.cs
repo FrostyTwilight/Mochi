@@ -232,9 +232,8 @@ namespace Mochi.Client.Agents
                 switch (decision.Kind)
                 {
                     case ToolDecisionKind.Run:
-                        var runResults = await driver.SendAsync<Message[]>(
-                            "RunToolcall", [call.Id], cancellationToken);
-                        result = ToToolResult(runResults.Single());
+                        result = await RunToolcallAsync(
+                            call, sessionId, cancellationToken);
                         break;
                     case ToolDecisionKind.Deny:
                         var denyResults = await driver.SendAsync<Message[]>(
@@ -265,6 +264,33 @@ namespace Mochi.Client.Agents
                     ToolCall = call,
                     ToolResult = result
                 });
+            }
+        }
+
+        private async Task<AgentToolResult> RunToolcallAsync(
+            AgentToolCall call, string sessionId,
+            CancellationToken cancellationToken)
+        {
+            var requestId = (await driver.SendAsync<string[]>(
+                "RunToolcall", [call.Id], cancellationToken)).Single();
+            while (true)
+            {
+                var ev = await driver.Events.ReadAsync(cancellationToken);
+                await HandleBackendEventAsync(ev, sessionId, cancellationToken);
+                if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
+                    ev.RequestId == requestId &&
+                    ev.Message is { Kind: Message.MessageKind.ToolcallResult } message)
+                {
+                    return ToToolResult(message);
+                }
+                if (ev.Kind == GlobalEvent.EventKind.ToolcallRunFailed &&
+                    ev.RequestId == requestId)
+                {
+                    throw ev.Error is null
+                        ? new InvalidOperationException(
+                            "The backend reported a tool call failure without details.")
+                        : new BackendCommandException(ev.Error);
+                }
             }
         }
 
