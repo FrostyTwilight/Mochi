@@ -19,6 +19,8 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     private string? _selectedConversationId;
     private bool _isReplying;
     private CancellationTokenSource? _replyCancellation;
+    private CancellationTokenSource? _loadCancellation;
+    private int _loadVersion;
     private string? _replyConversationId;
     private MessageViewModel? _pendingAssistant;
     private string _streamingContent = "";
@@ -27,6 +29,7 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     private int _streamingStep = -1;
     private string _statusText = "";
     private bool _hasMessages;
+    private bool _isLoadingMessages;
 
     public ChatViewModel(WorkbenchStore store, WorkbenchBus bus, DialogCoordinator dialogs,
         IAgentChatService? agentChat = null)
@@ -53,8 +56,31 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     public IAsyncRelayCommand RenameCurrentCommand { get; }
     public IAsyncRelayCommand DeleteCurrentCommand { get; }
     public bool IsReplying => _isReplying;
-    public bool HasMessages { get => _hasMessages; private set => SetProperty(ref _hasMessages, value); }
-    public bool ShowEmpty => !HasMessages;
+    public bool HasMessages
+    {
+        get => _hasMessages;
+        private set
+        {
+            if (SetProperty(ref _hasMessages, value))
+            {
+                OnPropertyChanged(nameof(ShowEmpty));
+            }
+        }
+    }
+
+    public bool IsLoadingMessages
+    {
+        get => _isLoadingMessages;
+        private set
+        {
+            if (SetProperty(ref _isLoadingMessages, value))
+            {
+                OnPropertyChanged(nameof(ShowEmpty));
+            }
+        }
+    }
+
+    public bool ShowEmpty => !HasMessages && !IsLoadingMessages;
     public bool IsStatusVisible => _isReplying && _selectedConversationId == _replyConversationId;
     public string StatusText { get => _statusText; private set => SetProperty(ref _statusText, value); }
 
@@ -88,14 +114,14 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     public void NewConversation()
     {
         var current = CurrentConversation();
-        if (current is not null && current.Messages.Count == 0 && current.Title == "新对话")
+        if (current is not null && current.BackendSessionId is null && current.Title == "新对话")
         {
             Refresh();
             return;
         }
 
         var reusable = _store.Data.Conversations
-            .Where(c => c.Messages.Count == 0 && c.Title == "新对话")
+            .Where(c => c.BackendSessionId is null && c.Title == "新对话")
             .OrderByDescending(c => c.UpdatedAt)
             .FirstOrDefault();
         _selectedConversationId = (reusable ?? _store.CreateConversation()).Id;
@@ -106,27 +132,81 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
     public void Refresh()
     {
         var conversation = CurrentConversation();
-        var pendingAssistant = _pendingAssistant is not null && _replyConversationId == conversation?.Id
-            ? _pendingAssistant
-            : null;
+        _loadVersion++;
+        _loadCancellation?.Cancel();
+        _loadCancellation?.Dispose();
+        _loadCancellation = null;
+
+        if (conversation is not null && _isReplying && _replyConversationId == conversation.Id)
+        {
+            IsLoadingMessages = false;
+            OnPropertyChanged(nameof(IsStatusVisible));
+            return;
+        }
 
         Messages.Clear();
-        if (conversation is not null)
+        if (conversation is null || string.IsNullOrWhiteSpace(conversation.BackendSessionId))
         {
-            foreach (var message in conversation.Messages)
+            IsLoadingMessages = false;
+            HasMessages = false;
+            OnPropertyChanged(nameof(IsStatusVisible));
+            return;
+        }
+
+        var version = _loadVersion;
+        var cancellation = new CancellationTokenSource();
+        _loadCancellation = cancellation;
+        IsLoadingMessages = true;
+        HasMessages = false;
+        _ = LoadMessagesAsync(conversation.Id, conversation.BackendSessionId, version, cancellation);
+        OnPropertyChanged(nameof(IsStatusVisible));
+    }
+
+    private async Task LoadMessagesAsync(string conversationId, string backendSessionId,
+        int version, CancellationTokenSource cancellation)
+    {
+        try
+        {
+            var history = await _agentChat.GetMessagesAsync(
+                backendSessionId, _store.Data.Settings, cancellation.Token);
+            if (version != _loadVersion || cancellation.IsCancellationRequested ||
+                _selectedConversationId != conversationId)
+            {
+                return;
+            }
+
+            Messages.Clear();
+            foreach (var message in history)
             {
                 Messages.Add(new MessageViewModel(message, _store.Data.Settings));
             }
-        }
 
-        if (pendingAssistant is not null)
+            HasMessages = Messages.Count > 0;
+            IsLoadingMessages = false;
+        }
+        catch (OperationCanceledException)
         {
-            Messages.Add(pendingAssistant);
         }
+        catch (Exception exception)
+        {
+            if (version != _loadVersion)
+            {
+                return;
+            }
 
-        HasMessages = Messages.Count > 0;
-        OnPropertyChanged(nameof(ShowEmpty));
-        OnPropertyChanged(nameof(IsStatusVisible));
+            IsLoadingMessages = false;
+            HasMessages = Messages.Count > 0;
+            _bus.Notify("加载会话消息失败：" + FirstLine(exception.Message), error: true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCancellation, cancellation))
+            {
+                _loadCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
     }
 
     public async Task SendMessageAsync(string prompt)
@@ -138,7 +218,20 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
 
         var conversation = CurrentConversation() ?? _store.CreateConversation();
         _selectedConversationId = conversation.Id;
-        _store.AddMessage(conversation.Id, "user", prompt, "local");
+        _loadCancellation?.Cancel();
+        _loadCancellation?.Dispose();
+        _loadCancellation = null;
+        _loadVersion++;
+        IsLoadingMessages = false;
+        _store.RecordPromptSent(conversation.Id, prompt);
+        var settings = _store.Data.Settings;
+        Messages.Add(new MessageViewModel(new ChatMessage
+        {
+            Role = "user",
+            Content = prompt,
+            Origin = "local",
+            CreatedAt = DateTimeOffset.Now
+        }, settings));
         _isReplying = true;
         OnPropertyChanged(nameof(IsReplying));
         _replyCancellation?.Dispose();
@@ -149,13 +242,14 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
             Role = "assistant",
             Origin = "deepseek",
             CreatedAt = DateTimeOffset.Now
-        }, _store.Data.Settings);
+        }, settings);
         _streamingContent = "";
         _streamingReasoning = "";
         _reasoningNeedsSeparator = false;
         _streamingStep = -1;
         SetActivity("正在连接 DeepSeek Agent…");
-        Refresh();
+        Messages.Add(_pendingAssistant);
+        HasMessages = true;
         _bus.ConversationsUpdated();
         _bus.WorkUpdated();
 
@@ -175,38 +269,44 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
                 finalText = result.Text?.Trim() ?? "";
             }
 
+            ChatMessage? completed = null;
             switch (result.Outcome)
             {
                 case AgentRunOutcome.Completed when stillExists:
-                    _store.AddMessage(conversation.Id, "assistant",
-                        finalText.Length > 0 ? finalText : "DeepSeek 返回了空回复。", "deepseek",
-                        ReasoningSnapshot(), SnapshotToolCalls());
+                    completed = CreateAssistantMessage(
+                        finalText.Length > 0 ? finalText : "DeepSeek 返回了空回复。", "deepseek");
                     break;
                 case AgentRunOutcome.Cancelled when stillExists:
-                    _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local",
-                        ReasoningSnapshot(), SnapshotToolCalls());
+                    MarkRunningToolsCancelled();
+                    completed = CreateAssistantMessage("已停止这次回复。", "local");
                     break;
                 case AgentRunOutcome.Failed:
                     _bus.Notify("对话失败：" + FirstLine(result.Error?.Message ?? "未知错误"), error: true);
                     break;
                 case AgentRunOutcome.MaxStepsReached when stillExists:
-                    _store.AddMessage(conversation.Id, "assistant",
+                    completed = CreateAssistantMessage(
                         finalText.Length > 0 ? finalText : $"已达到最大步数（{result.Steps} 步），本轮已暂停。",
-                        "deepseek", ReasoningSnapshot(), SnapshotToolCalls());
+                        "deepseek");
                     break;
                 case AgentRunOutcome.Paused when stillExists:
-                    _store.AddMessage(conversation.Id, "assistant",
-                        finalText.Length > 0 ? finalText : "Agent 已暂停。", "deepseek",
-                        ReasoningSnapshot(), SnapshotToolCalls());
+                    completed = CreateAssistantMessage(
+                        finalText.Length > 0 ? finalText : "Agent 已暂停。", "deepseek");
                     break;
+            }
+
+            if (completed is not null)
+            {
+                _store.TouchConversation(conversation.Id);
+                CompletePending(conversation.Id, completed);
             }
         }
         catch (OperationCanceledException)
         {
             if (_store.Data.Conversations.Any(c => c.Id == conversation.Id))
             {
-                _store.AddMessage(conversation.Id, "assistant", "已停止这次回复。", "local",
-                    ReasoningSnapshot(), SnapshotToolCalls());
+                _store.TouchConversation(conversation.Id);
+                MarkRunningToolsCancelled();
+                CompletePending(conversation.Id, CreateAssistantMessage("已停止这次回复。", "local"));
             }
         }
         catch (Exception exception)
@@ -218,6 +318,12 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         {
             _isReplying = false;
             OnPropertyChanged(nameof(IsReplying));
+            if (_selectedConversationId == conversation.Id && _pendingAssistant is not null)
+            {
+                Messages.Remove(_pendingAssistant);
+                HasMessages = Messages.Count > 0;
+            }
+
             _pendingAssistant = null;
             _replyConversationId = null;
             _streamingContent = "";
@@ -226,17 +332,65 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
             _replyCancellation?.Dispose();
             _replyCancellation = null;
             StatusText = "";
-            Refresh();
+            OnPropertyChanged(nameof(IsStatusVisible));
             _bus.ConversationsUpdated();
             _bus.WorkUpdated();
         }
     }
 
+    private ChatMessage CreateAssistantMessage(string content, string origin) => new()
+    {
+        Role = "assistant",
+        Content = content,
+        Origin = origin,
+        Reasoning = ReasoningSnapshot(),
+        ToolCalls = [.. SnapshotToolCalls()],
+        CreatedAt = DateTimeOffset.Now
+    };
+
+    private void CompletePending(string conversationId, ChatMessage message)
+    {
+        if (_selectedConversationId != conversationId)
+        {
+            return;
+        }
+
+        if (_pendingAssistant is not null)
+        {
+            Messages.Remove(_pendingAssistant);
+        }
+
+        Messages.Add(new MessageViewModel(message, _store.Data.Settings));
+        HasMessages = Messages.Count > 0;
+    }
+
+    private void MarkRunningToolsCancelled()
+    {
+        if (_pendingAssistant is null)
+        {
+            return;
+        }
+
+        foreach (var toolCall in _pendingAssistant.ToolCalls.Where(call => call.Status == "running"))
+        {
+            toolCall.Status = "cancelled";
+        }
+    }
+
     public void CancelReply() => _replyCancellation?.Cancel();
+
+    public void ApplyDisplaySettings()
+    {
+        foreach (var message in Messages)
+        {
+            message.ApplyDisplaySettings(_store.Data.Settings);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
         _replyCancellation?.Cancel();
+        _loadCancellation?.Cancel();
         if (_agentChat is IAsyncDisposable disposable)
         {
             await disposable.DisposeAsync();
@@ -272,7 +426,6 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         }
 
         _store.RenameConversation(conversationId, title);
-        Refresh();
         _bus.ConversationsUpdated();
         _bus.Notify("会话已重命名");
     }
@@ -288,7 +441,7 @@ public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
         var conversationId = conversation.Id;
         var backendSessionId = conversation.BackendSessionId;
         var confirmed = await _dialogs.ConfirmAsync("销毁这个会话？",
-            $"“{conversation.Title}”里的 {conversation.Messages.Count} 条消息将被永久删除。\n\n已经保存的原始记录不会受到影响。",
+            $"“{conversation.Title}”的后端消息和会话记录将被永久删除。\n\n已经保存的原始记录不会受到影响。",
             "删除会话", danger: true);
         if (!confirmed)
         {

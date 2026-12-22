@@ -6,4 +6,93 @@
         <FluentTheme />
         <StyleInclude Source="avares://Mochi.Frontend/Styles/Theme.axaml" />
     </Application.Styles>
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F3F3F3" />
+                    <SolidColorBrush x:Key="SidebarBrush" Color="#FAFAFA" />
+                    <SolidColorBrush x:Key="TopbarBrush" Color="#FAFAFA" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="InputBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="RaisedBrush" Color="#F5F5F5" />
+                    <SolidColorBrush x:Key="ControlBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ControlHoverBrush" Color="#F5F5F5" />
+                    <SolidColorBrush x:Key="ControlPressedBrush" Color="#F0F0F0" />
+                    <SolidColorBrush x:Key="BorderBrush" Color="#E5E5E5" />
+                    <SolidColorBrush x:Key="BorderStrongBrush" Color="#C8C8C8" />
+                    <SolidColorBrush x:Key="TextBrush" Color="#1B1B1B" />
+                    <SolidColorBrush x:Key="TextSoftBrush" Color="#424242" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="#616161" />
+                    <SolidColorBrush x:Key="SubtleBrush" Color="#8A8A8A" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1975C5" />
+                    <SolidColorBrush x:Key="AccentPressedBrush" Color="#005A9E" />
+                    <SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F3FC" />
+                    <SolidColorBrush x:Key="AccentTextBrush" Color="#005A9E" />
+                    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="DangerHoverBrush" Color="#D13438" />
+                    <SolidColorBrush x:Key="DangerPressedBrush" Color="#A52619" />
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDE7E9" />
+                    <SolidColorBrush x:Key="DangerTextBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="UserBubbleBrush" Color="#E8F3FC" />
+                    <SolidColorBrush x:Key="UserBubbleBorderBrush" Color="#C5DDF5" />
+                    <SolidColorBrush x:Key="AssistantBubbleBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CodeTextBrush" Color="#005A9E" />
+                    <SolidColorBrush x:Key="CodeBackgroundBrush" Color="#F3F3F3" />
+                    <SolidColorBrush x:Key="CodeBlockBackgroundBrush" Color="#F5F5F5" />
+                    <SolidColorBrush x:Key="HighlightBrush" Color="#FFF4CE" />
+                    <SolidColorBrush x:Key="QuoteBrush" Color="#8A8A8A" />
+                    <SolidColorBrush x:Key="RuleBrush" Color="#D4D4D4" />
+                    <SolidColorBrush x:Key="SelectionBrush" Color="#B7D7F5" />
+                    <SolidColorBrush x:Key="ToastBrush" Color="#2B2B2B" />
+                    <SolidColorBrush x:Key="ToastErrorBrush" Color="#A52619" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#202020" />
+                    <SolidColorBrush x:Key="SidebarBrush" Color="#252525" />
+                    <SolidColorBrush x:Key="TopbarBrush" Color="#252525" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#2B2B2B" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#2D2D2D" />
+                    <SolidColorBrush x:Key="InputBrush" Color="#2D2D2D" />
+                    <SolidColorBrush x:Key="RaisedBrush" Color="#333333" />
+                    <SolidColorBrush x:Key="ControlBrush" Color="#2D2D2D" />
+                    <SolidColorBrush x:Key="ControlHoverBrush" Color="#333333" />
+                    <SolidColorBrush x:Key="ControlPressedBrush" Color="#292929" />
+                    <SolidColorBrush x:Key="BorderBrush" Color="#3A3A3A" />
+                    <SolidColorBrush x:Key="BorderStrongBrush" Color="#4A4A4A" />
+                    <SolidColorBrush x:Key="TextBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="TextSoftBrush" Color="#D6D6D6" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="#A7A7A7" />
+                    <SolidColorBrush x:Key="SubtleBrush" Color="#888888" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#60CDFF" />
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#7BD4FF" />
+                    <SolidColorBrush x:Key="AccentPressedBrush" Color="#4AB8EB" />
+                    <SolidColorBrush x:Key="AccentSoftBrush" Color="#12324F" />
+                    <SolidColorBrush x:Key="AccentTextBrush" Color="#6CB8F6" />
+                    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#001A33" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="DangerHoverBrush" Color="#D13438" />
+                    <SolidColorBrush x:Key="DangerPressedBrush" Color="#A52619" />
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#442421" />
+                    <SolidColorBrush x:Key="DangerTextBrush" Color="#FF9A93" />
+                    <SolidColorBrush x:Key="UserBubbleBrush" Color="#12324F" />
+                    <SolidColorBrush x:Key="UserBubbleBorderBrush" Color="#1F4F78" />
+                    <SolidColorBrush x:Key="AssistantBubbleBrush" Color="#2B2B2B" />
+                    <SolidColorBrush x:Key="CodeTextBrush" Color="#78CFFF" />
+                    <SolidColorBrush x:Key="CodeBackgroundBrush" Color="#3A3A3A" />
+                    <SolidColorBrush x:Key="CodeBlockBackgroundBrush" Color="#333333" />
+                    <SolidColorBrush x:Key="HighlightBrush" Color="#4A3B12" />
+                    <SolidColorBrush x:Key="QuoteBrush" Color="#A7A7A7" />
+                    <SolidColorBrush x:Key="RuleBrush" Color="#4A4A4A" />
+                    <SolidColorBrush x:Key="SelectionBrush" Color="#2B5B84" />
+                    <SolidColorBrush x:Key="ToastBrush" Color="#2B2B2B" />
+                    <SolidColorBrush x:Key="ToastErrorBrush" Color="#A52619" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
 </Application>

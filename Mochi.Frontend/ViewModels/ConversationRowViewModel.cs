@@ -10,7 +10,7 @@ public sealed class ConversationRowViewModel
         Id = conversation.Id;
         Title = (conversation.IsPinned ? "●  " : "") + conversation.Title;
         IsActive = isActive;
-        Tooltip = $"{conversation.Title}\n{conversation.Messages.Count} 条消息 · {conversation.UpdatedAt:MM-dd HH:mm}";
+        Tooltip = $"{conversation.Title}\n{conversation.UpdatedAt:MM-dd HH:mm}";
         OpenCommand = new RelayCommand(() => bus.OpenConversation(conversation.Id));
     }
 

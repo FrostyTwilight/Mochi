@@ -1,6 +1,7 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Mochi.Frontend.Core;
+using Mochi.Frontend.Services;
 
 namespace Mochi.Frontend.ViewModels;
 
@@ -12,6 +13,12 @@ public sealed class ToolCallViewModel : ObservableObject
     private static readonly IBrush CompletedForeground = Brush.Parse("#0F7B0F");
     private static readonly IBrush FailedBackground = Brush.Parse("#FDE7E9");
     private static readonly IBrush FailedForeground = Brush.Parse("#C42B1C");
+    private static readonly IBrush RunningBackgroundDark = Brush.Parse("#4A3A1F");
+    private static readonly IBrush RunningForegroundDark = Brush.Parse("#FFD17C");
+    private static readonly IBrush CompletedBackgroundDark = Brush.Parse("#123B1A");
+    private static readonly IBrush CompletedForegroundDark = Brush.Parse("#8BD88B");
+    private static readonly IBrush FailedBackgroundDark = Brush.Parse("#442421");
+    private static readonly IBrush FailedForegroundDark = Brush.Parse("#FF9A93");
 
     private string _arguments;
     private string _status;
@@ -88,16 +95,16 @@ public sealed class ToolCallViewModel : ObservableObject
 
     public IBrush StatusBackground => _status switch
     {
-        "completed" => CompletedBackground,
-        "denied" or "cancelled" => FailedBackground,
-        _ => RunningBackground
+        "completed" => Pick(CompletedBackground, CompletedBackgroundDark),
+        "denied" or "cancelled" => Pick(FailedBackground, FailedBackgroundDark),
+        _ => Pick(RunningBackground, RunningBackgroundDark)
     };
 
     public IBrush StatusForeground => _status switch
     {
-        "completed" => CompletedForeground,
-        "denied" or "cancelled" => FailedForeground,
-        _ => RunningForeground
+        "completed" => Pick(CompletedForeground, CompletedForegroundDark),
+        "denied" or "cancelled" => Pick(FailedForeground, FailedForegroundDark),
+        _ => Pick(RunningForeground, RunningForegroundDark)
     };
 
     public ChatToolCall ToModel() => new()
@@ -108,4 +115,12 @@ public sealed class ToolCallViewModel : ObservableObject
         Status = Status,
         Result = Result
     };
+
+    public void RefreshTheme()
+    {
+        OnPropertyChanged(nameof(StatusBackground));
+        OnPropertyChanged(nameof(StatusForeground));
+    }
+
+    private static IBrush Pick(IBrush light, IBrush dark) => ThemeManager.IsDark ? dark : light;
 }

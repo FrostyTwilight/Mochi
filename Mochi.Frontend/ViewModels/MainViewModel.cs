@@ -164,9 +164,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             case AppView.Records:
                 Records.Refresh();
                 break;
-            case AppView.Chat:
-                Chat.Refresh();
-                break;
         }
 
         RefreshSidebar();
@@ -223,7 +220,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             AppView.Records => "记录库",
             _ => conversation is null
                 ? "新对话"
-                : $"{conversation.Title}  ·  {conversation.Messages.Count} 条消息"
+                : conversation.Title
         };
         HasConversationActions = _view == AppView.Chat && conversation is not null;
         PinLabel = conversation?.IsPinned == true ? "取消置顶" : "置顶";
@@ -249,7 +246,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         RefreshSettingsSummary();
-        Chat.Refresh();
+        ThemeManager.Apply(_store.Data.Settings);
+        Home.Refresh();
+        Records.Refresh();
+        Chat.ApplyDisplaySettings();
         RefreshSidebar();
         UpdateComposer();
         _bus.Notify("设置已保存");

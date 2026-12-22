@@ -1,7 +1,7 @@
 # 桌面工作台
 
 `Mochi.Frontend/` 是 Mochi 的 Avalonia 12（.NET 11）桌面客户端：一个承接零散记录、
-管理历史对话并在本地持久化的工作台。对话页接入现有的 `Mochi.Client.Agents` Agent
+管理历史对话并在本地持久化工作台数据的工作台。对话页接入现有的 `Mochi.Client.Agents` Agent
 loop，由 `AgentRunner` / `SessionDriver` 驱动 DeepSeek，而不是本地假回复。
 
 ## 运行
@@ -15,8 +15,8 @@ dotnet run --project Mochi.Frontend
 ```
 
 也可以直接运行构建产物 `Mochi.Frontend\bin\Debug\net11.0\Mochi.Frontend.exe`。
-基础工作台、记录、速记悬窗和会话管理不依赖网络；发送对话需要 DeepSeek API Key
-以及 `Mochi.Backend.exe`。
+基础工作台、记录、速记悬窗和会话管理不依赖网络；读取历史消息和发送对话需要
+DeepSeek API Key 以及 `Mochi.Backend.exe`。
 
 - `MOCHI_BACKEND_EXE` 可指向 `Mochi.Backend.exe`；未设置时会先在
   `Mochi.Frontend.exe` 所在目录和 `AppContext.BaseDirectory` 向上查找，再查找
@@ -30,6 +30,8 @@ dotnet run --project Mochi.Frontend
 - `MOCHI_DATA_DIR` 可覆盖 `%LOCALAPPDATA%\Mochi` 这个本机数据根目录（工作台数据、
   后端快照和 Backend Session 数据都会跟着移动）；`MOCHI_DATA_PATH` 只覆盖工作台
   JSON 的路径。
+- DeepSeek API Key 可以在设置窗口里填写，用当前 Windows 用户的 DPAPI 加密后保存；
+  留空时使用 `MOCHI_BACKEND_API_KEY` 环境变量。设置里的 Key 优先于环境变量。
 - **同一时间只允许一个前端实例**：进程启动时先获取
   `Local\Mochi.Frontend.SingleInstance` 命名互斥量，拿不到就尝试把已有窗口调到
   前台，然后立即退出。速记悬窗是同一个前端进程里的子窗口，不绕过这个限制。
@@ -70,10 +72,10 @@ dotnet run --project Mochi.Frontend
 DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `settings.sidebarWidth`，
 下次启动继续使用这个宽度。
 
-主题采用 Windows 11 Fluent UI：浅灰背景、白色表面、细分隔线、Windows 强调蓝和
+主题采用 Windows 11 Fluent UI：浅色/深色两套表面颜色和运行时选择的强调色，使用
 Segoe UI Variable 字体，控件圆角为 4–8 px。模态窗口是无边框、居中显示的卡片，
-只保留内容里的关闭按钮。类别颜色由 `ViewModels/CategoryPalette.cs` 映射为
-Fluent 语义色的浅底深字标签。
+只保留内容里居中的图标关闭按钮。类别颜色由 `ViewModels/CategoryPalette.cs` 映射为
+Fluent 语义色标签，并在深浅模式下使用对应的浅底深字/深底浅字颜色。
 
 ### 输入框
 
@@ -112,6 +114,11 @@ Fluent 语义色的浅底深字标签。
   最大步数（1–64，默认 16），作为下一轮 `AgentProfile` 的 `Thinking` / `MaxSteps`。
 - **显示与输入**可以开关“显示模型的思考过程”“显示工具调用的参数和结果”以及
   `Ctrl+Enter` 发送；发送快捷键和侧边栏的“发送方式”按钮共用同一个持久化设置。
+- **外观**支持浅色、深色、跟随系统三种主题模式，以及 Fluent 蓝、薄荷青、琥珀橙、
+  紫藤、樱粉五种强调色；保存后立即应用并写入工作台设置。
+- **模型 API**可以直接配置 DeepSeek API Key。密钥用 DPAPI 按当前 Windows 用户
+  加密后写入 `protectedApiKey`，`workbench.json` 中不会出现明文；输入框默认遮蔽，
+  可以临时勾选“显示”。清空后保存会删除本机保存的 Key，并回退到环境变量。
 - 思考过程和工具调用直接来自 Agent 事件：思考过程来自模型接口返回的
   `reasoning_content`，工具调用卡片显示名称、参数、状态和结果。它们会随助手消息
   一起保存到工作台 JSON，重新打开会话后仍可查看；关闭显示开关只影响展示，不删除
@@ -134,17 +141,21 @@ Fluent 语义色的浅底深字标签。
 
 ### 对话与 Agent
 
-- 左侧“新对话”创建或复用一个空会话；会话支持标题/正文搜索、继续、置顶、重命名和删除。
+- 左侧“新对话”创建或复用一个空会话；会话支持标题搜索、继续、置顶、重命名和删除。
 - 每个会话保存 `BackendSessionId`。第一次发送时 `AgentRunner` 创建 Backend Session，
   后续继续使用同一个 Session；销毁会话时同时删除对应的 Backend Session。
 - 新 Session 的 Agent 指令说明它是 Mochi 的中文助手；工具由设置中的工具策略决定
   （默认只读 `read`、`listdir`、`grep`）。文件工具以设置的工作区为根，受 Backend
   文件系统白名单约束（排除 `.env` 与 `secrets`）；联网和 Shell 工具由对应策略开关
   控制。Agent 事件中的步骤和工具活动会显示在消息气泡和状态标签上。
-- 对话内容由 Backend Session 持久化，同时把用户/助手消息、模型返回的思考过程和
-  工具调用记录镜像到工作台 JSON，使会话列表、搜索和离线浏览不依赖后端进程。
-- 运行失败或缺少 API Key 时显示错误 Toast，不生成假的助手回复。被停止或失败的
-  轮次不会写入伪造的模型回复。
+- 对话消息只由 Backend Session 持久化，前端不再把消息正文、思考过程或工具调用
+  写入 `workbench.json`。`workbench.json` 里只有会话标题、置顶、`BackendSessionId`
+  等元数据；打开已有会话时通过 `GetMessages` 从 Backend 读取历史并投影成界面消息，
+  逐段合并同一轮的多步助手消息。前端内存中的消息列表只是当前显示缓存。
+- 用户消息、助手 Markdown 正文、思考过程、工具参数和结果都使用可选择文本控件，
+  可以直接选中文本来复制。
+- 运行失败或缺少 API Key 时显示错误 Toast，不生成假的助手回复。停止提示只保留在
+  当前界面缓存中，不写入用户数据；重新打开会话会重新以后端历史为准。
 
 ## 本地数据
 
@@ -155,16 +166,17 @@ Fluent 语义色的浅底深字标签。
 `WorkbenchStore` 每次修改都会写同目录临时文件再原子替换目标文件。文件里保存：
 
 - `records`：速记、速记悬窗、导入文本及其分类、来源、创建/更新时间；
-- `conversations`：会话标题、置顶、`BackendSessionId`、消息与更新时间；
+- `conversations`：会话标题、置顶、`BackendSessionId` 和创建/更新时间；不保存消息；
 - `categories`：分类列表，`未分类` 为固定兜底分类；
 - `settings`：发送快捷键、侧边栏宽度、工作区路径、工具策略、自定义工具名单、
-  思考强度、最大步数以及思考过程/工具调用的显示开关。
+  思考强度、最大步数、显示开关、主题、强调色以及 DPAPI 加密后的 API Key。
 
-首次运行且文件不存在时会放入一组示范记录和一个示范会话，便于直接查看页面；之后
-即使清空内容也不会再次自动填充。旧版 Godot 工作台的数据位于
+首次运行且文件不存在时创建空工作台，不写入任何演示记录或会话。旧版 Godot 工作台的数据位于
 `%APPDATA%\Godot\app_userdata\Mochi\`，本版不会自动移动旧数据；需要保留旧内容时，
 可在首次启动前手动复制 `workbench.json` 到新路径（`agent-data` 和 `backend` 如需
-延续旧的后端会话也一并复制）。
+延续旧的后端会话也一并复制）。旧版前端曾在 `workbench.json` 的会话里镜像
+`messages`；新版加载时会忽略该字段，历史消息只从 `agent-data` 的 Backend Session
+读取，因此需要保留历史时应复制后端数据而不是旧的消息镜像。
 
 ## 测试
 
@@ -175,16 +187,19 @@ dotnet test Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj
 测试包含三类：
 
 - `WorkbenchStoreTests`：不依赖 UI 框架的核心逻辑，覆盖持久化、检索、分类、会话、
-  首次填充、侧边栏宽度、工作区与工具策略、Agent 选项和思考过程/工具调用消息字段。
+  首次空工作台、仅存的会话元数据与标题搜索、侧边栏宽度、工作区与工具策略、
+  Agent 选项、主题和加密 API Key。
 - `AvaloniaUiTests`：使用 `Avalonia.Headless.XUnit` 在真实 Avalonia 调度器上创建
   `MainWindow`，覆盖渲染、侧边栏宽度恢复/保存、共享输入框新增记录与两种回车发送
   设置、搜索、页面导航、速记悬窗快捷键与 `Ctrl+Enter` 保存，以及借助测试替身覆盖
-  流式回复持久化、Backend Session ID 保存、停止和失败说明；还会直接创建设置窗口，
-  校验工作区、工具策略及新增 Agent/显示设置保存，并渲染思考过程和工具调用卡片。
+  流式回复、Backend Session ID 保存、停止和失败说明；还会用 Backend 历史替身校验
+  消息重新加载与可选择文本，直接创建设置窗口校验工作区、工具策略、API Key 加密、
+  主题/强调色及 Agent/显示设置保存，并渲染思考过程、工具调用卡片和深色主题页面。
 - `AgentChatIntegrationTests`：启动真实 `Mochi.Backend.exe` 和测试用的流式模型
   服务，验证新建 Session 写入工作区元数据、工具白名单和思考强度实际下发给模型、
-  `read` 工具能读到工作区文件、模型返回的思考过程和工具调用详情被保存，
-  同一 Session 连续发消息复用同一个 Backend 进程。测试通过环境变量把数据目录和
+  `read` 工具能读到工作区文件、模型返回的思考过程和工具调用详情可由新的
+  `GetMessages` 读取还原，同一 Session 连续发消息复用同一个 Backend 进程。
+  测试通过环境变量把数据目录和
   Backend 路径隔离到临时目录，不读取本机工作台数据。
 
 ## 发布 Windows 程序

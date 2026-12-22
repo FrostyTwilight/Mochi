@@ -1,19 +1,26 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Mochi.Frontend;
 using Mochi.Frontend.Core;
+using Mochi.Frontend.Markdown;
 using Mochi.Frontend.Services;
 using Mochi.Frontend.ViewModels;
 using Mochi.Frontend.Views;
 using Mochi.Client.Agents;
+using System.Runtime.Versioning;
 
 [assembly: AvaloniaTestApplication(typeof(Mochi.Frontend.Tests.TestAppBuilder))]
+[assembly: SupportedOSPlatform("windows")]
 
 namespace Mochi.Frontend.Tests;
 
@@ -42,7 +49,8 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public async Task MainWindow_Renders_AndPersistsSidebarWidth()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: true);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
+        store.AddRecord("这是一条本地记录。", "灵感", "速记");
         store.SetSidebarWidth(330);
         var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
         window.Show();
@@ -56,7 +64,7 @@ public sealed class AvaloniaUiTests : IDisposable
             window.SidebarWidth = 360;
             await Task.Delay(450);
 
-            var reopened = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+            var reopened = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
             Assert.Equal(360, reopened.Data.Settings.SidebarWidth);
             Assert.Equal(360, window.SidebarWidth);
 
@@ -73,7 +81,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public void MainWindow_ComposerSearchAndNavigation_WorkTogether()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
         window.Show();
         try
@@ -116,7 +124,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public void MainWindow_EnterInComposerSavesRecord()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
         window.Show();
         try
@@ -163,7 +171,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public async Task ChatViewModel_StreamsReplyAndStoresBackendSession()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var bus = new WorkbenchBus();
         var conversation = store.CreateConversation("流式测试");
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -223,11 +231,11 @@ public sealed class AvaloniaUiTests : IDisposable
 
         Assert.False(chat.IsReplying);
         Assert.Equal("backend-session-1", store.FindConversation(conversation.Id).BackendSessionId);
-        Assert.Equal(2, store.FindConversation(conversation.Id).Messages.Count);
-        Assert.Equal("**你好**，世界", store.FindConversation(conversation.Id).Messages[^1].Content);
-        Assert.Equal("deepseek", store.FindConversation(conversation.Id).Messages[^1].Origin);
-        Assert.Equal("先读取 note.txt。", store.FindConversation(conversation.Id).Messages[^1].Reasoning);
-        var storedToolCall = Assert.Single(store.FindConversation(conversation.Id).Messages[^1].ToolCalls);
+        Assert.Equal(2, chat.Messages.Count);
+        Assert.Equal("**你好**，世界", chat.Messages[^1].Content);
+        Assert.Equal("DeepSeek Agent", chat.Messages[^1].OriginLabel);
+        Assert.Equal("先读取 note.txt。", chat.Messages[^1].Reasoning);
+        var storedToolCall = Assert.Single(chat.Messages[^1].ToolCalls);
         Assert.Equal("completed", storedToolCall.Status);
         Assert.Equal("note content", storedToolCall.Result);
     }
@@ -235,7 +243,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public async Task ChatViewModel_CancelledTurnAppendsLocalStopNote()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var bus = new WorkbenchBus();
         var conversation = store.CreateConversation("取消测试");
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -257,14 +265,14 @@ public sealed class AvaloniaUiTests : IDisposable
         await send;
 
         Assert.False(chat.IsReplying);
-        Assert.Equal("已停止这次回复。", store.FindConversation(conversation.Id).Messages[^1].Content);
-        Assert.Equal("local", store.FindConversation(conversation.Id).Messages[^1].Origin);
+        Assert.Equal("已停止这次回复。", chat.Messages[^1].Content);
+        Assert.Equal("本地说明", chat.Messages[^1].OriginLabel);
     }
 
     [AvaloniaFact]
     public async Task ChatViewModel_FailedTurnReportsToastWithoutFakeReply()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var bus = new WorkbenchBus();
         string? toast = null;
         bool wasError = false;
@@ -289,7 +297,7 @@ public sealed class AvaloniaUiTests : IDisposable
         await chat.SendMessageAsync("这次会失败");
 
         Assert.False(chat.IsReplying);
-        Assert.Single(store.FindConversation(conversation.Id).Messages);
+        Assert.Equal("这次会失败", Assert.Single(chat.Messages).Content);
         Assert.Equal("对话失败：network down", toast);
         Assert.True(wasError);
     }
@@ -297,7 +305,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public void QuickCapture_CtrlEnterSavesAndCloseHides()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var bus = new WorkbenchBus();
         var owner = new Window { Width = 800, Height = 600 };
         owner.Show();
@@ -334,7 +342,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public void MainWindow_GlobalShortcutOpensQuickCapture()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
         window.Show();
         try
@@ -358,7 +366,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public void SettingsDialog_SavesWorkspaceAndCustomToolPolicy()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var workspace = Path.Combine(_directory, "workspace");
         Directory.CreateDirectory(workspace);
         var dialog = new SettingsDialog(store) { Width = 680 };
@@ -389,16 +397,25 @@ public sealed class AvaloniaUiTests : IDisposable
             var showReasoning = dialog.FindControl<CheckBox>("ShowReasoningCheck");
             var showToolCalls = dialog.FindControl<CheckBox>("ShowToolCallsCheck");
             var ctrlEnter = dialog.FindControl<CheckBox>("CtrlEnterCheck");
+            var apiKey = dialog.FindControl<TextBox>("ApiKeyField");
+            var theme = dialog.FindControl<ComboBox>("ThemeCombo");
+            var accent = dialog.FindControl<ComboBox>("AccentCombo");
             Assert.NotNull(thinking);
             Assert.NotNull(maxSteps);
             Assert.NotNull(showReasoning);
             Assert.NotNull(showToolCalls);
             Assert.NotNull(ctrlEnter);
+            Assert.NotNull(apiKey);
+            Assert.NotNull(theme);
+            Assert.NotNull(accent);
             thinking.SelectedIndex = (int)AgentThinkingLevel.High;
             maxSteps.Value = 27;
             showReasoning.IsChecked = false;
             showToolCalls.IsChecked = false;
             ctrlEnter.IsChecked = true;
+            apiKey.Text = "sk-unit-test-secret";
+            theme.SelectedIndex = (int)AppThemeMode.Dark;
+            accent.SelectedIndex = (int)AppAccent.Rose;
             SaveScreenshot(dialog, "settings-dialog-custom.png");
 
             var save = dialog.FindControl<Button>("SaveButton");
@@ -415,6 +432,12 @@ public sealed class AvaloniaUiTests : IDisposable
             Assert.False(store.Data.Settings.ShowReasoning);
             Assert.False(store.Data.Settings.ShowToolCalls);
             Assert.True(store.Data.Settings.SendWithCtrlEnter);
+            Assert.Equal(AppThemeMode.Dark, store.Data.Settings.Theme);
+            Assert.Equal(AppAccent.Rose, store.Data.Settings.Accent);
+            Assert.Equal("sk-unit-test-secret",
+                ApiKeyProtector.Unprotect(store.Data.Settings.ProtectedApiKey));
+            Assert.DoesNotContain("sk-unit-test-secret",
+                File.ReadAllText(Path.Combine(_directory, "workbench.json")));
         }
         finally
         {
@@ -430,7 +453,7 @@ public sealed class AvaloniaUiTests : IDisposable
     [AvaloniaFact]
     public async Task MainWindow_SettingsCommandSavesWorkspaceAndUpdatesSidebar()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var workspace = Path.Combine(_directory, "command-workspace");
         Directory.CreateDirectory(workspace);
         var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
@@ -463,43 +486,81 @@ public sealed class AvaloniaUiTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void ChatView_ShowsReasoningAndToolCalls()
+    public async Task ChatView_ShowsReasoningAndToolCalls()
     {
-        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
         var workspace = Path.Combine(_directory, "chat-workspace");
         Directory.CreateDirectory(workspace);
         store.UpdateSettings(new WorkbenchSettingsUpdate(
             workspace, ToolPolicyPreset.Custom, ["read"], AgentThinkingLevel.High, 8,
             ShowReasoning: true, ShowToolCalls: true, SendWithCtrlEnter: false));
         var conversation = store.CreateConversation("思维链展示");
-        store.AddMessage(conversation.Id, "user", "读取工作区里的 note.txt。", "local");
-        store.AddMessage(conversation.Id, "assistant", "已读取工作区文件。", "deepseek",
-            "先读取工作区里的 note.txt，再根据内容回答。",
-            [new ChatToolCall
+        store.SetBackendSessionId(conversation.Id, "backend-session-display");
+        var history = new[]
+        {
+            new ChatMessage
             {
-                Id = "call-read",
-                Name = "read",
-                Arguments = """{"path":"note.txt"}""",
-                Status = "completed",
-                Result = "workspace-ok"
-            }]);
-        var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
+                Role = "user",
+                Content = "读取工作区里的 note.txt。",
+                Origin = "local",
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-1)
+            },
+            new ChatMessage
+            {
+                Role = "assistant",
+                Content = "已读取工作区文件。",
+                Origin = "deepseek",
+                Reasoning = "先读取工作区里的 note.txt，再根据内容回答。",
+                ToolCalls =
+                [
+                    new ChatToolCall
+                    {
+                        Id = "call-read",
+                        Name = "read",
+                        Arguments = """{"path":"note.txt"}""",
+                        Status = "completed",
+                        Result = "workspace-ok"
+                    }
+                ],
+                CreatedAt = DateTimeOffset.Now
+            }
+        };
+        var bus = new WorkbenchBus();
+        var chat = CreateChat(store, bus, new FakeAgentChatService
+        {
+            Run = (_, _, _, _, _, _) => throw new InvalidOperationException("not used"),
+            GetMessages = (_, _, _) => Task.FromResult<IReadOnlyList<ChatMessage>>(history)
+        });
+        chat.OpenConversation(conversation.Id);
+        for (var attempt = 0; attempt < 100 && chat.IsLoadingMessages; attempt++)
+        {
+            await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.False(chat.IsLoadingMessages);
+        var window = new Window
+        {
+            Width = 1280,
+            Height = 800,
+            Content = new ChatView { DataContext = chat }
+        };
         window.Show();
         try
         {
-            var row = window.ViewModel.Conversations.Single(item => item.Id == conversation.Id);
-            row.OpenCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
 
-            var assistant = window.ViewModel.Chat.Messages[1];
+            var assistant = chat.Messages[1];
             Assert.True(assistant.IsReasoningVisible);
             Assert.True(assistant.IsToolCallsVisible);
             Assert.Equal("先读取工作区里的 note.txt，再根据内容回答。", assistant.Reasoning);
             Assert.Equal("completed", Assert.Single(assistant.ToolCalls).Status);
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                block => block.Text == "读取工作区里的 note.txt。");
             SaveScreenshot(window, "chat-reasoning-tools.png");
 
             var hidden = new MessageViewModel(
-                store.FindConversation(conversation.Id).Messages[^1],
+                history[^1],
                 new WorkbenchSettings { ShowReasoning = false, ShowToolCalls = false });
             Assert.False(hidden.IsReasoningVisible);
             Assert.False(hidden.IsToolCallsVisible);
@@ -507,6 +568,62 @@ public sealed class AvaloniaUiTests : IDisposable
         finally
         {
             window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ThemeManager_AppliesModeAndAccentResources()
+    {
+        try
+        {
+            ThemeManager.Apply(new WorkbenchSettings
+            {
+                Theme = AppThemeMode.Dark,
+                Accent = AppAccent.Rose
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(ThemeVariant.Dark, Application.Current!.RequestedThemeVariant);
+            Assert.True(ThemeManager.IsDark);
+            var resources = Assert.IsType<ResourceDictionary>(Application.Current.Resources);
+            var dark = Assert.IsAssignableFrom<ResourceDictionary>(
+                resources.ThemeDictionaries[ThemeVariant.Dark]);
+            Assert.Equal(Color.Parse("#FF8BA7"),
+                Assert.IsAssignableFrom<ISolidColorBrush>(dark["AccentBrush"]).Color);
+            Assert.Equal(Color.Parse("#202020"),
+                Assert.IsAssignableFrom<ISolidColorBrush>(dark["AppBackgroundBrush"]).Color);
+            var markdown = new MarkdownBlock { Markdown = "深色正文" };
+            Assert.Equal(Color.Parse("#FFFFFF"),
+                Assert.IsAssignableFrom<ISolidColorBrush>(
+                    Assert.IsType<Run>(markdown.Inlines![0]).Foreground).Color);
+
+            var store = WorkbenchStore.Open(Path.Combine(_directory, "theme.json"));
+            store.AddRecord("深色主题示例记录", "学习", "速记");
+            store.UpdateSettings(new WorkbenchSettingsUpdate(
+                _directory, ToolPolicyPreset.ReadOnly, WorkbenchTools.ReadOnlyTools,
+                AgentThinkingLevel.Low, 16, ShowReasoning: true, ShowToolCalls: true,
+                SendWithCtrlEnter: false, Theme: AppThemeMode.Dark, Accent: AppAccent.Rose));
+            ThemeManager.Apply(store.Data.Settings);
+            var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                SaveScreenshot(window, "home-dark-rose.png");
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            ThemeManager.Apply(new WorkbenchSettings { Theme = AppThemeMode.System });
+            Assert.Equal(ThemeVariant.Default, Application.Current.RequestedThemeVariant);
+        }
+        finally
+        {
+            ThemeManager.Apply(new WorkbenchSettings());
             Dispatcher.UIThread.RunJobs();
         }
     }
@@ -535,6 +652,7 @@ public sealed class AvaloniaUiTests : IDisposable
     private sealed class FakeAgentChatService : IAgentChatService
     {
         public required Func<string?, string, WorkbenchSettings, IAgentObserver, AgentChunkHandler, CancellationToken, Task<AgentRunResult>> Run { get; init; }
+        public Func<string, WorkbenchSettings, CancellationToken, Task<IReadOnlyList<ChatMessage>>>? GetMessages { get; init; }
 
         public Task<AgentRunResult> RunAsync(string? backendSessionId, string prompt,
             WorkbenchSettings settings, IAgentObserver observer, AgentChunkHandler onChunk,
@@ -542,5 +660,10 @@ public sealed class AvaloniaUiTests : IDisposable
             Run(backendSessionId, prompt, settings, observer, onChunk, cancellationToken);
 
         public Task DeleteBackendSessionAsync(string? backendSessionId, WorkbenchSettings settings) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(string backendSessionId,
+            WorkbenchSettings settings, CancellationToken cancellationToken) =>
+            GetMessages?.Invoke(backendSessionId, settings, cancellationToken) ??
+            Task.FromResult<IReadOnlyList<ChatMessage>>([]);
     }
 }

@@ -55,6 +55,21 @@
                     </StackPanel>
 
                     <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="模型 API" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="API Key 由当前 Windows 用户加密后保存在本机；留空则使用 MOCHI_BACKEND_API_KEY 环境变量。" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="ApiKeyField"
+                                     PasswordChar="●"
+                                     PlaceholderText="sk-..." />
+                            <CheckBox Grid.Column="1"
+                                      x:Name="ShowApiKeyCheck"
+                                      Content="显示"
+                                      VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
                         <TextBlock Classes="subheading" Text="工具策略" />
                         <TextBlock Classes="smallMuted"
                                    Text="选择 Agent 可以自动调用的工具。未选中的工具会被禁用，无法在后台执行。" />
@@ -122,6 +137,29 @@
                                            Maximum="64"
                                            Increment="1"
                                            FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="subheading" Text="外观" />
+                        <TextBlock Classes="smallMuted"
+                                   Text="选择 Fluent 的浅色/深色模式与强调色；保存后立即生效。" />
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0"
+                                       Text="主题"
+                                       VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1"
+                                      x:Name="ThemeCombo"
+                                      Width="140"
+                                      HorizontalAlignment="Left" />
+                            <TextBlock Grid.Column="2"
+                                       Text="强调色"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0" />
+                            <ComboBox Grid.Column="3"
+                                      x:Name="AccentCombo"
+                                      Width="140"
+                                      HorizontalAlignment="Left" />
                         </Grid>
                     </StackPanel>
 

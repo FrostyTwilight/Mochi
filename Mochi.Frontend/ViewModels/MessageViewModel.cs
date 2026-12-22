@@ -6,8 +6,8 @@ namespace Mochi.Frontend.ViewModels;
 
 public sealed class MessageViewModel : ObservableObject
 {
-    private readonly bool _showReasoning;
-    private readonly bool _showToolCalls;
+    private bool _showReasoning;
+    private bool _showToolCalls;
     private string _content;
     private string _reasoning;
     private bool _isReasoningExpanded = true;
@@ -68,5 +68,17 @@ public sealed class MessageViewModel : ObservableObject
     {
         get => _content;
         set => SetProperty(ref _content, value);
+    }
+
+    public void ApplyDisplaySettings(WorkbenchSettings settings)
+    {
+        _showReasoning = settings.ShowReasoning;
+        _showToolCalls = settings.ShowToolCalls;
+        OnPropertyChanged(nameof(IsReasoningVisible));
+        OnPropertyChanged(nameof(IsToolCallsVisible));
+        foreach (var toolCall in ToolCalls)
+        {
+            toolCall.RefreshTheme();
+        }
     }
 }

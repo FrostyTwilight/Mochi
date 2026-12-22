@@ -22,7 +22,7 @@
                 </Border>
                 <TextBlock Classes="title" Text="今天想聊点什么？" TextAlignment="Center" />
                 <TextBlock Classes="muted"
-                           Text="记录你的思考，也可以直接问我。对话由 DeepSeek Agent 回复，只读工具仅访问文档目录。"
+                           Text="记录你的思考，也可以直接问我。对话由 DeepSeek Agent 回复，消息保存在 Backend Session 中。"
                            TextAlignment="Center"
                            TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal"
@@ -46,6 +46,12 @@
                             CommandParameter="我该先验证什么？" />
                 </StackPanel>
             </StackPanel>
+
+            <TextBlock IsVisible="{Binding IsLoadingMessages}"
+                       Classes="muted"
+                       Text="正在从 Backend 读取会话消息…"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
 
             <ScrollViewer x:Name="MessageScroll"
                           IsVisible="{Binding HasMessages}"
@@ -141,10 +147,10 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
                                     </StackPanel>
-                                    <TextBlock Classes="bodySoft"
-                                               Foreground="{DynamicResource TextBrush}"
-                                               Text="{Binding Content}"
-                                               IsVisible="{Binding IsUser}" />
+                                    <SelectableTextBlock Classes="bodySoft"
+                                                         Foreground="{DynamicResource TextBrush}"
+                                                         Text="{Binding Content}"
+                                                         IsVisible="{Binding IsUser}" />
                                     <markdown:MarkdownBlock Markdown="{Binding Content}"
                                                              IsVisible="{Binding IsAssistant}" />
                                     <TextBlock Classes="time"

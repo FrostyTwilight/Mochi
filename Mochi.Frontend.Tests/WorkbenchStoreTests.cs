@@ -1,4 +1,5 @@
 using Mochi.Frontend.Core;
+using Mochi.Frontend.Services;
 
 namespace Mochi.Frontend.Tests;
 
@@ -21,28 +22,27 @@ public sealed class WorkbenchStoreTests : IDisposable
     [Fact]
     public void SaveAndReopen_PreservesRecordsConversationsAndBackendSessionId()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         store.AddCategory("项目");
         var record = store.AddRecord("周五前整理访谈纪要", "项目", "导入");
         var conversation = store.CreateConversation();
-        store.AddMessage(conversation.Id, "user", "先验证哪个问题？");
-        store.AddMessage(conversation.Id, "assistant", "先验证补货是否真的依赖预测。");
+        store.RecordPromptSent(conversation.Id, "先验证哪个问题？");
         store.SetBackendSessionId(conversation.Id, "backend-session-1");
 
-        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var reopened = WorkbenchStore.Open(_path);
 
         Assert.Equal("项目", reopened.Data.Categories[^2]);
         Assert.Equal(record.Content, reopened.Data.Records.Single().Content);
         Assert.Equal("backend-session-1", reopened.Data.Conversations.Single().BackendSessionId);
         Assert.Equal("先验证哪个问题", reopened.Data.Conversations.Single().Title);
-        Assert.Equal(2, reopened.Data.Conversations.Single().Messages.Count);
+        Assert.DoesNotContain("messages", File.ReadAllText(_path), StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(_path + ".tmp"));
     }
 
     [Fact]
     public void SearchRecords_FiltersByKeywordAndCategoryAndSortsNewestFirst()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         var older = store.AddRecord("补货流程需要画成图", "工作");
         var newer = store.AddRecord("补货预测先用表格验证", "工作");
         store.AddRecord("周末去公园散步", "生活");
@@ -58,7 +58,7 @@ public sealed class WorkbenchStoreTests : IDisposable
     [Fact]
     public void DeleteRecord_ReportsWhetherARecordWasRemoved()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         var remove = store.AddRecord("要删除的记录", "灵感");
 
         Assert.True(store.DeleteRecord(remove.Id));
@@ -69,7 +69,7 @@ public sealed class WorkbenchStoreTests : IDisposable
     [Fact]
     public void CategoryManagement_MovesAffectedRecords()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         var record = store.AddRecord("测试分类", "待定");
 
         store.RenameCategory("待定", "项目");
@@ -85,12 +85,12 @@ public sealed class WorkbenchStoreTests : IDisposable
     [Fact]
     public void ConversationListing_PinsFirstThenUsesRecentActivity()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         var first = store.CreateConversation("第一条");
         var second = store.CreateConversation("第二条");
         var third = store.CreateConversation("第三条");
         store.TogglePinConversation(second.Id);
-        store.AddMessage(first.Id, "user", "新消息");
+        store.TouchConversation(first.Id);
 
         var listed = store.SearchConversations().Select(c => c.Id).ToList();
 
@@ -100,24 +100,40 @@ public sealed class WorkbenchStoreTests : IDisposable
     }
 
     [Fact]
-    public void Seed_OnlyRunsWhenFileDoesNotExist()
+    public void NewWorkspace_StartsEmpty()
     {
-        var seeded = WorkbenchStore.Open(_path, seedOnFirstRun: true,
-            now: new DateTimeOffset(2026, 12, 22, 20, 0, 0, TimeSpan.FromHours(8)));
-        Assert.True(seeded.Data.Records.Count >= 5);
-        Assert.Single(seeded.Data.Conversations);
+        var store = WorkbenchStore.Open(_path);
+        Assert.Empty(store.Data.Records);
+        Assert.Empty(store.Data.Conversations);
+        Assert.Contains(WorkbenchStore.Uncategorized, store.Data.Categories);
 
-        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: true);
-        Assert.Equal(seeded.Data.Records.Count, reopened.Data.Records.Count);
+        store.AddRecord("唯一的真实记录", "灵感", "速记");
+        var reopened = WorkbenchStore.Open(_path);
+        Assert.Equal("唯一的真实记录", Assert.Single(reopened.Data.Records).Content);
+    }
+
+    [Fact]
+    public void LegacyMessageMirror_IsIgnoredAndRemovedOnNextSave()
+    {
+        File.WriteAllText(_path, """
+            {"records":[],"conversations":[{"id":"legacy","title":"旧会话","backendSessionId":"backend-old","messages":[{"role":"user","content":"应该被忽略"}]}],"categories":["未分类"],"settings":{}}
+            """);
+
+        var store = WorkbenchStore.Open(_path);
+        var conversation = Assert.Single(store.Data.Conversations);
+        Assert.Equal("backend-old", conversation.BackendSessionId);
+
+        store.TouchConversation(conversation.Id);
+        Assert.DoesNotContain("messages", File.ReadAllText(_path), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void SidebarWidth_IsPersistedAndValidated()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
 
         store.SetSidebarWidth(342.56);
-        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var reopened = WorkbenchStore.Open(_path);
 
         Assert.Equal(342.6, reopened.Data.Settings.SidebarWidth);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -130,13 +146,15 @@ public sealed class WorkbenchStoreTests : IDisposable
     [Fact]
     public void AgentSettings_ArePersistedResolvedAndValidated()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
         var workspace = Path.Combine(_directory, "workspace");
         Directory.CreateDirectory(workspace);
+        var protectedApiKey = ApiKeyProtector.Protect("sk-test-secret");
 
         store.UpdateSettings(Update(workspace, ToolPolicyPreset.Custom, ["read", "shell", "read"],
-            AgentThinkingLevel.High, 24, showReasoning: false, showToolCalls: false, sendWithCtrlEnter: true));
-        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+            AgentThinkingLevel.High, 24, showReasoning: false, showToolCalls: false, sendWithCtrlEnter: true,
+            theme: AppThemeMode.Dark, accent: AppAccent.Teal, protectedApiKey: protectedApiKey));
+        var reopened = WorkbenchStore.Open(_path);
 
         Assert.Equal(Path.GetFullPath(workspace), reopened.Data.Settings.WorkspacePath);
         Assert.Equal(ToolPolicyPreset.Custom, reopened.Data.Settings.ToolPolicy);
@@ -147,6 +165,11 @@ public sealed class WorkbenchStoreTests : IDisposable
         Assert.False(reopened.Data.Settings.ShowReasoning);
         Assert.False(reopened.Data.Settings.ShowToolCalls);
         Assert.True(reopened.Data.Settings.SendWithCtrlEnter);
+        Assert.Equal(AppThemeMode.Dark, reopened.Data.Settings.Theme);
+        Assert.Equal(AppAccent.Teal, reopened.Data.Settings.Accent);
+        Assert.Equal("sk-test-secret",
+            ApiKeyProtector.Unprotect(reopened.Data.Settings.ProtectedApiKey));
+        Assert.DoesNotContain("sk-test-secret", File.ReadAllText(_path));
 
         Assert.Throws<ArgumentException>(() =>
             store.UpdateSettings(Update("relative-workspace", ToolPolicyPreset.ReadOnly, [])));
@@ -188,7 +211,7 @@ public sealed class WorkbenchStoreTests : IDisposable
         File.WriteAllText(_path,
             """{"version":1,"records":[],"conversations":[],"categories":["未分类"]}""");
 
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var store = WorkbenchStore.Open(_path);
 
         Assert.Equal(ToolPolicyPreset.ReadOnly, store.Data.Settings.ToolPolicy);
         Assert.Equal("", store.Data.Settings.WorkspacePath);
@@ -201,38 +224,34 @@ public sealed class WorkbenchStoreTests : IDisposable
         Assert.True(store.Data.Settings.ShowReasoning);
         Assert.True(store.Data.Settings.ShowToolCalls);
         Assert.False(store.Data.Settings.SendWithCtrlEnter);
+        Assert.Equal(AppThemeMode.Light, store.Data.Settings.Theme);
+        Assert.Equal(AppAccent.Blue, store.Data.Settings.Accent);
+        Assert.Equal("", store.Data.Settings.ProtectedApiKey);
     }
 
     [Fact]
-    public void ChatMessage_PersistsReasoningAndToolCalls()
+    public void Conversations_AreMetadataOnly_AndSearchByTitle()
     {
-        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
-        var conversation = store.CreateConversation("工具调用测试");
-        store.AddMessage(conversation.Id, "assistant", "已经读取文件。", "deepseek",
-            "先查看工作区中的目标文件。",
-            [new ChatToolCall
-            {
-                Id = "call-1",
-                Name = "read",
-                Arguments = """{"path":"note.txt"}""",
-                Status = "completed",
-                Result = "hello"
-            }]);
+        var store = WorkbenchStore.Open(_path);
+        var conversation = store.CreateConversation();
+        store.RecordPromptSent(conversation.Id, "先验证哪个问题？");
+        store.SetBackendSessionId(conversation.Id, "backend-session-1");
 
-        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
-        var message = Assert.Single(reopened.FindConversation(conversation.Id).Messages);
-        var toolCall = Assert.Single(message.ToolCalls);
-
-        Assert.Equal("先查看工作区中的目标文件。", message.Reasoning);
-        Assert.Equal("call-1", toolCall.Id);
-        Assert.Equal("read", toolCall.Name);
-        Assert.Equal("completed", toolCall.Status);
-        Assert.Equal("hello", toolCall.Result);
+        var reopened = WorkbenchStore.Open(_path);
+        var saved = reopened.FindConversation(conversation.Id);
+        Assert.Equal("先验证哪个问题", saved.Title);
+        Assert.Equal("backend-session-1", saved.BackendSessionId);
+        Assert.Single(reopened.SearchConversations("先验证"));
+        Assert.Empty(reopened.SearchConversations("工具调用"));
+        Assert.DoesNotContain("messages", File.ReadAllText(_path), StringComparison.OrdinalIgnoreCase);
     }
 
     private static WorkbenchSettingsUpdate Update(string workspace, ToolPolicyPreset policy,
         IReadOnlyList<string> tools, AgentThinkingLevel thinking = AgentThinkingLevel.Low,
         int maxSteps = WorkbenchSettings.DefaultAgentMaxSteps, bool showReasoning = true,
-        bool showToolCalls = true, bool sendWithCtrlEnter = false) =>
-        new(workspace, policy, tools, thinking, maxSteps, showReasoning, showToolCalls, sendWithCtrlEnter);
+        bool showToolCalls = true, bool sendWithCtrlEnter = false,
+        AppThemeMode theme = AppThemeMode.Light, AppAccent accent = AppAccent.Blue,
+        string protectedApiKey = "") =>
+        new(workspace, policy, tools, thinking, maxSteps, showReasoning, showToolCalls,
+            sendWithCtrlEnter, theme, accent, protectedApiKey);
 }

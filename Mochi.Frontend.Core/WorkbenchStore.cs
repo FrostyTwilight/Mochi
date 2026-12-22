@@ -34,8 +34,7 @@ public sealed class WorkbenchStore
     public string FilePath { get; }
     public WorkbenchData Data { get; }
 
-    public static WorkbenchStore Open(string filePath, bool seedOnFirstRun = true,
-        TimeProvider? time = null, DateTimeOffset? now = null)
+    public static WorkbenchStore Open(string filePath, TimeProvider? time = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         time ??= TimeProvider.System;
@@ -47,13 +46,7 @@ public sealed class WorkbenchStore
             return new WorkbenchStore(filePath, existing, time);
         }
 
-        var data = new WorkbenchData();
-        if (seedOnFirstRun)
-        {
-            SeedData.Populate(data, now ?? time.GetLocalNow());
-        }
-
-        var store = new WorkbenchStore(filePath, data, time);
+        var store = new WorkbenchStore(filePath, new WorkbenchData(), time);
         store.Save();
         return store;
     }
@@ -215,28 +208,23 @@ public sealed class WorkbenchStore
         return conversation;
     }
 
-    public ChatMessage AddMessage(string conversationId, string role, string content,
-        string origin = "local", string reasoning = "", IReadOnlyList<ChatToolCall>? toolCalls = null)
+    public void RecordPromptSent(string conversationId, string prompt)
     {
         var conversation = FindConversation(conversationId);
-        var message = new ChatMessage
+        conversation.UpdatedAt = _time.GetLocalNow();
+        if (conversation.Title == "新对话" || string.IsNullOrWhiteSpace(conversation.Title))
         {
-            Role = role,
-            Content = content.Trim(),
-            Origin = origin,
-            Reasoning = reasoning,
-            ToolCalls = toolCalls is null ? [] : [.. toolCalls],
-            CreatedAt = _time.GetLocalNow()
-        };
-        conversation.Messages.Add(message);
-        conversation.UpdatedAt = message.CreatedAt;
-        if (role == "user" && (conversation.Title == "新对话" || string.IsNullOrWhiteSpace(conversation.Title)))
-        {
-            conversation.Title = MakeConversationTitle(message.Content);
+            conversation.Title = MakeConversationTitle(prompt.Trim());
         }
 
         Save();
-        return message;
+    }
+
+    public void TouchConversation(string conversationId)
+    {
+        var conversation = FindConversation(conversationId);
+        conversation.UpdatedAt = _time.GetLocalNow();
+        Save();
     }
 
     public Conversation FindConversation(string id) =>
@@ -279,8 +267,7 @@ public sealed class WorkbenchStore
         if (query.Length > 0)
         {
             conversations = conversations.Where(c =>
-                c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                c.Messages.Any(m => m.Content.Contains(query, StringComparison.OrdinalIgnoreCase)));
+                c.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
         return conversations
@@ -346,6 +333,16 @@ public sealed class WorkbenchStore
             throw new ArgumentOutOfRangeException(nameof(update), "未知的思考强度。");
         }
 
+        if (!Enum.IsDefined(update.Theme))
+        {
+            throw new ArgumentOutOfRangeException(nameof(update), "未知的界面主题。");
+        }
+
+        if (!Enum.IsDefined(update.Accent))
+        {
+            throw new ArgumentOutOfRangeException(nameof(update), "未知的强调色。");
+        }
+
         var knownTools = WorkbenchTools.Available.Select(tool => tool.Name)
             .ToHashSet(StringComparer.Ordinal);
         var tools = update.CustomAllowedTools.Distinct(StringComparer.Ordinal).ToArray();
@@ -365,6 +362,9 @@ public sealed class WorkbenchStore
         Data.Settings.ShowReasoning = update.ShowReasoning;
         Data.Settings.ShowToolCalls = update.ShowToolCalls;
         Data.Settings.SendWithCtrlEnter = update.SendWithCtrlEnter;
+        Data.Settings.Theme = update.Theme;
+        Data.Settings.Accent = update.Accent;
+        Data.Settings.ProtectedApiKey = update.ProtectedApiKey;
         Save();
     }
 

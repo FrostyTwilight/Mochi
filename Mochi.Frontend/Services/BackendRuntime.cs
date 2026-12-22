@@ -11,10 +11,15 @@ public static class BackendRuntime
     public static BackendProfile CreateProfile(WorkbenchSettings settings)
     {
         var apiKey = Environment.GetEnvironmentVariable("MOCHI_BACKEND_API_KEY");
+        if (!string.IsNullOrWhiteSpace(settings.ProtectedApiKey))
+        {
+            apiKey = ApiKeyProtector.Unprotect(settings.ProtectedApiKey);
+        }
+
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             throw new InvalidOperationException(
-                "尚未配置 DeepSeek API Key。请设置 MOCHI_BACKEND_API_KEY 后重试。");
+                "尚未配置 DeepSeek API Key。请在设置中填写，或设置 MOCHI_BACKEND_API_KEY 后重试。");
         }
 
         var executable = ResolveExecutable();

@@ -98,7 +98,7 @@
                         <Border Width="6"
                                 Height="6"
                                 CornerRadius="3"
-                                Background="#0067C0"
+                                Background="{DynamicResource AccentBrush}"
                                 VerticalAlignment="Center" />
                         <TextBlock Classes="tiny" Text="本地保存 · 自动写入" VerticalAlignment="Center" />
                     </StackPanel>

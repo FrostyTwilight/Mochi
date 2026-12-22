@@ -20,9 +20,9 @@ public sealed class Conversation
     public string? BackendSessionId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
-    public List<ChatMessage> Messages { get; set; } = [];
 }
 
+/// <summary>Display-only message projection loaded from a Backend session on demand.</summary>
 public sealed class ChatMessage
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -61,6 +61,9 @@ public sealed class WorkbenchSettings
     public int AgentMaxSteps { get; set; } = DefaultAgentMaxSteps;
     public bool ShowReasoning { get; set; } = true;
     public bool ShowToolCalls { get; set; } = true;
+    public AppThemeMode Theme { get; set; } = AppThemeMode.Light;
+    public AppAccent Accent { get; set; } = AppAccent.Blue;
+    public string ProtectedApiKey { get; set; } = "";
 }
 
 public sealed record WorkbenchSettingsUpdate(
@@ -71,7 +74,10 @@ public sealed record WorkbenchSettingsUpdate(
     int AgentMaxSteps,
     bool ShowReasoning,
     bool ShowToolCalls,
-    bool SendWithCtrlEnter);
+    bool SendWithCtrlEnter,
+    AppThemeMode Theme = AppThemeMode.Light,
+    AppAccent Accent = AppAccent.Blue,
+    string ProtectedApiKey = "");
 
 public sealed class WorkbenchData
 {

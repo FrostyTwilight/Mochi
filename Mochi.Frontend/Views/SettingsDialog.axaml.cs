@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Mochi.Frontend.Core;
+using Mochi.Frontend.Services;
 using Mochi.Frontend.ViewModels;
 
 namespace Mochi.Frontend.Views;
@@ -35,6 +37,20 @@ public partial class SettingsDialog : Window
             WorkbenchTools.DisplayName(AgentThinkingLevel.Max),
             WorkbenchTools.DisplayName(AgentThinkingLevel.None)
         };
+        ThemeCombo.ItemsSource = new[]
+        {
+            WorkbenchTools.DisplayName(AppThemeMode.Light),
+            WorkbenchTools.DisplayName(AppThemeMode.Dark),
+            WorkbenchTools.DisplayName(AppThemeMode.System)
+        };
+        AccentCombo.ItemsSource = new[]
+        {
+            WorkbenchTools.DisplayName(AppAccent.Blue),
+            WorkbenchTools.DisplayName(AppAccent.Teal),
+            WorkbenchTools.DisplayName(AppAccent.Amber),
+            WorkbenchTools.DisplayName(AppAccent.Purple),
+            WorkbenchTools.DisplayName(AppAccent.Rose)
+        };
         foreach (var tool in WorkbenchTools.Available)
         {
             ToolOptions.Add(new ToolOptionViewModel(tool.Name, tool.Title, tool.Description, OnToolToggled));
@@ -57,6 +73,19 @@ public partial class SettingsDialog : Window
         ShowReasoningCheck.IsChecked = settings.ShowReasoning;
         ShowToolCallsCheck.IsChecked = settings.ShowToolCalls;
         CtrlEnterCheck.IsChecked = settings.SendWithCtrlEnter;
+        ThemeCombo.SelectedIndex = (int)settings.Theme;
+        AccentCombo.SelectedIndex = (int)settings.Accent;
+        try
+        {
+            ApiKeyField.Text = ApiKeyProtector.Unprotect(settings.ProtectedApiKey);
+        }
+        catch (Exception exception) when (exception is CryptographicException or FormatException)
+        {
+            ShowError("无法解密已保存的 API Key，请重新输入。");
+        }
+
+        ShowApiKeyCheck.IsCheckedChanged += (_, _) =>
+            ApiKeyField.RevealPassword = ShowApiKeyCheck.IsChecked == true;
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += (_, _) => WorkspaceField.Focus();
@@ -183,6 +212,12 @@ public partial class SettingsDialog : Window
             return;
         }
 
+        if (ThemeCombo.SelectedIndex < 0 || AccentCombo.SelectedIndex < 0)
+        {
+            ShowError("请选择界面主题和强调色。");
+            return;
+        }
+
         _customSelection.Clear();
         _customSelection.UnionWith(ToolOptions.Where(tool => tool.IsSelected).Select(tool => tool.Name));
         var update = new WorkbenchSettingsUpdate(
@@ -193,7 +228,10 @@ public partial class SettingsDialog : Window
             maxSteps,
             ShowReasoningCheck.IsChecked == true,
             ShowToolCallsCheck.IsChecked == true,
-            CtrlEnterCheck.IsChecked == true);
+            CtrlEnterCheck.IsChecked == true,
+            (AppThemeMode)ThemeCombo.SelectedIndex,
+            (AppAccent)AccentCombo.SelectedIndex,
+            ApiKeyProtector.Protect(ApiKeyField.Text?.Trim() ?? ""));
 
         try
         {

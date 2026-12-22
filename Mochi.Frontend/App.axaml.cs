@@ -25,7 +25,8 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             try
             {
-                var store = WorkbenchStore.Open(MochiPaths.WorkbenchFile, seedOnFirstRun: true);
+                var store = WorkbenchStore.Open(MochiPaths.WorkbenchFile);
+                ThemeManager.Apply(store.Data.Settings);
                 var window = new MainWindow(store, new WorkbenchBus());
                 desktop.MainWindow = window;
                 var exitStarted = false;

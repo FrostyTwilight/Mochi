@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Avalonia;
+
+[assembly: SupportedOSPlatform("windows")]
 
 namespace Mochi.Frontend;
 

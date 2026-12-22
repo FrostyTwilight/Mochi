@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using Mochi.Frontend.Core;
 using Mochi.Frontend.Services;
 using Mochi.Frontend.ViewModels;
@@ -40,18 +41,18 @@ public sealed class AgentChatIntegrationTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(workspace, "note.txt"), "workspace-ok");
 
             await using var server = await FakeAgentModelServer.StartAsync();
-            Environment.SetEnvironmentVariable("MOCHI_BACKEND_API_KEY", "test-key");
+            Environment.SetEnvironmentVariable("MOCHI_BACKEND_API_KEY", null);
             Environment.SetEnvironmentVariable("MOCHI_DATA_DIR", dataDirectory);
             Environment.SetEnvironmentVariable("MOCHI_BACKEND_EXE", FindBackendExecutable());
             Environment.SetEnvironmentVariable("MOCHI_DEEPSEEK_BASE_URL", server.BaseUrl);
             Environment.SetEnvironmentVariable("MOCHI_DEEPSEEK_MODEL", "deepseek-flash");
 
-            var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"),
-                seedOnFirstRun: false);
+            var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"));
             store.UpdateSettings(new WorkbenchSettingsUpdate(
                 workspace, ToolPolicyPreset.Custom, ["read"],
                 AgentThinkingLevel.High, 4, ShowReasoning: true, ShowToolCalls: true,
-                SendWithCtrlEnter: false));
+                SendWithCtrlEnter: false, Theme: AppThemeMode.Dark, Accent: AppAccent.Teal,
+                ProtectedApiKey: ApiKeyProtector.Protect("test-key")));
             var conversation = store.CreateConversation("真实 Agent 集成测试");
             var bus = new WorkbenchBus();
             string? toast = null;
@@ -65,9 +66,8 @@ public sealed class AgentChatIntegrationTests : IDisposable
             Assert.False(chat.IsReplying);
             var stored = store.FindConversation(conversation.Id);
             Assert.True(stored.BackendSessionId is not null, toast ?? "Agent run produced no session ID.");
-            var reply = stored.Messages[^1];
-            Assert.Equal("assistant", reply.Role);
-            Assert.Equal("deepseek", reply.Origin);
+            var reply = chat.Messages[^1];
+            Assert.Equal("DeepSeek Agent", reply.OriginLabel);
             Assert.Equal("已读取工作区文件。", reply.Content);
             Assert.Equal("先读取工作区里的 note.txt，再回答。\n\n根据文件内容整理回答。",
                 reply.Reasoning);
@@ -116,13 +116,31 @@ public sealed class AgentChatIntegrationTests : IDisposable
                 .Select(process => process.Id).ToHashSet();
             Assert.NotEmpty(backendPids);
 
+            chat.OpenConversation(conversation.Id);
+            for (var attempt = 0; attempt < 200 && chat.IsLoadingMessages; attempt++)
+            {
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.False(chat.IsLoadingMessages);
+            Assert.Equal(2, chat.Messages.Count);
+            var loadedReply = chat.Messages[^1];
+            Assert.Equal("已读取工作区文件。", loadedReply.Content);
+            Assert.Equal("先读取工作区里的 note.txt，再回答。\n\n根据文件内容整理回答。",
+                loadedReply.Reasoning);
+            var loadedToolCall = Assert.Single(loadedReply.ToolCalls);
+            Assert.Equal("read", loadedToolCall.Name);
+            Assert.Equal("workspace-ok", loadedToolCall.Result);
+            Assert.Equal("completed", loadedToolCall.Status);
+
             await chat.SendMessageAsync("再确认一次。");
 
             var afterPids = Process.GetProcessesByName("Mochi.Backend")
                 .Select(process => process.Id).ToHashSet();
             Assert.Equal(backendPids, afterPids);
             Assert.Equal(3, server.RequestBodies.Length);
-            Assert.Equal("已读取工作区文件。", store.FindConversation(conversation.Id).Messages[^1].Content);
+            Assert.Equal("已读取工作区文件。", chat.Messages[^1].Content);
         }
         finally
         {

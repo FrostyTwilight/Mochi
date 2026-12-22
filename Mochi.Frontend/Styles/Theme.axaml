@@ -1,42 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Styles.Resources>
-        <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F3F3F3" />
-        <SolidColorBrush x:Key="SidebarBrush" Color="#FAFAFA" />
-        <SolidColorBrush x:Key="TopbarBrush" Color="#FAFAFA" />
-        <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="InputBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="RaisedBrush" Color="#F5F5F5" />
-        <SolidColorBrush x:Key="ControlBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="ControlHoverBrush" Color="#F5F5F5" />
-        <SolidColorBrush x:Key="ControlPressedBrush" Color="#F0F0F0" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#E5E5E5" />
-        <SolidColorBrush x:Key="BorderStrongBrush" Color="#C8C8C8" />
-        <SolidColorBrush x:Key="TextBrush" Color="#1B1B1B" />
-        <SolidColorBrush x:Key="TextSoftBrush" Color="#424242" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#616161" />
-        <SolidColorBrush x:Key="SubtleBrush" Color="#8A8A8A" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />
-        <SolidColorBrush x:Key="AccentHoverBrush" Color="#1975C5" />
-        <SolidColorBrush x:Key="AccentPressedBrush" Color="#005A9E" />
-        <SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F3FC" />
-        <SolidColorBrush x:Key="AccentTextBrush" Color="#005A9E" />
-        <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C" />
-        <SolidColorBrush x:Key="DangerHoverBrush" Color="#D13438" />
-        <SolidColorBrush x:Key="DangerPressedBrush" Color="#A52619" />
-        <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDE7E9" />
-        <SolidColorBrush x:Key="DangerTextBrush" Color="#C42B1C" />
-        <SolidColorBrush x:Key="UserBubbleBrush" Color="#E8F3FC" />
-        <SolidColorBrush x:Key="UserBubbleBorderBrush" Color="#C5DDF5" />
-        <SolidColorBrush x:Key="AssistantBubbleBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="CodeTextBrush" Color="#005A9E" />
-        <SolidColorBrush x:Key="HighlightBrush" Color="#FFF4CE" />
-        <SolidColorBrush x:Key="ToastBrush" Color="#2B2B2B" />
-        <SolidColorBrush x:Key="ToastErrorBrush" Color="#A52619" />
-    </Styles.Resources>
-
     <Style Selector="Window">
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" />
         <Setter Property="FontSize" Value="14" />
@@ -343,7 +306,7 @@
         <Setter Property="MinHeight" Value="34" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
-        <Setter Property="SelectionBrush" Value="#B7D7F5" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource SelectionBrush}" />
         <Setter Property="SelectionForegroundBrush" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="TextBox.sidebarSearch">

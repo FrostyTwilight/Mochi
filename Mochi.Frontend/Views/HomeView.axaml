@@ -21,7 +21,7 @@
         <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="12">
             <Border Grid.Column="0" Classes="stat">
                 <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
-                    <Border Classes="recordBar" Background="#0067C0" />
+                    <Border Classes="recordBar" Background="{DynamicResource AccentBrush}" />
                     <StackPanel Grid.Column="1">
                         <TextBlock Classes="statNumber" Text="{Binding TodayCount}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">

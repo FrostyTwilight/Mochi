@@ -16,6 +16,22 @@ public enum AgentThinkingLevel
     None
 }
 
+public enum AppThemeMode
+{
+    Light,
+    Dark,
+    System
+}
+
+public enum AppAccent
+{
+    Blue,
+    Teal,
+    Amber,
+    Purple,
+    Rose
+}
+
 public sealed record WorkbenchToolInfo(string Name, string Title, string Description);
 
 /// <summary>
@@ -80,6 +96,24 @@ public static class WorkbenchTools
         AgentThinkingLevel.Max => "max",
         AgentThinkingLevel.None => "none",
         _ => throw new ArgumentOutOfRangeException(nameof(level))
+    };
+
+    public static string DisplayName(AppThemeMode mode) => mode switch
+    {
+        AppThemeMode.Light => "浅色",
+        AppThemeMode.Dark => "深色",
+        AppThemeMode.System => "跟随系统",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
+
+    public static string DisplayName(AppAccent accent) => accent switch
+    {
+        AppAccent.Blue => "Fluent 蓝",
+        AppAccent.Teal => "薄荷青",
+        AppAccent.Amber => "琥珀橙",
+        AppAccent.Purple => "紫藤",
+        AppAccent.Rose => "樱粉",
+        _ => throw new ArgumentOutOfRangeException(nameof(accent))
     };
 
     private static IReadOnlyList<string> ResolveCustom(IReadOnlyList<string> allowedTools)
