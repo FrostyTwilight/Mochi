@@ -273,6 +273,14 @@ namespace Mochi.Cli
                 case ":thinking":
                     SetThinking(argument);
                     return true;
+                case ":system":
+                    await InsertMessageAsync(
+                        "AddSystemText", "system", argument);
+                    return true;
+                case ":assistant":
+                    await InsertMessageAsync(
+                        "AddAssistantText", "assistant", argument);
+                    return true;
                 default:
                     Console.Error.WriteLine(
                         $"Unknown command '{command}'. Type :help.");
@@ -351,6 +359,36 @@ namespace Mochi.Cli
             Console.WriteLine($"thinking: {_thinking}");
         }
 
+        private async Task InsertMessageAsync(string backendCommand,
+            string label, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                Console.Error.WriteLine($"Usage: :{label} <text>");
+                return;
+            }
+
+            SessionDriver driver;
+            if (_sessionId is null)
+            {
+                driver = await _runtime.CreateSessionAsync(_backendProfile);
+                _sessionId = driver.SessionId;
+                Console.Error.WriteLine($"session: {_sessionId}");
+            }
+            else
+            {
+                driver = await _runtime.OpenSessionAsync(
+                    _sessionId, _backendProfile);
+            }
+
+            await using (driver)
+            {
+                var id = await driver.SendAsync<long>(
+                    backendCommand, [text]);
+                Console.WriteLine($"Inserted {label} message {id}.");
+            }
+        }
+
         private static async Task<BackendConfig> ReadConfigAsync(string snapshotPath,
             CancellationToken cancellationToken)
         {
@@ -398,6 +436,8 @@ namespace Mochi.Cli
                   :disable <tools>   Disable tools for later prompts
                   :tools             List available tools and their state
                   :thinking [level]  Show or set low, high, max, or none
+                  :system <text>     Insert a system message into the current session
+                  :assistant <text>  Insert an assistant message into the current session
                   :help              Show this help
                   :quit              Exit the CLI
 

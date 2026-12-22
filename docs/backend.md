@@ -254,6 +254,10 @@ Backend 目前内置 `echo`、`edit`、`write`、`read`、`listdir`、`grep` 工
 这样重排；因此用户插话不会导致工具调用配对失效，下一模型帧也能收到合法的
 assistant tool-calls → tool results → user 顺序。
 
+`AddSystemText` 和 `AddAssistantText` 分别追加一条文本 System 消息和 Assistant
+消息并返回消息 ID。它们只写入持久化历史，不发起模型请求，也不会把 cold Backend
+标记为 hot；下一次构建聊天历史时，这些消息会按存储顺序成为对应角色的上下文。
+
 存储的 `ToolCallId` 是形如 `guid:providerToolCallId` 的所有者标识。每条存储的
 `Toolcall` 消息都会生成一个新的 N 格式 GUID。事件和命令使用这个存储标识；Backend
 构建请求历史时会去掉 GUID 前缀，为助手的工具调用和工具结果恢复
@@ -489,8 +493,16 @@ stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Ba
 - `:tools`：列出当前配置中可用的工具及其 CLI 启用状态；
 - `:thinking [level]`：查看或设置后续提示词的 thinking 强度（`low`、`high`、`max`
   或 `none`）；
+- `:system <text>`：向当前 Session 追加一条 System 文本消息；当前没有 Session 时
+  先创建新 Session 并打印其 ID；
+- `:assistant <text>`：向当前 Session 追加一条 Assistant 文本消息；当前没有
+  Session 时先创建新 Session 并打印其 ID；
 - `:help`：显示帮助；
 - `:quit` / `:exit`：退出。
+
+`:system` 和 `:assistant` 只把参数中的整行文本写入当前 Session 并打印消息 ID，
+不会调用模型；之后的提示词会在发给模型的聊天历史中包含这些消息。两个命令分别
+通过 Backend 的 `AddSystemText` 和 `AddAssistantText` 执行。
 
 Backend 失败会作为 Agent 运行失败打印，不会终止交互式 CLI；下一次提示词仍通过
 Session 运行时打开 Session，必要时自动启动新的 Backend。Backend 退出后的重启由

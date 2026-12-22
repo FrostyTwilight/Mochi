@@ -82,8 +82,9 @@ public sealed class HotBackendIntegrationTests
         string[] cold =
         [
             "OpenSession", "CreateSession", "AddUserText", "GetMessages",
-            "GetBackendStatus", "GetSessionId", "GetPendingToolcalls",
-            "GetFrameStatus", "GetAgentToolDefaults"
+            "AddSystemText", "AddAssistantText", "GetBackendStatus",
+            "GetSessionId", "GetPendingToolcalls", "GetFrameStatus",
+            "GetAgentToolDefaults"
         ];
 
         Assert.All(hot, name => Assert.True(commands[name]));

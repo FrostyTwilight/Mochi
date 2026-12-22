@@ -247,6 +247,8 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);
         Assert.Contains("AddCompactText", commands);
+        Assert.Contains("AddSystemText", commands);
+        Assert.Contains("AddAssistantText", commands);
         Assert.DoesNotContain("SetHumanOutput", commands);
         Assert.DoesNotContain("QueryGlobalEvents", commands);
         Assert.DoesNotContain("ClearGlobalEvents", commands);

@@ -131,6 +131,80 @@ public sealed class CliIntegrationTests
         Assert.Contains("thinking: max", run.Stdout);
     }
 
+    [Fact]
+    public async Task InteractiveCliInsertsSystemAndAssistantMessages()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            ":system system seed\n:assistant assistant seed\nhello\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(1, model.RequestCount);
+        Assert.Contains("Inserted system message", run.Stdout);
+        Assert.Contains("Inserted assistant message", run.Stdout);
+        Assert.Equal(1, CountOccurrences(run.Stderr, "session:"));
+
+        using var request = JsonDocument.Parse(model.RequestBodies[0]);
+        var messages = request.RootElement.GetProperty("messages")
+            .EnumerateArray().ToArray();
+        Assert.Equal(["system", "assistant", "user"],
+            messages.Select(message => message.GetProperty("role").GetString()));
+        Assert.Equal("system seed", GetMessageText(messages[0]));
+        Assert.Equal("assistant seed", GetMessageText(messages[1]));
+        Assert.Equal("hello", GetMessageText(messages[2]));
+    }
+
+    [Fact]
+    public async Task InteractiveCliInsertsMessagesIntoTheCurrentSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            "first\n:system inserted system\n:assistant inserted assistant\n" +
+            "second\n:quit\n", cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(2, model.RequestCount);
+        using var request = JsonDocument.Parse(model.RequestBodies[1]);
+        var messages = request.RootElement.GetProperty("messages")
+            .EnumerateArray().ToArray();
+        Assert.Contains(messages, message =>
+            message.GetProperty("role").GetString() == "system" &&
+            message.GetProperty("content").GetString() == "inserted system");
+        Assert.Contains(messages, message =>
+            message.GetProperty("role").GetString() == "assistant" &&
+            message.GetRawText().Contains("inserted assistant",
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task InteractiveCliRequiresTextForInsertCommands()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            ":system\n:assistant\n:quit\n", cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(0, model.RequestCount);
+        Assert.Contains("Usage: :system <text>", run.Stderr);
+        Assert.Contains("Usage: :assistant <text>", run.Stderr);
+    }
+
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,
         string snapshotPath, string baseUrl, CancellationToken cancellationToken)
     {
@@ -218,6 +292,17 @@ public sealed class CliIntegrationTests
         }
         return tools.EnumerateArray().Any(tool =>
             tool.GetProperty("function").GetProperty("name").GetString() == name);
+    }
+
+    private static string GetMessageText(JsonElement message)
+    {
+        var content = message.GetProperty("content");
+        if (content.ValueKind == JsonValueKind.String)
+        {
+            return content.GetString()!;
+        }
+        return string.Concat(content.EnumerateArray()
+            .Select(part => part.GetProperty("text").GetString()));
     }
 
     private static string CliExecutablePath
