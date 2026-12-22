@@ -9,10 +9,6 @@ namespace Mochi.Protocol.Backend
         [JsonPropertyName("assembly")]
         public string Assembly { get; set; } = "";
 
-        [ConfigurationKeyName("sha")]
-        [JsonPropertyName("sha")]
-        public string Sha { get; set; } = "";
-
         [ConfigurationKeyName("state")]
         [JsonPropertyName("state")]
         public string State { get; set; } = "";

@@ -5,7 +5,6 @@ using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -757,8 +756,6 @@ public sealed class AgentLoopTests
         model.ReturnToolCallOnce("call_wait", "fixture_wait", "{}");
         var assemblyPath =
             typeof(Mochi.Backend.Tests.FixtureTools.WaitTool).Assembly.Location;
-        var sha = Convert.ToHexString(SHA256.HashData(
-            await File.ReadAllBytesAsync(assemblyPath, cancellationToken)));
         var profile = new BackendProfile
         {
             BackendExecutablePath = BackendProcess.ExecutablePath,
@@ -774,7 +771,6 @@ public sealed class AgentLoopTests
                     new ToolConfig
                     {
                         Assembly = assemblyPath,
-                        Sha = sha,
                         State = "10"
                     }
                 ]

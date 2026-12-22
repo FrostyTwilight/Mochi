@@ -4,7 +4,6 @@ using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using Mochi.Protocol.Sessions;
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -478,9 +477,6 @@ public sealed class BackendControllerIntegrationTests
                     new ToolConfig
                     {
                         Assembly = assemblyPath,
-                        Sha = Convert.ToHexString(SHA256.HashData(
-                            await File.ReadAllBytesAsync(
-                                assemblyPath, cancellationToken))),
                         State = "2000"
                     }
                 ]

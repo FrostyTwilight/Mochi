@@ -623,7 +623,6 @@ Backend。JSON 文件结构如下：
     "tools": [
       {
         "assembly": "D:\\tools\\MyTools.dll",
-        "sha": "64-character SHA-256 hex string",
         "state": "any custom string"
       }
     ],
@@ -648,7 +647,7 @@ Backend。JSON 文件结构如下：
 
 此快照是执行配置（`data`、`base_url`、`model`、`auto_flush_chunk_time` 和
 `tools`、`filesystem`），不是保存的 Backend Session。`tools` 的默认值为空数组；
-每一项包含程序集绝对路径、SHA-256，以及传给该程序集全部工具的 `state` 字符串，
+每一项包含程序集绝对路径，以及传给该程序集全部工具的 `state` 字符串，
 含义见[工具扩展](tools.md)。每个配置项会加载对应程序集中的全部非抽象 `ITool` 类型。
 `filesystem` 的 `read` 和 `write` 各包含匹配实际路径的 `whitelist` 和 `blacklist`
 glob；白名单为空表示不限制，黑名单优先，文件与目录使用同一套规则。路径按符号链接

@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 using Mochi.Backend.Abstractions;
 using Mochi.Protocol.Backend;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Services.Tools
@@ -15,7 +14,7 @@ namespace Mochi.Backend.Services.Tools
     internal sealed class ToolCatalog
     {
         private readonly Lock _gate = new();
-        private readonly Dictionary<string, LoadedAssembly> _assemblies =
+        private readonly Dictionary<string, Assembly> _assemblies =
             new(StringComparer.OrdinalIgnoreCase);
         private List<ToolConfig> _configs;
         private List<ConfiguredTool>? _tools;
@@ -45,37 +44,20 @@ namespace Mochi.Backend.Services.Tools
             foreach (var config in _configs)
             {
                 var assembly = GetOrLoadAssembly(config);
-                tools.AddRange(CreateTools(config, assembly.Assembly));
+                tools.AddRange(CreateTools(config, assembly));
             }
             _tools = tools;
         }
 
-        private LoadedAssembly GetOrLoadAssembly(ToolConfig config)
+        private Assembly GetOrLoadAssembly(ToolConfig config)
         {
-            if (_assemblies.TryGetValue(config.Assembly, out var loaded))
+            if (_assemblies.TryGetValue(config.Assembly, out var assembly))
             {
-                if (!string.Equals(loaded.Sha, config.Sha,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException(
-                        $"Assembly '{config.Assembly}' is already loaded with " +
-                        $"SHA-256 '{loaded.Sha}'. Restart Backend before changing it.");
-                }
-                return loaded;
+                return assembly;
             }
-
-            var bytes = File.ReadAllBytes(config.Assembly);
-            var sha = Convert.ToHexString(SHA256.HashData(bytes));
-            if (!string.Equals(sha, config.Sha, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    $"Assembly '{config.Assembly}' has SHA-256 '{sha}', " +
-                    $"not '{config.Sha}'.");
-            }
-            var result = new LoadedAssembly(
-                sha, Assembly.LoadFrom(config.Assembly));
-            _assemblies.Add(config.Assembly, result);
-            return result;
+            assembly = Assembly.LoadFrom(config.Assembly);
+            _assemblies.Add(config.Assembly, assembly);
+            return assembly;
         }
 
         private static List<ConfiguredTool> CreateTools(
@@ -121,8 +103,5 @@ namespace Mochi.Backend.Services.Tools
                    typeof(ITool).IsAssignableFrom(type);
         }
 
-        private sealed record LoadedAssembly(
-            string Sha,
-            Assembly Assembly);
     }
 }

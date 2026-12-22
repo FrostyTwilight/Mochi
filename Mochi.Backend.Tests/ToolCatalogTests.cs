@@ -10,7 +10,6 @@ using Mochi.Client;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
 using System.ClientModel;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -37,7 +36,6 @@ public sealed class ToolCatalogTests : IDisposable
                 new()
                 {
                     Assembly = typeof(StateEchoTool).Assembly.Location,
-                    Sha = GetFixtureSha(),
                     State = "custom: \"state\""
                 }
             ]
@@ -95,35 +93,6 @@ public sealed class ToolCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task InvalidAssemblyShaIsOnlyCheckedOnFirstUse()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var config = new BackendConfig
-        {
-            DataRoot = _workspace.DataRoot,
-            Tools =
-            [
-                new()
-                {
-                    Assembly = typeof(StateEchoTool).Assembly.Location,
-                    Sha = "00",
-                    State = "state"
-                }
-            ]
-        };
-        await new BackendSnapshotService(_snapshotPath).WriteAsync(
-            config, cancellationToken);
-        await using var provider = CreateProvider(ReadSnapshotConfig());
-
-        var registry = provider.GetRequiredService<ToolRegistry>();
-        var error = Assert.Throws<InvalidOperationException>(
-            () => registry.CreateChatTools());
-
-        Assert.Contains("SHA-256", error.Message);
-        Assert.Equal("00", ReadSnapshotTools().Single().Sha);
-    }
-
-    [Fact]
     public async Task AssemblyWithoutToolsFailsOnFirstUse()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -136,7 +105,6 @@ public sealed class ToolCatalogTests : IDisposable
                 new()
                 {
                     Assembly = assemblyPath,
-                    Sha = GetSha(assemblyPath),
                     State = "empty"
                 }
             ]
@@ -161,7 +129,6 @@ public sealed class ToolCatalogTests : IDisposable
         var toolConfig = new ToolConfig
         {
             Assembly = typeof(StateEchoTool).Assembly.Location,
-            Sha = GetFixtureSha(),
             State = "from-snapshot"
         };
         await using var backend = BackendProcess.Start(
@@ -248,16 +215,6 @@ public sealed class ToolCatalogTests : IDisposable
     private ToolConfig[] ReadSnapshotTools()
     {
         return [.. ReadSnapshotConfig().Tools];
-    }
-
-    private static string GetFixtureSha()
-    {
-        return GetSha(typeof(StateEchoTool).Assembly.Location);
-    }
-
-    private static string GetSha(string path)
-    {
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
     }
 
     public void Dispose()
