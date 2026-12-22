@@ -16,7 +16,7 @@ namespace Mochi.Backend.Services.Tools.Builtins.Web
             ApiKeyCredential credential)
         {
             credential.Deconstruct(out _apiKey);
-            var baseUrl = options.Value.OpenAIEndpointBaseURL.TrimEnd('/');
+            var baseUrl = options.Value.DeepSeekEndpointBaseURL.TrimEnd('/');
             if (baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
             {
                 baseUrl = baseUrl[..^3];

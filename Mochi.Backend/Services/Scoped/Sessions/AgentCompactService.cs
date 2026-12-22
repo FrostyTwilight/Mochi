@@ -46,9 +46,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 credential,
                 new DeepSeekClientOptions
                 {
-                    Endpoint = new(options.Value.OpenAIEndpointBaseURL)
+                    Endpoint = new(options.Value.DeepSeekEndpointBaseURL)
                 });
-            _chat = client.GetChatClient(options.Value.OpenAIModel);
+            _chat = client.GetChatClient(options.Value.DeepSeekModel);
             _history = history;
             _frames = frames;
             _agent = agent;

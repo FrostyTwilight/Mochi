@@ -26,8 +26,8 @@ services.AddMochiClientSessions(options =>
         Config = new BackendConfig
         {
             DataRoot = @"D:\work\data",
-            OpenAIEndpointBaseURL = "http://127.0.0.1:8080",
-            OpenAIModel = "deepseek-flash"
+            DeepSeekEndpointBaseURL = "http://127.0.0.1:8080",
+            DeepSeekModel = "deepseek-flash"
         }
     };
 });

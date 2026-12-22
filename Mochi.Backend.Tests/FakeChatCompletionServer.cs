@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Mochi.Backend.Tests;
 
 /// <summary>
-/// Minimal OpenAI-compatible endpoint. It returns a DeepSeek conversation title
+/// Minimal DeepSeek chat-completions endpoint. It returns a DeepSeek conversation title
 /// in the last streaming chunk when the request enables title generation.
 /// </summary>
 internal sealed class FakeChatCompletionServer : IAsyncDisposable

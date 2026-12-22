@@ -324,8 +324,8 @@ public sealed class BackendControllerIntegrationTests
         await snapshotService.WriteAsync(new BackendConfig
         {
             DataRoot = workspace.DataRoot,
-            OpenAIEndpointBaseURL = firstModel.BaseUrl,
-            OpenAIModel = "model-one"
+            DeepSeekEndpointBaseURL = firstModel.BaseUrl,
+            DeepSeekModel = "model-one"
         }, cancellationToken);
         var firstStatus = await controller.StartAsync(cancellationToken);
         Assert.True(firstStatus.IsIdle);
@@ -341,8 +341,8 @@ public sealed class BackendControllerIntegrationTests
         await snapshotService.WriteAsync(new BackendConfig
         {
             DataRoot = workspace.DataRoot,
-            OpenAIEndpointBaseURL = secondModel.BaseUrl,
-            OpenAIModel = "model-two"
+            DeepSeekEndpointBaseURL = secondModel.BaseUrl,
+            DeepSeekModel = "model-two"
         }, cancellationToken);
         await using var secondController = CreateController(workspace, snapshotPath);
         var secondStatus = await secondController.StartAsync(cancellationToken);
@@ -383,7 +383,7 @@ public sealed class BackendControllerIntegrationTests
             new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = model.BaseUrl
+                DeepSeekEndpointBaseURL = model.BaseUrl
             }, cancellationToken);
         await using var controller = CreateController(
             workspace, snapshotPath, apiKey: "sk-explicit");
@@ -408,7 +408,7 @@ public sealed class BackendControllerIntegrationTests
             new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = model.BaseUrl
+                DeepSeekEndpointBaseURL = model.BaseUrl
             }, cancellationToken);
         await using var controller = CreateController(workspace, snapshotPath);
         await controller.StartAsync(cancellationToken);
@@ -471,7 +471,7 @@ public sealed class BackendControllerIntegrationTests
             new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = model.BaseUrl,
+                DeepSeekEndpointBaseURL = model.BaseUrl,
                 Tools =
                 [
                     new ToolConfig

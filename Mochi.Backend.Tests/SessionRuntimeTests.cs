@@ -837,8 +837,8 @@ public sealed class SessionRuntimeTests
             Config = new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = baseUrl ?? "http://127.0.0.1:1",
-                OpenAIModel = model
+                DeepSeekEndpointBaseURL = baseUrl ?? "http://127.0.0.1:1",
+                DeepSeekModel = model
             }
         };
     }

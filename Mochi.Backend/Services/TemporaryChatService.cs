@@ -26,9 +26,9 @@ namespace Mochi.Backend.Services
                 credential,
                 new DeepSeekClientOptions
                 {
-                    Endpoint = new(options.Value.OpenAIEndpointBaseURL)
+                    Endpoint = new(options.Value.DeepSeekEndpointBaseURL)
                 });
-            _chat = client.GetChatClient(options.Value.OpenAIModel);
+            _chat = client.GetChatClient(options.Value.DeepSeekModel);
             _events = events;
         }
 

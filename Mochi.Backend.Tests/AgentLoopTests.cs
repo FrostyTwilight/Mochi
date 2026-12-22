@@ -84,8 +84,8 @@ public sealed class AgentLoopTests
             Config = new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = selectedModel.BaseUrl,
-                OpenAIModel = "selected-model"
+                DeepSeekEndpointBaseURL = selectedModel.BaseUrl,
+                DeepSeekModel = "selected-model"
             }
         };
         var factory = new CountingBackendFactory();
@@ -765,8 +765,8 @@ public sealed class AgentLoopTests
             Config = new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = model.BaseUrl,
-                OpenAIModel = "deepseek-flash",
+                DeepSeekEndpointBaseURL = model.BaseUrl,
+                DeepSeekModel = "deepseek-flash",
                 Tools =
                 [
                     new ToolConfig
@@ -829,8 +829,8 @@ public sealed class AgentLoopTests
             Config = new BackendConfig
             {
                 DataRoot = workspace.DataRoot,
-                OpenAIEndpointBaseURL = baseUrl,
-                OpenAIModel = "deepseek-flash"
+                DeepSeekEndpointBaseURL = baseUrl,
+                DeepSeekModel = "deepseek-flash"
             }
         };
     }

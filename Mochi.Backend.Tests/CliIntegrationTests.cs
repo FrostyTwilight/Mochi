@@ -411,8 +411,8 @@ public sealed class CliIntegrationTests
         await new BackendSnapshotService(snapshotPath).WriteAsync(new BackendConfig
         {
             DataRoot = workspace.DataRoot,
-            OpenAIEndpointBaseURL = baseUrl,
-            OpenAIModel = "deepseek-flash"
+            DeepSeekEndpointBaseURL = baseUrl,
+            DeepSeekModel = "deepseek-flash"
         }, cancellationToken);
     }
 

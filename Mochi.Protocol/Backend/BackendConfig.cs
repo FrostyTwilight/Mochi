@@ -15,11 +15,11 @@ namespace Mochi.Protocol.Backend
 
         [ConfigurationKeyName("base_url")]
         [JsonPropertyName("base_url")]
-        public string OpenAIEndpointBaseURL { get; set; } = "https://api.deepseek.com";
+        public string DeepSeekEndpointBaseURL { get; set; } = "https://api.deepseek.com";
 
         [ConfigurationKeyName("model")]
         [JsonPropertyName("model")]
-        public string OpenAIModel { get; set; } = "deepseek-flash";
+        public string DeepSeekModel { get; set; } = "deepseek-flash";
 
         [ConfigurationKeyName("auto_flush_chunk_time")]
         [JsonPropertyName("auto_flush_chunk_time")]

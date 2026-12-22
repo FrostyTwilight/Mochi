@@ -36,7 +36,7 @@ internal sealed class BackendProcess : IAsyncDisposable
         _stderr = process.StandardError.ReadToEndAsync();
     }
 
-    public static BackendProcess Start(TestWorkspace workspace, string? openAIBaseUrl = null,
+    public static BackendProcess Start(TestWorkspace workspace, string? deepSeekBaseUrl = null,
         IReadOnlyList<ToolConfig>? tools = null)
     {
         var workDirectory = Path.Combine(workspace.Root, "backend-" + Guid.NewGuid().ToString("N"));
@@ -45,9 +45,9 @@ internal sealed class BackendProcess : IAsyncDisposable
         {
             ["data"] = workspace.DataRoot
         };
-        if (openAIBaseUrl is not null)
+        if (deepSeekBaseUrl is not null)
         {
-            appConfig["base_url"] = openAIBaseUrl;
+            appConfig["base_url"] = deepSeekBaseUrl;
             appConfig["model"] = "deepseek-flash";
         }
         if (tools is not null)
