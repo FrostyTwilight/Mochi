@@ -1,6 +1,6 @@
 using Mochi.Backend.Abstractions;
 
-namespace Mochi.Backend.Services.Tools
+namespace Mochi.Backend.Services.Tools.Builtins
 {
     internal static class WorkspacePath
     {

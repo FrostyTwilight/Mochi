@@ -1,10 +1,12 @@
 # 工具扩展
 
-工具契约位于 `Mochi.Backend/Abstractions`，命名空间为 `Mochi.Backend.Abstractions`；
-工具实现、注册表和执行器位于 `Mochi.Backend/Services/Tools`。内置工具实例、
-`ToolRegistry` 和 `ToolExecutor` 都是 Session 作用域的；外部工具实例由单例
-`ToolCatalog` 缓存。`ChatFrameService` 会把工具定义随聊天补全请求发送给模型。
-`TemporaryChat` 不发送工具定义。内置工具来自 Backend 程序集，外部工具来自配置快照。
+工具契约位于 `Mochi.Backend/Abstractions`，命名空间为 `Mochi.Backend.Abstractions`。
+内置工具实现集中在 `Mochi.Backend/Services/Tools/Builtins`，联网工具实现位于
+`Builtins/Web`；注册表、执行器、工具目录和启用状态等工具管理代码位于
+`Mochi.Backend/Services/Tools`。内置工具实例、`ToolRegistry` 和 `ToolExecutor`
+都是 Session 作用域的；外部工具实例由单例 `ToolCatalog` 缓存。
+`ChatFrameService` 会把工具定义随聊天补全请求发送给模型。`TemporaryChat`
+不发送工具定义。内置工具来自 Backend 程序集，外部工具来自配置快照。
 
 ## 定义工具
 

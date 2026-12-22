@@ -1,7 +1,8 @@
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services.Tools;
 using System.Text.Json.Nodes;
 
-namespace Mochi.Backend.Services.Tools
+namespace Mochi.Backend.Services.Tools.Builtins
 {
     internal sealed class ListDirTool : ToolBase<ListDirTool.Arguments>
     {

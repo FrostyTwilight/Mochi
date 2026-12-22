@@ -1,8 +1,9 @@
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services.Tools;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Mochi.Backend.Services.Tools.Web
+namespace Mochi.Backend.Services.Tools.Builtins.Web
 {
     internal sealed class DeepSeekReadUrlLocalTool(
         WebToolClient _web) : ToolBase<DeepSeekReadUrlLocalTool.Arguments>

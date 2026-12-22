@@ -1,5 +1,6 @@
 using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Services.Tools.Builtins;
 using System.Text;
 
 namespace Mochi.Backend.Tests;

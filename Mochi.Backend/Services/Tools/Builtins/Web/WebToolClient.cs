@@ -4,7 +4,7 @@ using System.ClientModel;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
-namespace Mochi.Backend.Services.Tools.Web
+namespace Mochi.Backend.Services.Tools.Builtins.Web
 {
     internal sealed class WebToolClient : IDisposable
     {

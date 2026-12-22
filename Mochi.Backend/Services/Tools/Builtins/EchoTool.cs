@@ -1,36 +1,36 @@
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services.Tools;
 using System.Text.Json.Nodes;
 
-namespace Mochi.Backend.Services.Tools.Web
+namespace Mochi.Backend.Services.Tools.Builtins
 {
-    internal sealed class WebFetchTool(
-        WebToolClient _web) : ToolBase<WebFetchTool.Arguments>
+    internal sealed class EchoTool : ToolBase<EchoTool.Arguments>
     {
-        public sealed record Arguments(string Url);
+        public sealed record Arguments(string Text);
 
         public override ToolDefinition Definition { get; } = new(
-            "webfetch",
-            "Fetches a URL directly from the local machine and returns the response body.",
+            "echo",
+            "Returns the provided text unchanged.",
             JsonNode.Parse(
                 """
                 {
                   "type": "object",
                   "properties": {
-                    "url": {
+                    "text": {
                       "type": "string",
-                      "description": "The HTTP or HTTPS URL to fetch."
+                      "description": "The text to return."
                     }
                   },
-                  "required": ["url"],
+                  "required": ["text"],
                   "additionalProperties": false
                 }
-                """)!.AsObject(),
-            Read: true);
+                """)!.AsObject());
 
         public override Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
-            return _web.FetchDirectAsync(arguments.Url, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(arguments.Text);
         }
     }
 }

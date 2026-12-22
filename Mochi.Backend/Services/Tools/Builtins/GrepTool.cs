@@ -1,8 +1,9 @@
 using Mochi.Backend.Abstractions;
+using Mochi.Backend.Services.Tools;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Mochi.Backend.Services.Tools
+namespace Mochi.Backend.Services.Tools.Builtins
 {
     internal sealed class GrepTool : ToolBase<GrepTool.Arguments>
     {
