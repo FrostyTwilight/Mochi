@@ -97,7 +97,8 @@ public sealed class SessionMessageQueryTests : IDisposable
             using var command = connection.CreateCommand();
             command.CommandText =
                 "DROP INDEX IX_Messages_Kind_Id; " +
-                "ALTER TABLE Messages DROP COLUMN FinishReason;";
+                "ALTER TABLE Messages DROP COLUMN FinishReason; " +
+                "ALTER TABLE Messages DROP COLUMN Usage;";
             command.ExecuteNonQuery();
         }
 
@@ -108,6 +109,7 @@ public sealed class SessionMessageQueryTests : IDisposable
             reopenedProvider.GetRequiredService<SessionMessageManagerService>();
         var existing = Assert.Single(await reopenedMessages.GetMessagesAfterAsync(0));
         Assert.Null(existing.FinishReason);
+        Assert.Null(existing.Usage);
 
         using var verifyConnection = new SqliteConnection(connectionString);
         verifyConnection.Open();
@@ -116,6 +118,11 @@ public sealed class SessionMessageQueryTests : IDisposable
             "SELECT COUNT(*) FROM pragma_table_info('Messages') " +
             "WHERE name = 'FinishReason'";
         Assert.Equal(1L, (long)verifyColumn.ExecuteScalar()!);
+        using var verifyUsageColumn = verifyConnection.CreateCommand();
+        verifyUsageColumn.CommandText =
+            "SELECT COUNT(*) FROM pragma_table_info('Messages') " +
+            "WHERE name = 'Usage'";
+        Assert.Equal(1L, (long)verifyUsageColumn.ExecuteScalar()!);
         using var verifyIndex = verifyConnection.CreateCommand();
         verifyIndex.CommandText =
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' " +

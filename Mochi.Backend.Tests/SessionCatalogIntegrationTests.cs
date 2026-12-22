@@ -155,11 +155,24 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal("stop", assistant.GetProperty("FinishReason").GetString());
         Assert.False(assistant.GetProperty("IsBroken").GetBoolean());
         Assert.Contains("\"reasoning_effort\":\"low\"", model.RequestBodies[0]);
+        Assert.Contains("\"include_usage\":true", model.RequestBodies[0]);
+        var usage = assistant.GetProperty("Usage");
+        Assert.Equal(1, usage.GetProperty("PromptTokens").GetInt32());
+        Assert.Equal(1, usage.GetProperty("CompletionTokens").GetInt32());
+        Assert.Equal(2, usage.GetProperty("TotalTokens").GetInt32());
+        Assert.Equal(0, usage.GetProperty("PromptCacheHitTokens").GetInt32());
+        Assert.Equal(1, usage.GetProperty("PromptCacheMissTokens").GetInt32());
+        Assert.Equal(0, usage.GetProperty("PromptTokensDetails")
+            .GetProperty("CachedTokens").GetInt32());
+        Assert.Equal(0, usage.GetProperty("CompletionTokensDetails")
+            .GetProperty("ReasoningTokens").GetInt32());
         var flushed = Assert.Single(events, ev =>
             ev.GetProperty("Kind").GetInt32() ==
                 (int)GlobalEvent.EventKind.MessageChunkFlushed);
         Assert.Equal("stop",
             flushed.GetProperty("Message").GetProperty("FinishReason").GetString());
+        Assert.Equal(2, flushed.GetProperty("Message")
+            .GetProperty("Usage").GetProperty("TotalTokens").GetInt32());
     }
 
     [Fact]

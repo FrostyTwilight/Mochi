@@ -84,6 +84,13 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     database.Database.ExecuteSqlRaw(
                         "ALTER TABLE Messages DROP COLUMN IsDeleted");
                 }
+                command.CommandText =
+                    "SELECT 1 FROM pragma_table_info('Messages') WHERE name = 'Usage'";
+                if (command.ExecuteScalar() is null)
+                {
+                    database.Database.ExecuteSqlRaw(
+                        "ALTER TABLE Messages ADD COLUMN Usage TEXT NULL");
+                }
             }
             finally
             {
@@ -278,6 +285,16 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             {
                 var message = database.Messages.First(x => x.Id == id);
                 message.FinishReason = finishReason;
+                database.SaveChanges();
+            });
+        }
+
+        public Task SetMessageUsageAsync(long id, MessageUsage usage)
+        {
+            return _database.InvokeAsync(database =>
+            {
+                var message = database.Messages.First(x => x.Id == id);
+                message.Usage = usage;
                 database.SaveChanges();
             });
         }

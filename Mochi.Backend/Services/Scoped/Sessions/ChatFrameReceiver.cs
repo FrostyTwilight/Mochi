@@ -19,6 +19,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 ContentKind = Message.MessageContentKind.Text
             };
             string? streamFinishReason = null;
+            MessageUsage? streamUsage = null;
             var messageAppended = false;
             List<long> frameMessageIds = [];
 
@@ -42,6 +43,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 {
                     stopToken.ThrowIfCancellationRequested();
 
+                    if (v.Usage is { } usage)
+                    {
+                        streamUsage = ToMessageUsage(usage);
+                    }
                     if (v.Choices.Count == 0)
                     {
                         continue;
@@ -158,6 +163,20 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
             }
 
+            if (messageAppended && streamUsage is not null)
+            {
+                try
+                {
+                    await _messages.SetMessageUsageAsync(parentMessage.Id, streamUsage);
+                }
+                catch (Exception ex)
+                {
+                    failure = failure is null
+                        ? ex
+                        : new AggregateException(failure, ex);
+                }
+            }
+
             string? finishReason = null;
             if (messageAppended)
             {
@@ -222,6 +241,37 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 SessionId = _messages.SessionId,
                 Error = failure is null ? null : BackendError.FromException(failure)
             });
+        }
+
+        private static MessageUsage ToMessageUsage(TokenUsage usage)
+        {
+            return new MessageUsage
+            {
+                PromptTokens = usage.PromptTokens,
+                CompletionTokens = usage.CompletionTokens,
+                TotalTokens = usage.TotalTokens,
+                PromptCacheHitTokens = usage.PromptCacheHitTokens,
+                PromptCacheMissTokens = usage.PromptCacheMissTokens,
+                PromptTokensDetails = ToTokenDetails(usage.PromptTokensDetails),
+                CompletionTokensDetails =
+                    ToTokenDetails(usage.CompletionTokensDetails),
+                ServerToolUse = usage.ServerToolUse is null
+                    ? null
+                    : new Dictionary<string, long>(usage.ServerToolUse)
+            };
+        }
+
+        private static MessageTokenDetails? ToTokenDetails(TokenDetails? details)
+        {
+            return details is null
+                ? null
+                : new MessageTokenDetails
+                {
+                    ReasoningTokens = details.ReasoningTokens,
+                    CachedTokens = details.CachedTokens,
+                    SafetyTokens = details.SafetyTokens,
+                    ThinkingTokens = details.ThinkingTokens
+                };
         }
     }
 }

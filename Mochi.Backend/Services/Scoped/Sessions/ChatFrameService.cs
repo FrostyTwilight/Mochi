@@ -92,6 +92,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 Messages = chatMessages,
                 ReasoningEffort = thinking,
                 Tools = chatTools.Count == 0 ? null : chatTools,
+                StreamOptions = new() { IncludeUsage = true },
                 // DeepSeek returns the conversation title alongside the first answer.
                 // Keep requesting it until a non-empty title is stored.
                 Title = titleRequested ? new() { Enabled = true } : null,

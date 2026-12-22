@@ -139,7 +139,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 return;
             }
             await context.Response.WriteAsync(
-                $"data: {finalChunk}\n\ndata: [DONE]\n\n", context.RequestAborted);
+                $"data: {finalChunk}\n\ndata: {BuildUsageChunk()}\n\ndata: [DONE]\n\n",
+                context.RequestAborted);
             return;
         }
 
@@ -184,7 +185,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                     ["finish_reason"] = "stop"
                 }
             },
-            ["usage"] = new { prompt_tokens = 1, completion_tokens = 1, total_tokens = 2 }
+            ["usage"] = BuildUsage()
         });
     }
 
@@ -194,7 +195,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         var (contentChunk, finalChunk) =
             BuildStreamingChunks(titleRequested, toolCallId,
                 toolCallName, toolCallArguments);
-        return $"data: {contentChunk}\n\ndata: {finalChunk}\n\ndata: [DONE]\n\n";
+        return $"data: {contentChunk}\n\ndata: {finalChunk}\n\n" +
+            $"data: {BuildUsageChunk()}\n\ndata: [DONE]\n\n";
     }
 
     private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
@@ -276,6 +278,33 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         });
 
         return (contentChunk, finalChunk);
+    }
+
+    private string BuildUsageChunk()
+    {
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["id"] = "chatcmpl-test",
+            ["object"] = "chat.completion.chunk",
+            ["created"] = 1,
+            ["model"] = "deepseek-flash",
+            ["choices"] = Array.Empty<object>(),
+            ["usage"] = BuildUsage()
+        });
+    }
+
+    private static object BuildUsage()
+    {
+        return new
+        {
+            prompt_tokens = 1,
+            completion_tokens = 1,
+            total_tokens = 2,
+            prompt_cache_hit_tokens = 0,
+            prompt_cache_miss_tokens = 1,
+            prompt_tokens_details = new { cached_tokens = 0 },
+            completion_tokens_details = new { reasoning_tokens = 0 }
+        };
     }
 
     public async ValueTask DisposeAsync()

@@ -264,6 +264,21 @@ Session 作用域中的首次聊天构建从最新的 Compact 消息开始，而
 保存时没有该字段的消息，`FinishReason` 为 null。失败的对话帧仍会发布
 `ChatFrameFailed`，并带上完整错误详情。
 
+## 助手 Usage
+
+`QueueRunFrame` 和 `UserAsk` 的流式补全请求会设置 `stream_options.include_usage`
+为 true。流返回的最后一个 `usage` 会写入该对话帧助手消息的 `Usage` 字段；没有返回
+`usage`、其他消息类型以及历史消息的 `Usage` 为 null。`Usage` 包含
+`PromptTokens`、`CompletionTokens`、`TotalTokens`、`PromptCacheHitTokens`、
+`PromptCacheMissTokens`、`PromptTokensDetails`、`CompletionTokensDetails` 和
+`ServerToolUse`；detail 对象包含 `ReasoningTokens`、`CachedTokens`、`SafetyTokens`
+和 `ThinkingTokens`。这些字段直接对应模型提供方的 usage 响应，未提供的可空字段为
+null。
+
+`Usage` 随消息持久化到 `messages.db` 的 `Usage` 列（JSON 文本）；打开旧消息数据库时
+会自动添加该列。助手消息的 `MessageAppended`、`MessageChunkFlushed` 事件和
+`GetMessages`/`GetMessageById` 的结果都包含 `Usage`。
+
 对话帧创建的助手消息，以及该帧生成的工具调用、服务器工具调用和标注消息，在帧
 进行期间 `IsBroken` 为 true。帧结束时如果没有失败，这些消息的 `IsBroken` 会清除为
 false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true 的消息，因此失败帧

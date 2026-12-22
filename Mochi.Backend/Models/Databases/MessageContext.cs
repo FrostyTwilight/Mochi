@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Mochi.Protocol.Messages;
+using System.Text.Json;
 
 namespace Mochi.Backend.Models.Databases
 {
@@ -11,6 +13,16 @@ namespace Mochi.Backend.Models.Databases
         {
             modelBuilder.Entity<Message>(entity =>
             {
+                entity.Property(x => x.Usage).HasConversion(
+                    new ValueConverter<MessageUsage?, string?>(
+                        usage => usage == null
+                            ? null
+                            : JsonSerializer.Serialize(usage,
+                                JsonSerializerOptions.Default),
+                        json => json == null
+                            ? null
+                            : JsonSerializer.Deserialize<MessageUsage>(
+                                json, JsonSerializerOptions.Default)));
                 entity.HasIndex(x => new { x.ToolCallId, x.Kind });
                 entity.HasIndex(x => new { x.Kind, x.Id });
             });
