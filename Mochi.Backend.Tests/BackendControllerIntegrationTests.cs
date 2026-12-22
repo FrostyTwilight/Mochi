@@ -238,6 +238,9 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("AddToolcallResultMessage", commands);
         Assert.Contains("GetPendingToolcalls", commands);
         Assert.Contains("GetFrameStatus", commands);
+        Assert.Contains("StepAgent", commands);
+        Assert.Contains("SetAgentToolDefaults", commands);
+        Assert.Contains("GetAgentToolDefaults", commands);
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);

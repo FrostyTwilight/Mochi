@@ -74,13 +74,15 @@ public sealed class HotBackendIntegrationTests
         [
             "QueueRunFrame", "UserAsk", "RunToolcall", "DenyToolcall",
             "CancelToolcalls", "AddToolcallResultMessage", "EnableTool",
-            "DisableTool", "StopFrame", "TemporaryChat"
+            "DisableTool", "StopFrame", "TemporaryChat", "StepAgent",
+            "RunAgentStep", "SetAgentToolDefaults", "SetAgentTools",
+            "SetAgentAllowedTools", "SetAgentDeniedTools"
         ];
         string[] cold =
         [
             "OpenSession", "CreateSession", "AddUserText", "GetMessages",
             "GetBackendStatus", "GetSessionId", "GetPendingToolcalls",
-            "GetFrameStatus"
+            "GetFrameStatus", "GetAgentToolDefaults"
         ];
 
         Assert.All(hot, name => Assert.True(commands[name]));

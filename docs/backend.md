@@ -294,6 +294,35 @@ false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true �
 留下的消息不会进入后续模型请求。历史同步不会在对话帧接收流期间进行：`QueueRunFrame`
 在上一帧尚未结束时直接失败，不会构建历史或启动新的接收任务。
 
+## Agent loop 命令
+
+Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参数或带启动参数的
+`StepAgent` 每次推进一个模型帧并处理该帧产生的工具调用，返回 `AgentStepResult`；
+`RunAgentStep` 是同一命令的别名。首次调用可以传入 `Prompt`、`Thinking` 和
+`MaxSteps`，后续调用可以不带参数继续当前运行。`AgentStepResult.Outcome` 为
+`Continuing`、`WaitingForTools`、`Completed`、`MaxStepsReached` 或 `Failed`，
+并包含当前 `Step`、最后助手文本 `Text`、`FinishReason`、`Error`、
+`PendingToolCalls` 和本步自动处理的 `ToolActions`。
+
+`SetAgentToolDefaults` 接收一个 JSON 对象，例如
+`{"Allow":["echo","read"],"Deny":["write"]}`，同时替换默认自动运行和默认自动拒绝的
+工具名单；`SetAgentTools` 是它的别名。`SetAgentAllowedTools` 和
+`SetAgentDeniedTools` 分别替换对应名单，`GetAgentToolDefaults` 返回当前名单。
+名单中的工具必须已注册且不能重复；同时出现在两个名单中的工具以 `Deny` 为准。
+
+处理待处理工具调用时，Backend 先按消息顺序处理所有可以自动处理的调用：`Allow`
+中的工具自动执行 `RunToolcall`，`Deny` 中的工具自动追加拒绝结果；不在任一名单中
+的调用不会阻塞其他自动处理。全部自动处理完成后仍有未处理的调用时，命令返回
+`WaitingForTools` 和剩余的 `PendingToolCalls`。调用方可以用
+`RunToolcall`、`DenyToolcall`、`AddToolcallResultMessage` 处理这些调用，或修改默认
+名单，然后再次调用 `StepAgent`。设置 `Allow` 名单和开始新运行时，Backend 会启用
+名单中未被拒绝的工具。完整流程、运行状态和 Client 驱动方式见
+[Agent loop](agents.md)。
+
+Backend 的 `GlobalEventService` 除写出协议事件外，也支持进程内订阅。订阅回调与
+输出写入在同一发布过程中同步执行，Agent loop 用它等待当前帧的
+`ChatFrameFinished`/`ChatFrameFailed` 和助手消息事件，无需客户端回传事件。
+
 ## 全局事件
 
 Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事件作为单独的 JSON

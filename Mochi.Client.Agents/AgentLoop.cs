@@ -1,8 +1,10 @@
 using Mochi.Client.Sessions;
+using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System.Globalization;
+using System.Text.Json;
 
 namespace Mochi.Client.Agents
 {
@@ -30,45 +32,60 @@ namespace Mochi.Client.Agents
             {
                 await EmitAsync(NewEvent(AgentEventKind.RunStarted));
                 await ConfigureToolsAsync(cancellationToken);
-                await CancelPendingToolCallsAsync(sessionId, cancellationToken);
                 if (isNewSession &&
                     !string.IsNullOrWhiteSpace(request.Profile.Instructions))
                 {
                     await driver.SendAsync<long>(
                         "AddSystemText", [request.Profile.Instructions], cancellationToken);
                 }
-                await driver.SendAsync<long>(
-                    "AddUserText", [request.Prompt], cancellationToken);
 
+                var firstStep = true;
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     _step++;
                     await EmitAsync(NewEvent(AgentEventKind.StepStarted));
-                    var frame = await RunFrameAsync(sessionId, cancellationToken);
-                    if (frame.Error is not null)
-                    {
-                        return await CompleteAsync(sessionId,
-                            AgentRunOutcome.Failed, error: frame.Error);
-                    }
+                    string[] args = firstStep
+                        ? [
+                            request.Prompt,
+                            request.Profile.Thinking,
+                            request.Profile.MaxSteps.ToString(
+                                CultureInfo.InvariantCulture)
+                        ]
+                        : [];
+                    firstStep = false;
+                    var step = await SendStepAsync(args, cancellationToken);
+                    _step = step.Step;
+                    await EmitToolActionsAsync(step.ToolActions, sessionId);
 
-                    var pending = await driver.SendAsync<Message[]>(
-                        "GetPendingToolcalls", cancellationToken);
-                    if (pending.Length == 0)
+                    switch (step.Outcome)
                     {
-                        return await CompleteAsync(sessionId,
-                            AgentRunOutcome.Completed, frame.Message);
+                        case AgentStepOutcome.Continuing:
+                            continue;
+                        case AgentStepOutcome.WaitingForTools:
+                            await ProcessPendingToolCallsAsync(
+                                step.PendingToolCalls, sessionId, cancellationToken);
+                            continue;
+                        case AgentStepOutcome.Completed:
+                            return await CompleteAsync(sessionId,
+                                AgentRunOutcome.Completed, step.Text,
+                                step.FinishReason, steps: step.Step);
+                        case AgentStepOutcome.MaxStepsReached:
+                            return await CompleteAsync(sessionId,
+                                AgentRunOutcome.MaxStepsReached, step.Text,
+                                step.FinishReason, steps: step.Step);
+                        case AgentStepOutcome.Failed:
+                            Exception error = step.Error is null
+                                ? new InvalidOperationException(
+                                    "The backend reported an agent step failure without details.")
+                                : new BackendCommandException(step.Error);
+                            return await CompleteAsync(sessionId,
+                                AgentRunOutcome.Failed, step.Text,
+                                step.FinishReason, error: error, steps: step.Step);
+                        default:
+                            throw new InvalidOperationException(
+                                $"Unsupported agent step outcome '{step.Outcome}'.");
                     }
-                    if (_step >= request.Profile.MaxSteps)
-                    {
-                        await CancelToolCallsAsync(
-                            pending, sessionId, cancellationToken);
-                        return await CompleteAsync(sessionId,
-                            AgentRunOutcome.MaxStepsReached, frame.Message);
-                    }
-
-                    await ProcessToolCallsAsync(
-                        pending, sessionId, cancellationToken);
                 }
             }
             catch (OperationCanceledException)
@@ -116,85 +133,132 @@ namespace Mochi.Client.Agents
                 await driver.SendAsync<string[]>(
                     "EnableTool", toEnable, cancellationToken);
             }
+
+            var known = tools.Select(tool => tool.Name).ToArray();
+            var defaults = new AgentToolDefaults
+            {
+                Allow = request.ToolPolicy is RunAllowedToolsPolicy
+                    ? [.. _allowedTools]
+                    : [],
+                Deny = request.ToolPolicy switch
+                {
+                    null => known,
+                    _ => known
+                        .Where(name => !_allowedTools.Contains(name))
+                        .ToArray()
+                }
+            };
+            await driver.SendAsync<AgentToolDefaults>(
+                "SetAgentToolDefaults",
+                [JsonSerializer.Serialize(defaults)], cancellationToken);
         }
 
-        private async Task CancelPendingToolCallsAsync(string sessionId,
+        private async Task<AgentStepResult> SendStepAsync(string[] args,
             CancellationToken cancellationToken)
         {
-            var pending = await driver.SendAsync<Message[]>(
-                "GetPendingToolcalls", cancellationToken);
-            if (pending.Length != 0)
+            using var pumpStop =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var pump = PumpEventsAsync(pumpStop.Token);
+            try
             {
-                await CancelToolCallsAsync(
-                    pending, sessionId, cancellationToken);
+                var result = await driver.SendAsync<AgentStepResult>(
+                    "StepAgent", args, cancellationToken);
+                pumpStop.Cancel();
+                try
+                {
+                    await pump;
+                }
+                catch (OperationCanceledException)
+                    when (!cancellationToken.IsCancellationRequested)
+                {
+                }
+                await DrainBackendEventsAsync(driver.SessionId, cancellationToken);
+                return result;
+            }
+            catch
+            {
+                pumpStop.Cancel();
+                try
+                {
+                    await pump;
+                }
+                catch (Exception)
+                {
+                    // Keep the exception that ended the step.
+                }
+                throw;
             }
         }
 
-        private async Task CancelToolCallsAsync(Message[] pending,
-            string sessionId, CancellationToken cancellationToken)
+        private async Task PumpEventsAsync(CancellationToken cancellationToken)
         {
-            var calls = pending
-                .Where(message => message.ToolCallId is not null)
-                .ToDictionary(message => message.ToolCallId!,
-                    StringComparer.Ordinal);
-            var results = await driver.SendAsync<Message[]>(
-                "CancelToolcalls", cancellationToken);
-            foreach (var result in results)
+            while (true)
             {
-                calls.TryGetValue(result.ToolCallId ?? "", out var call);
+                GlobalEvent ev;
+                try
+                {
+                    ev = await driver.Events.ReadAsync(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                await HandleBackendEventAsync(
+                    ev, driver.SessionId, cancellationToken);
+            }
+        }
+
+        private async Task EmitToolActionsAsync(AgentToolAction[] actions,
+            string sessionId)
+        {
+            foreach (var action in actions)
+            {
+                var call = new AgentToolCall(
+                    action.ToolCallId, action.ToolName, action.ToolArguments);
+                if (action.Kind == AgentToolActionKind.Cancelled)
+                {
+                    await EmitAsync(new AgentEvent
+                    {
+                        Kind = AgentEventKind.ToolCallCancelled,
+                        RunId = runId,
+                        SessionId = sessionId,
+                        Step = _step,
+                        ToolCall = call,
+                        ToolResult = action.Result is null
+                            ? null
+                            : ToToolResult(action.Result)
+                    });
+                    continue;
+                }
+
                 await EmitAsync(new AgentEvent
                 {
-                    Kind = AgentEventKind.ToolCallCancelled,
+                    Kind = AgentEventKind.ToolCallDecided,
                     RunId = runId,
                     SessionId = sessionId,
                     Step = _step,
-                    ToolCall = call is null ? null : ToToolCall(call),
-                    ToolResult = ToToolResult(result)
+                    ToolCall = call,
+                    Decision = action.Kind == AgentToolActionKind.Run
+                        ? ToolDecision.Run
+                        : ToolDecision.Deny
                 });
-            }
-        }
-
-        private async Task<FrameResult> RunFrameAsync(string sessionId,
-            CancellationToken cancellationToken)
-        {
-            await driver.SendAsync<object?>(
-                "QueueRunFrame", [request.Profile.Thinking], cancellationToken);
-
-            long? assistantMessageId = null;
-            while (true)
-            {
-                var ev = await driver.Events.ReadAsync(cancellationToken);
-                await HandleBackendEventAsync(ev, sessionId, cancellationToken);
-
-                if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
-                    ev.Message is { Kind: Message.MessageKind.Assistant } message)
+                if (action.Result is not null)
                 {
-                    assistantMessageId = message.Id;
-                }
-                else if (ev.Kind == GlobalEvent.EventKind.ChatFrameFailed)
-                {
-                    Exception error = ev.Error is null
-                        ? new InvalidOperationException(
-                            "The backend reported a chat frame failure without details.")
-                        : new BackendCommandException(ev.Error);
-                    return new FrameResult(null, error);
-                }
-                else if (ev.Kind == GlobalEvent.EventKind.ChatFrameFinished)
-                {
-                    if (assistantMessageId is not { } id)
+                    await EmitAsync(new AgentEvent
                     {
-                        return new FrameResult(null, null);
-                    }
-                    var completed = await driver.SendAsync<Message>(
-                        "GetMessageById",
-                        [id.ToString(CultureInfo.InvariantCulture)],
-                        cancellationToken);
-                    return new FrameResult(completed, null);
+                        Kind = AgentEventKind.ToolCallCompleted,
+                        RunId = runId,
+                        SessionId = sessionId,
+                        Step = _step,
+                        ToolCall = call,
+                        ToolResult = ToToolResult(action.Result)
+                    });
                 }
             }
         }
 
-        private async Task ProcessToolCallsAsync(Message[] pending,
+        private async Task ProcessPendingToolCallsAsync(Message[] pending,
             string sessionId, CancellationToken cancellationToken)
         {
             foreach (var message in pending)
@@ -344,17 +408,18 @@ namespace Mochi.Client.Agents
         }
 
         private async Task<AgentRunResult> CompleteAsync(string sessionId,
-            AgentRunOutcome outcome, Message? message = null,
-            Exception? error = null)
+            AgentRunOutcome outcome, string? text = null,
+            string? finishReason = null, Exception? error = null,
+            int? steps = null)
         {
             var result = new AgentRunResult
             {
                 RunId = runId,
                 SessionId = sessionId,
                 Outcome = outcome,
-                Steps = _step,
-                Text = message?.Content,
-                FinishReason = message?.FinishReason,
+                Steps = steps ?? _step,
+                Text = text,
+                FinishReason = finishReason,
                 Error = error
             };
             var kind = outcome switch
@@ -411,7 +476,5 @@ namespace Mochi.Client.Agents
                 message.Content ?? "",
                 message.Id);
         }
-
-        private sealed record FrameResult(Message? Message, Exception? Error);
     }
 }

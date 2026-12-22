@@ -21,6 +21,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private string? _nextToolCallId;
     private string? _nextToolCallName;
     private string? _nextToolCallArguments;
+    private (string ToolCallId, string FunctionName, string Arguments)[]?
+        _nextToolCalls;
 
     private FakeChatCompletionServer(WebApplication app, string title)
     {
@@ -55,6 +57,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         Volatile.Write(ref _nextToolCallId, toolCallId);
         Volatile.Write(ref _nextToolCallName, functionName);
         Volatile.Write(ref _nextToolCallArguments, arguments);
+    }
+
+    public void ReturnToolCallsOnce(
+        params (string ToolCallId, string FunctionName, string Arguments)[] calls)
+    {
+        Volatile.Write(ref _nextToolCalls, calls);
     }
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
@@ -99,6 +107,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         var toolCallArguments = toolCallId is null
             ? null
             : Interlocked.Exchange(ref _nextToolCallArguments, null);
+        var multipleToolCalls = streamRequested
+            ? Interlocked.Exchange(ref _nextToolCalls, null)
+            : null;
+        var toolCalls = multipleToolCalls ?? (toolCallId is null
+            ? null
+            : [(toolCallId, toolCallName!, toolCallArguments!)]);
 
         if (Interlocked.Exchange(ref _failNextRequest, 0) != 0)
         {
@@ -123,8 +137,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         if (streamRequested && StreamDelay > TimeSpan.Zero)
         {
             var (contentChunk, finalChunk) =
-                BuildStreamingChunks(titleRequested, toolCallId,
-                    toolCallName, toolCallArguments);
+                BuildStreamingChunks(titleRequested, toolCalls);
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync(
                 $"data: {contentChunk}\n\n", context.RequestAborted);
@@ -153,8 +166,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             ? "text/event-stream"
             : "application/json";
         await context.Response.WriteAsync(streamRequested
-            ? BuildStreamingResponse(titleRequested, toolCallId,
-                toolCallName, toolCallArguments)
+            ? BuildStreamingResponse(titleRequested, toolCalls)
             : BuildResponse(titleRequested), context.RequestAborted);
     }
 
@@ -189,20 +201,20 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         });
     }
 
-    private string BuildStreamingResponse(bool titleRequested, string? toolCallId,
-        string? toolCallName, string? toolCallArguments)
+    private string BuildStreamingResponse(bool titleRequested,
+        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls)
     {
         var (contentChunk, finalChunk) =
-            BuildStreamingChunks(titleRequested, toolCallId,
-                toolCallName, toolCallArguments);
+            BuildStreamingChunks(titleRequested, toolCalls);
         return $"data: {contentChunk}\n\ndata: {finalChunk}\n\n" +
             $"data: {BuildUsageChunk()}\n\ndata: [DONE]\n\n";
     }
 
     private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
-        bool titleRequested, string? toolCallId,
-        string? toolCallName, string? toolCallArguments)
+        bool titleRequested,
+        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls)
     {
+        var hasToolCalls = toolCalls is { Length: > 0 };
         var delta = new Dictionary<string, object?>
         {
             ["role"] = "assistant"
@@ -211,26 +223,24 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         {
             delta["reasoning_content"] = StreamingReasoningContent;
         }
-        if (toolCallId is null)
+        if (!hasToolCalls)
         {
             delta["content"] = "Here is a reply.";
         }
         else
         {
-            delta["tool_calls"] = new[]
-            {
+            delta["tool_calls"] = toolCalls!.Select((call, index) =>
                 new Dictionary<string, object?>
                 {
-                    ["index"] = 0,
-                    ["id"] = toolCallId,
+                    ["index"] = index,
+                    ["id"] = call.ToolCallId,
                     ["type"] = "function",
                     ["function"] = new Dictionary<string, object?>
                     {
-                        ["name"] = toolCallName,
-                        ["arguments"] = toolCallArguments
+                        ["name"] = call.FunctionName,
+                        ["arguments"] = call.Arguments
                     }
-                }
-            };
+                }).ToArray();
         }
         var contentChunk = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
@@ -254,7 +264,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         {
             finalDelta["title"] = _title;
         }
-        else if (toolCallId is null)
+        else if (!hasToolCalls)
         {
             finalDelta["content"] = "";
         }
@@ -270,9 +280,9 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 {
                     ["index"] = 0,
                     ["delta"] = finalDelta,
-                    ["finish_reason"] = toolCallId is null
-                        ? FinalFinishReason
-                        : "tool_calls"
+                    ["finish_reason"] = hasToolCalls
+                        ? "tool_calls"
+                        : FinalFinishReason
                 }
             }
         });

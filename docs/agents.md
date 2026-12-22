@@ -1,23 +1,25 @@
 # Agent loop
 
-`Mochi.Client.Agents` 在 Session 运行时之上实现自动的多轮模型与工具循环。它位于
-独立程序集，不改变 Backend 协议。
+Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域；
+`StepAgent` 命令每次推进一个模型帧。`Mochi.Client.Agents` 提供 `AgentRunner`
+兼容入口，负责配置默认名单、反复调用 `StepAgent`、把等待态交给自定义
+`IToolPolicy` 并转发 Client 侧事件。
 
 ## 已确定的语义
 
-- **每个 Session 单运行。** 一次 `RunAsync` 在整次运行期间持有该 Session 的
-`SessionDriver`，同一 Session 的第二个运行会等待前一个 driver 释放。`RunId` 只在
-  Agent 内部生成并随 `AgentEvent`、`AgentRunResult` 传递，不进入协议；本轮不支持
-  排队运行、steering 或协议级运行关联。对于同一个 Session，hot 的 SessionDriver
-  可以在一次运行结束后继续交给下一次运行复用；同一个 driver 同时只允许一个运行。
+- **每个 Session 单运行。** 一次 `AgentRunner.RunAsync` 在整次运行期间持有该
+Session 的 `SessionDriver`，同一 Session 的第二个运行会等待前一个 driver 释放。
+`RunId` 只在 Client 的 Agent 层生成并随 `AgentEvent`、`AgentRunResult` 传递，
+不进入协议。同一个 driver 同时只允许一个运行。
 - **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会停止正在
-  执行的 Backend 命令，并由 driver 调用 `StopBackendAsync` 停止该 Backend。已执行的
-  工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
-  `CancelToolcalls` 把这些残留调用标记为取消。下次运行使用新启动的 Backend，从
-  持久化数据继续原 Session。
+执行的 Backend 命令，并由 driver 调用 `StopBackendAsync` 停止该 Backend。已执行的
+工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
+`CancelToolcalls` 把它们标记为取消。下次运行使用新启动的 Backend，从持久化数据
+继续原 Session。
 - **工具策略可插拔。** `AgentProfile.AllowedTools` 是外层允许列表。不在列表里的
-  工具调用直接拒绝，不会询问策略；列表内的调用交给 `IToolPolicy`，可返回运行、
-  拒绝，或提供宿主生成的结果。没有提供策略时默认拒绝。
+工具调用不会询问策略。列表内的调用可以由 Backend 的默认名单自动运行或拒绝；
+未进入默认名单的调用会停在 `WaitingForTools`，交给 Client 的 `IToolPolicy` 决定
+运行、拒绝或返回宿主结果。
 
 ## 使用
 
@@ -57,8 +59,8 @@ var result = await runner.RunAsync(new AgentRunRequest
 `AgentRunRequest.BackendProfile` 可以指定运行需要打开或创建 Session 时使用的
 Backend 配置档；为 null 时使用 Session 运行时的默认配置档。已有 Session 绑定的
 Backend 配置档与请求不一致时，运行时会停止旧 Backend 并以请求的配置档重启，再从
-持久化数据打开同一个 Session。传入已有 `SessionDriver` 的
-`RunAsync` 重载不接受 `BackendProfile`，因为配置档已由该 driver 的 Session 决定。
+持久化数据打开同一个 Session。传入已有 `SessionDriver` 的 `RunAsync` 重载不接受
+`BackendProfile`，因为配置档已由该 driver 的 Session 决定。
 
 如果宿主已经持有一个 driver，可以直接把它交给运行，不需要重新获取新的 driver：
 
@@ -75,27 +77,67 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 `SessionRuntimeOptions.BackendInactivityTimeout` 后被运行时回收；此时旧 driver
 失效，之后需要重新通过 Session 运行时获取 driver。
 
-## 循环
+## Backend 步进
 
-每次运行按以下顺序执行：
+`StepAgent` 的完整命令契约见 [Backend 行为与使用](backend.md)。首次调用可以传入
+`Prompt`、`Thinking` 和 `MaxSteps` 启动一次运行；`Prompt` 非空时会先取消活动中
+历史里残留的待处理调用，并把它追加为 User 消息。后续调用可以不带参数继续同一
+运行。运行结束后它的状态被清除，下一次 `StepAgent` 会开始新运行。
 
-1. 按 `AllowedTools` 调整当前 Backend 的工具启用状态。
-2. 取消会话中残留的未处理工具调用。
-3. 写入新的用户消息并开始模型帧。
-4. 转发该帧的后端事件，直到 `ChatFrameFinished` 或 `ChatFrameFailed`。
-5. 帧失败时以 `Failed` 结束。否则读取 `GetPendingToolcalls`：
-   - 没有待处理调用：以 `Completed` 结束并带回最后一条助手消息。
-   - 达到 `MaxSteps`：用 `CancelToolcalls` 给待处理调用补上取消结果，以
-     `MaxStepsReached` 结束。
-   - 否则逐个按策略处理调用，再进入下一模型帧。
+一次步进先尝试按默认名单处理当前待处理工具调用，再执行一个模型帧：
+
+1. 按消息顺序处理所有可以自动处理的待处理调用：在 `Deny` 名单中的自动追加拒绝
+   结果，在 `Allow` 名单中的自动执行 `RunToolcall`。不在任一名单中的调用不会阻塞
+   其他可以自动处理的调用；全部自动处理完成后，如果仍有未处理的调用就返回
+   `WaitingForTools`，`PendingToolCalls` 只包含这些未处理的调用。
+2. 没有待处理调用后把 `Step` 加一，启动并等待一个模型帧结束。帧失败返回
+   `Failed`。
+3. 帧结束后没有待处理调用则返回 `Completed`；`Step` 达到 `MaxSteps` 时取消全部
+   待处理调用并返回 `MaxStepsReached`。
+4. 否则自动处理该帧产生的工具调用：全部处理完返回 `Continuing`，需要调用方决定
+   时返回 `WaitingForTools`。
+
+`Continuing` 和 `WaitingForTools` 保留当前运行，调用方再次发送 `StepAgent` 即可
+继续。处于 `WaitingForTools` 时，调用方可以先用 `RunToolcall`、`DenyToolcall`
+或 `AddToolcallResultMessage` 处理待处理调用，或者修改默认名单；下一次
+`StepAgent` 会先处理仍然待处理的调用，再继续下一模型帧。`StepAgent` 会等待本次
+步进的模型帧和自动工具处理完成，期间仍会把事件写到全局事件通道。
+
+Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待当前帧的
+`ChatFrameFinished`/`ChatFrameFailed` 和助手消息事件。
+
+默认名单由以下命令维护：
+
+- `SetAgentToolDefaults {"Allow":["echo"],"Deny":["write"]}` 同时替换两个名单；
+  `SetAgentTools` 是别名。
+- `SetAgentAllowedTools echo read` 或 `SetAgentDeniedTools write` 替换单个名单。
+- `GetAgentToolDefaults` 返回当前两个名单。
+
+名单要求工具已注册且不重复；同时出现在两个名单中的工具按 `Deny` 处理。设置
+`Allow` 时会启用其中未被拒绝的工具，开始新运行时也会再次确保这些工具已启用。
+
+## Client 驱动
+
+`AgentRunner` 在开始运行前根据 `AllowedTools` 启用或禁用工具，并设置 Backend 的
+默认名单：
+
+- `ToolPolicy` 为 `RunAllowedToolsPolicy` 时，允许的工具进入 `Allow`，其余已注册
+  工具进入 `Deny`，全部自动处理。
+- `ToolPolicy` 为 null 时，所有已注册工具进入 `Deny`。
+- 自定义 `IToolPolicy` 时，不在 `AllowedTools` 中的已注册工具进入 `Deny`，
+  允许的工具不进入任一自动名单。Backend 返回 `WaitingForTools` 后，Client 逐个
+  调用策略，再通过现有工具命令执行决定。
+
+每次 `StepAgent` 期间 Client 的 `SessionDriver` 同时读取事件并转发给
+`AgentRunRequest.Observer`、`OnChunk` 和 `OnCustomEvent`。Backend 自动处理工具时，
+`StepAgent` 返回的 `ToolActions` 会被转换成 `ToolCallDecided`、
+`ToolCallCompleted` 或 `ToolCallCancelled` 事件。
 
 工具调用按顺序处理：策略返回 `ToolDecision.Run` 使用 `RunToolcall`，`Deny` 使用
 `DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 追加宿主提供的
-文本。`RunToolcall` 会立即返回该调用的请求 ID，循环等待 `RequestId` 与它匹配的
-`ToolcallResult` `MessageAppended` 事件后才发出 `ToolCallCompleted` 并继续下一个
-调用。工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时
-Backend 发布带有同一 `RequestId` 的 `ToolcallRunFailed`，本次运行以 `Failed` 结束。
-策略抛异常或后端命令失败也会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
+文本。工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时
+Backend 发布 `ToolcallRunFailed`，本次运行以 `Failed` 结束。策略抛异常或后端命令
+失败也会使本次运行以 `Failed` 结束。运行失败不会停止 Backend。
 
 ## 事件与结果
 
@@ -114,10 +156,10 @@ Backend 发布带有同一 `RequestId` 的 `ToolcallRunFailed`，本次运行以
   `AgentCustomEvent`，包含 RunId、SessionId、Step、`CustomType`、`CustomId` 和
   `CustomPayload`。
 
-顺序是先把原始后端事件作为 `BackendEvent` 发给 `Observer`，再调用对应回调。循环
-等待工具结果期间，工具执行产生的 `Custom` 等事件会按到达顺序读取并分发，匹配的
-结果消息用于完成调用，因此自定义事件在 `ToolCallCompleted` 之前到达。回调接收本次
-运行的取消令牌；回调抛出的异常会使本次运行以 `Failed` 结束。
+顺序是先把原始后端事件作为 `BackendEvent` 发给 `Observer`，再调用对应回调。
+工具执行产生的 `Custom` 等事件会按到达顺序读取并分发，因此自定义事件在对应
+`ToolCallCompleted` 之前到达。回调接收本次运行的取消令牌；回调抛出的异常会使本次
+运行以 `Failed` 结束。
 
 `AgentRunResult` 包含 `RunId`、`SessionId`、`Outcome`、模型帧数 `Steps`、最后一条
 助手文本 `Text`、`FinishReason` 以及失败时的 `Error`。`Outcome` 为
