@@ -111,6 +111,7 @@ namespace Mochi.Cli
                         Thinking = _options.Thinking,
                         MaxSteps = _options.MaxSteps
                     },
+                    ToolPolicy = RunAllowedToolsPolicy.Instance,
                     Observer = observer,
                     OnChunk = observer.OnChunkAsync
                 }, cancellation.Token);

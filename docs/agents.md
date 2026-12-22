@@ -2,7 +2,7 @@
 
 Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域；
 `StepAgent` 命令每次推进一个模型帧。`Mochi.Client.Agents` 提供 `AgentRunner`
-薄封装：把 `AgentProfile` 映射为 Backend 命令，反复调用 `StepAgent`，并把
+薄封装：把 `IToolPolicy` 返回的工具名单配置到 Backend，反复调用 `StepAgent`，并把
 GlobalEvent 和步骤结果转发成 Client 侧的观察事件；它额外提供一个可选的
 `IToolPolicy` 回调，只接收 Backend 无法自动处理的工具调用。模型调用、自动工具
 决定和运行状态都由 Backend 负责。
@@ -19,13 +19,12 @@ Session 的 `SessionDriver`，同一 Session 的第二个运行会等待前一�
 工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
 `CancelToolcalls` 把它们标记为取消。下次运行使用新启动的 Backend，从持久化数据
 继续原 Session。
-- **工具名单由 Backend 自动处理。** `AgentProfile.AllowedTools` 会映射为 Backend
-的默认允许和拒绝名单：列表内的工具自动运行，其余已注册工具自动拒绝。Backend
-返回的 `WaitingForTools` 只包含无法自动处理的调用，会交给可选的客户端
-`IToolPolicy`；策略可以返回 `Run`、`Deny` 或 `ExternalResult`。没有策略时这些调用
-由薄封装拒绝。Client 通过现有命令应用这些决定：`Run` 使用 `RunToolcall`，`Deny`
-使用 `DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 直接追加
-宿主提供的文本，不执行工具。
+- **工具名单由 IToolPolicy 返回。** `IToolPolicy.GetToolDefaults` 返回 Backend 的
+默认 `Allow` 和 `Deny` 名单；接口的默认实现用 `AgentProfile.AllowedTools` 生成
+名单。Backend 自动运行 `Allow` 中的工具并拒绝 `Deny` 中的工具。没有策略时名单
+为空，未自动处理的调用由 `DecideAsync` 兜底：`Run` 使用 `RunToolcall`，`Deny` 使用
+`DenyToolcall`，`ExternalResult` 使用 `AddToolcallResultMessage` 直接追加宿主提供
+的文本，不执行工具。没有策略时这些 `WaitingForTools` 调用会被拒绝。
 
 ## 使用
 
@@ -136,15 +135,14 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 
 ## Client 驱动
 
-`AgentRunner` 在开始运行前根据 `AllowedTools` 禁用不在列表中的已启用工具，并把
-允许工具设为 Backend 的 `Allow` 名单、其余已注册工具设为 `Deny` 名单。运行期间
-它只循环调用 `StepAgent` 并处理终态；Backend 已自动处理的工具结果会通过
-`ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装只对
-这些无法自动处理的调用逐个应用 `AgentRunRequest.ToolPolicy`（没有策略或策略
-返回 `Deny` 时拒绝），并通过前端式的 `RunToolcall` / `DenyToolcall` /
-`AddToolcallResultMessage` 命令执行决定，然后继续调用 `StepAgent`。`Run` 执行
-已注册工具，`ExternalResult` 直接把宿主提供的文本作为工具结果追加，不调用工具
-实现。
+`AgentRunner` 在开始运行前调用 `AgentRunRequest.ToolPolicy` 的 `GetToolDefaults`
+获取 `Allow` / `Deny` 名单，按名单启用或禁用工具，并把名单交给 Backend 的
+`SetAgentToolDefaults`。默认实现根据 `AgentProfile.AllowedTools` 和已注册工具生成
+名单。运行期间它只循环调用 `StepAgent` 并处理终态；Backend 已自动处理的工具结果
+会通过 `ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装
+只对这些无法自动处理的调用逐个调用 `ToolPolicy.DecideAsync`（没有策略时拒绝），
+并通过前端式的 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 命令
+执行决定，然后继续调用 `StepAgent`。
 
 每次 `StepAgent` 期间 Client 的 `SessionDriver` 同时读取事件并转发给
 `AgentRunRequest.Observer`、`OnChunk` 和 `OnCustomEvent`。Backend 自动处理工具时，

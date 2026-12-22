@@ -94,8 +94,6 @@ namespace Mochi.Client.Agents
 
             var runId = Guid.NewGuid();
             var sessionId = driver.SessionId;
-            var allowedTools = new HashSet<string>(
-                request.Profile.AllowedTools, StringComparer.Ordinal);
             var events = new AgentEventReporter(request, runId, sessionId);
             var transport = new AgentStepTransport(driver, events);
             var step = 0;
@@ -103,7 +101,7 @@ namespace Mochi.Client.Agents
             {
                 await events.RunStartedAsync();
                 await AgentToolConfigurator.ConfigureAsync(
-                    driver, allowedTools, cancellationToken);
+                    driver, request, cancellationToken);
                 if (isNewSession &&
                     !string.IsNullOrWhiteSpace(request.Profile.Instructions))
                 {

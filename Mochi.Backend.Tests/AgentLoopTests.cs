@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
+using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
@@ -219,6 +220,7 @@ public sealed class AgentLoopTests
         {
             Prompt = "use echo",
             Profile = new AgentProfile { AllowedTools = ["echo"] },
+            ToolPolicy = RunAllowedToolsPolicy.Instance,
             Observer = observer
         }, cancellationToken);
 
@@ -232,6 +234,40 @@ public sealed class AgentLoopTests
             ev => ev.Kind == AgentEventKind.ToolCallCompleted &&
                 ev.ToolResult?.Content == "hello");
         Assert.Contains("hello", model.RequestBodies[1]);
+    }
+
+    [Fact]
+    public async Task ToolPolicyReturnsBackendAllowAndDenyLists()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.ReturnToolCallOnce(
+            "call_echo", "echo", """{"text":"policy allowed"}""");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var observer = new RecordingObserver();
+        var policy = new StaticDefaultsPolicy(new AgentToolDefaults
+        {
+            Allow = ["echo"]
+        });
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "use echo",
+            Profile = new AgentProfile(),
+            ToolPolicy = policy,
+            Observer = observer
+        }, cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Equal(0, policy.DecisionCalls);
+        Assert.Contains(observer.Events,
+            ev => ev.Kind == AgentEventKind.ToolCallCompleted &&
+                ev.ToolResult?.Content == "policy allowed");
     }
 
     [Fact]
@@ -800,6 +836,25 @@ public sealed class AgentLoopTests
             source.Cancel();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return ToolDecision.Run;
+        }
+    }
+
+    private sealed class StaticDefaultsPolicy(AgentToolDefaults defaults)
+        : IToolPolicy
+    {
+        public int DecisionCalls { get; private set; }
+
+        public AgentToolDefaults GetToolDefaults(AgentProfile profile,
+            IReadOnlyList<string> availableTools)
+        {
+            return defaults;
+        }
+
+        public ValueTask<ToolDecision> DecideAsync(AgentToolCall toolCall,
+            AgentToolCallContext context, CancellationToken cancellationToken)
+        {
+            DecisionCalls++;
+            return ValueTask.FromResult(ToolDecision.Deny);
         }
     }
 
