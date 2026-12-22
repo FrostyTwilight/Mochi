@@ -16,17 +16,17 @@ public sealed partial class MarkdownBlock : SelectableTextBlock
     public static readonly StyledProperty<string> MarkdownProperty =
         AvaloniaProperty.Register<MarkdownBlock, string>(nameof(Markdown), "");
 
-    private static readonly IBrush TextBrush = Brush.Parse("#4D3826");
-    private static readonly IBrush SoftBrush = Brush.Parse("#6D5339");
-    private static readonly IBrush MutedBrush = Brush.Parse("#977655");
-    private static readonly IBrush AccentBrush = Brush.Parse("#A85E00");
-    private static readonly IBrush AccentTextBrush = Brush.Parse("#7A4E00");
-    private static readonly IBrush CodeTextBrush = Brush.Parse("#9C4708");
-    private static readonly IBrush CodeBackgroundBrush = Brush.Parse("#FFF0C2");
-    private static readonly IBrush CodeBlockBackgroundBrush = Brush.Parse("#FFF1CC");
-    private static readonly IBrush HighlightBrush = Brush.Parse("#FFE08A");
-    private static readonly IBrush QuoteBrush = Brush.Parse("#BD8D3B");
-    private static readonly IBrush RuleBrush = Brush.Parse("#E3CA8B");
+    private static readonly IBrush TextBrush = Brush.Parse("#1B1B1B");
+    private static readonly IBrush SoftBrush = Brush.Parse("#424242");
+    private static readonly IBrush MutedBrush = Brush.Parse("#616161");
+    private static readonly IBrush AccentBrush = Brush.Parse("#005A9E");
+    private static readonly IBrush AccentTextBrush = Brush.Parse("#005A9E");
+    private static readonly IBrush CodeTextBrush = Brush.Parse("#005A9E");
+    private static readonly IBrush CodeBackgroundBrush = Brush.Parse("#F3F3F3");
+    private static readonly IBrush CodeBlockBackgroundBrush = Brush.Parse("#F5F5F5");
+    private static readonly IBrush HighlightBrush = Brush.Parse("#FFF4CE");
+    private static readonly IBrush QuoteBrush = Brush.Parse("#8A8A8A");
+    private static readonly IBrush RuleBrush = Brush.Parse("#D4D4D4");
     private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei UI");
 
     static MarkdownBlock()

@@ -1,70 +1,142 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
+using Mochi.Frontend.Core;
+using Mochi.Protocol.Sessions;
 
 namespace Mochi.Frontend.Services;
 
 public interface IAgentChatService
 {
     Task<AgentRunResult> RunAsync(string? backendSessionId, string prompt,
-        IAgentObserver observer, AgentChunkHandler onChunk, CancellationToken cancellationToken);
+        WorkbenchSettings settings, IAgentObserver observer, AgentChunkHandler onChunk,
+        CancellationToken cancellationToken);
 
-    Task DeleteBackendSessionAsync(string? backendSessionId);
+    Task DeleteBackendSessionAsync(string? backendSessionId, WorkbenchSettings settings);
 }
 
 /// <summary>
-/// Runs one chat turn through the real Mochi Agent loop. A provider owns the
-/// session runtime for the duration of that turn and is disposed afterwards.
+/// Runs chat turns through the real Mochi Agent loop. The provider lives for the
+/// lifetime of the frontend so its session runtime keeps hot backends between turns;
+/// it is disposed when the app shuts down.
 /// </summary>
-public sealed class AgentChatService : IAgentChatService
+public sealed class AgentChatService : IAgentChatService, IAsyncDisposable
 {
-    private const string Instructions =
-        "你是 Mochi 工作台里的中文助手。回答简洁、直接、可执行。需要查阅资料时，只能使用只读工具 " +
-        "read、listdir、grep 访问用户“文档”目录；不要声称执行了没有执行的操作。";
+    private readonly Lock _gate = new();
+    private ServiceProvider? _provider;
+    private ISessionRuntime? _runtime;
+    private IAgentRunner? _runner;
 
     public async Task<AgentRunResult> RunAsync(string? backendSessionId, string prompt,
-        IAgentObserver observer, AgentChunkHandler onChunk, CancellationToken cancellationToken)
+        WorkbenchSettings settings, IAgentObserver observer, AgentChunkHandler onChunk,
+        CancellationToken cancellationToken)
     {
-        var profile = BackendRuntime.CreateProfile();
-        var services = new ServiceCollection();
-        services.AddMochiClientSessions(options =>
+        var profile = BackendRuntime.CreateProfile(settings);
+        var workspace = Path.GetFullPath(WorkbenchWorkspace.Resolve(settings));
+        var allowedTools = WorkbenchTools.Resolve(settings);
+        var instructions = BuildInstructions(workspace, allowedTools);
+        EnsureInitialized();
+        var runtime = _runtime!;
+        var runner = _runner!;
+
+        var isNewSession = backendSessionId is null;
+        var driver = isNewSession
+            ? await runtime.CreateSessionAsync(profile, cancellationToken)
+            : await runtime.OpenSessionAsync(backendSessionId!, profile, cancellationToken);
+        await using (driver)
         {
-            options.DefaultProfile = profile;
-            options.MaxHotBackends = 2;
-            options.BackendInactivityTimeout = TimeSpan.FromMinutes(2);
-            options.BackendCleanupInterval = TimeSpan.FromMinutes(1);
-        });
-        services.AddMochiClientAgents();
-        await using var provider = services.BuildServiceProvider();
-        var runner = provider.GetRequiredService<IAgentRunner>();
-        return await runner.RunAsync(new AgentRunRequest
-        {
-            SessionId = backendSessionId,
-            Prompt = prompt,
-            Profile = new AgentProfile
+            var metadata = await driver.SendAsync<SessionMetadata>("GetMetadata", cancellationToken);
+            if (string.IsNullOrWhiteSpace(metadata.Workspace) ||
+                !string.Equals(metadata.Workspace, workspace, StringComparison.OrdinalIgnoreCase))
             {
-                Instructions = Instructions,
-                AllowedTools = ["read", "listdir", "grep"],
-                Thinking = "low",
-                MaxSteps = 16
-            },
-            Observer = observer,
-            OnChunk = onChunk
-        }, cancellationToken: cancellationToken);
+                metadata.Workspace = workspace;
+                await driver.SendAsync<SessionMetadata>("SetMetadata",
+                    [JsonSerializer.Serialize(metadata)], cancellationToken);
+            }
+
+            if (isNewSession)
+            {
+                await driver.SendAsync<long>("AddSystemText", [instructions], cancellationToken);
+            }
+
+            return await runner.RunAsync(new AgentRunRequest
+            {
+                SessionId = driver.SessionId,
+                Prompt = prompt,
+                Profile = new AgentProfile
+                {
+                    Instructions = instructions,
+                    AllowedTools = allowedTools,
+                    Thinking = "low",
+                    MaxSteps = 16
+                },
+                ToolPolicy = DenyUnlistedToolPolicy.Instance,
+                Observer = observer,
+                OnChunk = onChunk
+            }, driver, cancellationToken);
+        }
     }
 
-    public async Task DeleteBackendSessionAsync(string? backendSessionId)
+    public async Task DeleteBackendSessionAsync(string? backendSessionId, WorkbenchSettings settings)
     {
         if (string.IsNullOrWhiteSpace(backendSessionId))
         {
             return;
         }
 
-        var profile = BackendRuntime.CreateProfile();
-        var services = new ServiceCollection();
-        services.AddMochiClientSessions(options => options.DefaultProfile = profile);
-        await using var provider = services.BuildServiceProvider();
-        var runtime = provider.GetRequiredService<ISessionRuntime>();
-        await runtime.DeleteSessionAsync(backendSessionId, profile, CancellationToken.None);
+        var profile = BackendRuntime.CreateProfile(settings);
+        EnsureInitialized();
+        await _runtime!.DeleteSessionAsync(backendSessionId, profile, CancellationToken.None);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        ServiceProvider? provider;
+        lock (_gate)
+        {
+            provider = _provider;
+            _provider = null;
+            _runtime = null;
+            _runner = null;
+        }
+
+        if (provider is not null)
+        {
+            await provider.DisposeAsync();
+        }
+    }
+
+    private void EnsureInitialized()
+    {
+        lock (_gate)
+        {
+            if (_provider is not null)
+            {
+                return;
+            }
+
+            var services = new ServiceCollection();
+            services.AddMochiClientSessions(options =>
+            {
+                options.MaxHotBackends = 2;
+                options.BackendInactivityTimeout = TimeSpan.FromMinutes(2);
+                options.BackendCleanupInterval = TimeSpan.FromMinutes(1);
+            });
+            services.AddMochiClientAgents();
+            _provider = services.BuildServiceProvider();
+            _runtime = _provider.GetRequiredService<ISessionRuntime>();
+            _runner = _provider.GetRequiredService<IAgentRunner>();
+        }
+    }
+
+    private static string BuildInstructions(string workspace, IReadOnlyList<string> allowedTools)
+    {
+        var tools = allowedTools.Count == 0
+            ? "本次没有启用工具。"
+            : $"本次启用的工具：{string.Join("、", allowedTools)}。";
+        return "你是 Mochi 工作台里的中文助手。回答简洁、直接、可执行。" +
+               $"当前工作区是“{workspace}”；工具的相对路径以该目录为根。" + tools +
+               "不要声称执行了没有执行的操作。";
     }
 }

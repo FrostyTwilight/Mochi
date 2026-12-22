@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Mochi.Frontend;
@@ -168,7 +169,7 @@ public sealed class AvaloniaUiTests : IDisposable
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var chat = CreateChat(store, bus, new FakeAgentChatService
         {
-            Run = async (sessionId, prompt, observer, onChunk, cancellationToken) =>
+            Run = async (sessionId, prompt, settings, observer, onChunk, cancellationToken) =>
             {
                 var runId = Guid.NewGuid();
                 var backendSessionId = sessionId ?? "backend-session-1";
@@ -211,7 +212,7 @@ public sealed class AvaloniaUiTests : IDisposable
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var chat = CreateChat(store, bus, new FakeAgentChatService
         {
-            Run = async (sessionId, prompt, observer, onChunk, cancellationToken) =>
+            Run = async (sessionId, prompt, settings, observer, onChunk, cancellationToken) =>
             {
                 await onChunk(Chunk(Guid.NewGuid(), sessionId ?? "backend-session-2", "部分回复"), cancellationToken);
                 started.SetResult();
@@ -246,7 +247,7 @@ public sealed class AvaloniaUiTests : IDisposable
         var conversation = store.CreateConversation("失败测试");
         var chat = CreateChat(store, bus, new FakeAgentChatService
         {
-            Run = (_, _, _, _, _) => Task.FromResult(new AgentRunResult
+            Run = (_, _, _, _, _, _) => Task.FromResult(new AgentRunResult
             {
                 RunId = Guid.NewGuid(),
                 SessionId = "backend-session-failed",
@@ -325,6 +326,92 @@ public sealed class AvaloniaUiTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public void SettingsDialog_SavesWorkspaceAndCustomToolPolicy()
+    {
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var workspace = Path.Combine(_directory, "workspace");
+        Directory.CreateDirectory(workspace);
+        var dialog = new SettingsDialog(store) { Width = 680 };
+        dialog.Show();
+        try
+        {
+            var field = dialog.FindControl<TextBox>("WorkspaceField");
+            var policy = dialog.FindControl<ComboBox>("PolicyCombo");
+            Assert.NotNull(field);
+            Assert.NotNull(policy);
+
+            field.Text = workspace;
+            policy.SelectedIndex = (int)ToolPolicyPreset.FullAccess;
+            Dispatcher.UIThread.RunJobs();
+            SaveScreenshot(dialog, "settings-dialog.png");
+
+            var shell = dialog.ToolOptions.Single(option => option.Name == "shell");
+            Assert.True(shell.IsSelected);
+            Assert.False(shell.IsEnabled);
+
+            policy.SelectedIndex = (int)ToolPolicyPreset.Custom;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsEnabled);
+            shell.IsSelected = false;
+            SaveScreenshot(dialog, "settings-dialog-custom.png");
+
+            var save = dialog.FindControl<Button>("SaveButton");
+            Assert.NotNull(save);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(Path.GetFullPath(workspace), store.Data.Settings.WorkspacePath);
+            Assert.Equal(ToolPolicyPreset.Custom, store.Data.Settings.ToolPolicy);
+            Assert.DoesNotContain("shell", store.Data.Settings.CustomAllowedTools);
+            Assert.Contains("read", store.Data.Settings.CustomAllowedTools);
+        }
+        finally
+        {
+            if (dialog.IsVisible)
+            {
+                dialog.Close(false);
+            }
+
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_SettingsCommandSavesWorkspaceAndUpdatesSidebar()
+    {
+        var store = WorkbenchStore.Open(Path.Combine(_directory, "workbench.json"), seedOnFirstRun: false);
+        var workspace = Path.Combine(_directory, "command-workspace");
+        Directory.CreateDirectory(workspace);
+        var window = new MainWindow(store, new WorkbenchBus()) { Width = 1280, Height = 800 };
+        window.Show();
+        try
+        {
+            window.ViewModel.OpenSettingsCommand.Execute(null);
+            await Task.Delay(80);
+            Dispatcher.UIThread.RunJobs();
+
+            var dialog = window.OwnedWindows.OfType<SettingsDialog>().SingleOrDefault();
+            Assert.NotNull(dialog);
+            var field = dialog.FindControl<TextBox>("WorkspaceField");
+            var save = dialog.FindControl<Button>("SaveButton");
+            Assert.NotNull(field);
+            Assert.NotNull(save);
+            field.Text = workspace;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(Path.GetFullPath(workspace), store.Data.Settings.WorkspacePath);
+            Assert.Equal("⌂  工作区 · command-workspace", window.ViewModel.WorkspaceLabel);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
     private static ChatViewModel CreateChat(WorkbenchStore store, WorkbenchBus bus, IAgentChatService chatService)
     {
         var owner = new Window();
@@ -348,12 +435,13 @@ public sealed class AvaloniaUiTests : IDisposable
 
     private sealed class FakeAgentChatService : IAgentChatService
     {
-        public required Func<string?, string, IAgentObserver, AgentChunkHandler, CancellationToken, Task<AgentRunResult>> Run { get; init; }
+        public required Func<string?, string, WorkbenchSettings, IAgentObserver, AgentChunkHandler, CancellationToken, Task<AgentRunResult>> Run { get; init; }
 
         public Task<AgentRunResult> RunAsync(string? backendSessionId, string prompt,
-            IAgentObserver observer, AgentChunkHandler onChunk, CancellationToken cancellationToken) =>
-            Run(backendSessionId, prompt, observer, onChunk, cancellationToken);
+            WorkbenchSettings settings, IAgentObserver observer, AgentChunkHandler onChunk,
+            CancellationToken cancellationToken) =>
+            Run(backendSessionId, prompt, settings, observer, onChunk, cancellationToken);
 
-        public Task DeleteBackendSessionAsync(string? backendSessionId) => Task.CompletedTask;
+        public Task DeleteBackendSessionAsync(string? backendSessionId, WorkbenchSettings settings) => Task.CompletedTask;
     }
 }

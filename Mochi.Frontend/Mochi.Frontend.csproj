@@ -45,4 +45,18 @@
     <Copy SourceFiles="@(BackendOutput)" DestinationFolder="$(OutDir)%(RecursiveDir)" SkipUnchangedFiles="true" />
   </Target>
 
+  <Target Name="CopyBackendToPublish" AfterTargets="Publish">
+    <PropertyGroup>
+      <BackendBinDirectory>$(MSBuildThisFileDirectory)..\Mochi.Backend\bin\$(Configuration)\net11.0\</BackendBinDirectory>
+      <BackendRidDirectory>$(BackendBinDirectory)win-x64\</BackendRidDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <BackendPublishOutput Include="$(BackendRidDirectory)**\*.*" Condition="Exists('$(BackendRidDirectory)')" />
+      <BackendPublishOutput Include="$(BackendBinDirectory)**\*.*"
+                            Exclude="$(BackendBinDirectory)win-x64\**\*.*;$(BackendBinDirectory)win-arm64\**\*.*"
+                            Condition="!Exists('$(BackendRidDirectory)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BackendPublishOutput)" DestinationFolder="$(PublishDir)%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

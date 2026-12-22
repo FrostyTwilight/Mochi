@@ -27,6 +27,9 @@ dotnet run --project Mochi.Frontend
   `https://api.deepseek.com` 和 `deepseek-flash`。会话运行时的配置快照写到
   `%LOCALAPPDATA%\Mochi\backend\agent-session.conf.json`，后端数据在
   `%LOCALAPPDATA%\Mochi\agent-data\`。
+- `MOCHI_DATA_DIR` 可覆盖 `%LOCALAPPDATA%\Mochi` 这个本机数据根目录（工作台数据、
+  后端快照和 Backend Session 数据都会跟着移动）；`MOCHI_DATA_PATH` 只覆盖工作台
+  JSON 的路径。
 - **同一时间只允许一个前端实例**：进程启动时先获取
   `Local\Mochi.Frontend.SingleInstance` 命名互斥量，拿不到就尝试把已有窗口调到
   前台，然后立即退出。速记悬窗是同一个前端进程里的子窗口，不绕过这个限制。
@@ -39,18 +42,19 @@ dotnet run --project Mochi.Frontend
   Toast 和三个页面的宿主。
 - `Mochi.Frontend/Views/HomeView.axaml`、`RecordsView.axaml`、`ChatView.axaml`：
   工作台、记录库、对话三个页面。
-- `Mochi.Frontend/Views/*Dialog.axaml`：确认、文本输入、记录编辑、分类管理窗口。
+- `Mochi.Frontend/Views/*Dialog.axaml`：确认、文本输入、记录编辑、分类管理和设置窗口。
 - `Mochi.Frontend/Views/QuickCaptureWindow.axaml`：置顶的速记悬窗。
 - `Mochi.Frontend/Controls/RecordCard.axaml`、`Markdown/MarkdownBlock.cs`：可复用的记录
   卡片和轻量 Markdown 文本控件。
-- `Mochi.Frontend/Styles/Theme.axaml`：“奶龙 / 奶娃”主题、按钮、卡片、弹窗、输入框和气泡
+- `Mochi.Frontend/Styles/Theme.axaml`：Fluent UI 风格主题、按钮、卡片、弹窗、输入框和气泡
   样式。
 - `Mochi.Frontend/ViewModels/MainViewModel.cs`：壳层状态，负责导航、侧边栏、顶栏、
   Toast、导入和跨页面动作；`HomeViewModel`、`RecordsViewModel`、`ChatViewModel`、
   `ComposerViewModel` 各自管理页面或共享输入框。
 - `Mochi.Frontend/Services/DialogCoordinator.cs`：显示模态窗口并把结果写回本地存储；
-  `AgentChatService.cs`、`BackendRuntime.cs`：注册 `ISessionRuntime` / `IAgentRunner`，
-  通过现有 Agent loop 调用 DeepSeek。
+  `AgentChatService.cs`、`BackendRuntime.cs`：持有前端生命周期内的
+  `ISessionRuntime` / `IAgentRunner`，通过现有 Agent loop 调用 DeepSeek。
+- `Mochi.Frontend.Core/WorkbenchTools.cs`：工具策略预设、可选工具说明和工作区解析。
 - `Mochi.Frontend/Program.cs`：单实例互斥和 Avalonia 启动入口。
 
 主窗口分为三块：左侧是导航、会话搜索与会话列表；中间是当前页面的内容；底部是
@@ -66,9 +70,10 @@ dotnet run --project Mochi.Frontend
 DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `settings.sidebarWidth`，
 下次启动继续使用这个宽度。
 
-主题使用奶黄、奶油白和可可棕配色，搭配蜂蜜色强调、大圆角、柔和的腮红点缀和
-奶龙图标；界面强制使用 Avalonia 浅色变体。类别颜色由
-`ViewModels/CategoryPalette.cs` 映射为同色系的浅底深字标签。
+主题采用 Windows 11 Fluent UI：浅灰背景、白色表面、细分隔线、Windows 强调蓝和
+Segoe UI Variable 字体，控件圆角为 4–8 px。模态窗口是无边框、居中显示的卡片，
+只保留内容里的关闭按钮。类别颜色由 `ViewModels/CategoryPalette.cs` 映射为
+Fluent 语义色的浅底深字标签。
 
 ### 输入框
 
@@ -78,6 +83,31 @@ DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `sett
 - 对话模式发送后，顶栏下方显示 Agent 状态（连接、第几步、工具活动），消息气泡
   实时显示流式文本；点击“停止”会取消 `AgentRunner` 的运行并强制停止对应的
   Backend，随后保留一条“已停止这次回复”的说明。
+
+### 设置、工作区与工具策略
+
+- 点击顶栏“设置”或侧边栏的“工作区”条目打开设置窗口。设置保存在本机
+  `workbench.json`，修改后从下一轮对话开始使用；当前正在运行的回复不会被中途改动。
+- **工作区**是 Agent 文件工具的根目录，默认为当前用户的“文档”文件夹，可以通过
+  “选择文件夹…”或直接输入完整路径修改。文件访问规则会同步把工作区的
+  `read` / `write` 白名单设为该目录（仍排除 `.env` 与 `secrets`），并把 Session
+  元数据的 `Workspace` 设为同一路径。工作区变更后 Session 运行时会按新的配置档
+  重启旧 Backend；文件工具只会看到工作区内的相对路径。
+- **工具策略**提供四档：`只读`（`read`、`listdir`、`grep`）、`工作区读写`
+  （只读 + `write`、`edit`）、`完整工具`（工作区读写 + `shell`、`js`、
+  `deepseek_web_search`、`deepseek_read_url`、`deepseek_web_search_local`、
+  `deepseek_read_url_local`、`webfetch`）和`自定义`（逐项勾选）。未选中的工具会被
+  禁用；`*_danger` 类工具不提供。`shell` 可在当前用户权限下执行命令，且不受
+  `filesystem` 白名单约束；联网工具可能产生 DeepSeek API 费用，请只在受信任的任务中启用。
+- 前端把选中的工具名作为 `AgentProfile.AllowedTools`，并传入只拒绝审批调用的
+  `IToolPolicy`。没有 `ToolPolicy` 时 `AgentRunner` 会禁用全部工具，所以这一步不能省略。
+- 每轮 Agent 运行都会打开/创建一个 Session driver，通过 `GetMetadata` / `SetMetadata`
+  写入 Session 工作区；新建 Session 时再由前端写入系统指令，然后把同一个 driver
+  交给 `AgentRunner`。前端不直接读写 Session 文件，也不绕过 `ISessionRuntime`。
+- 会话运行时由前端生命周期内的一个 `ServiceProvider` 持有，只在退出时释放：
+  同一 Session 连续发消息会继续使用原来的 Backend，不会每条消息重启一次。
+  只有配置档变化（工作区、文件系统规则、模型端点或 API Key）时，运行时才会按设计
+  切换 Backend。会话仍通过 `SessionRuntime` 的池和回收规则管理。
 
 ### 速记悬窗
 
@@ -118,7 +148,7 @@ DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `sett
 - `records`：速记、速记悬窗、导入文本及其分类、来源、创建/更新时间；
 - `conversations`：会话标题、置顶、`BackendSessionId`、消息与更新时间；
 - `categories`：分类列表，`未分类` 为固定兜底分类；
-- `settings`：发送快捷键和侧边栏宽度。
+- `settings`：发送快捷键、侧边栏宽度、工作区路径、工具策略和自定义工具名单。
 
 首次运行且文件不存在时会放入一组示范记录和一个示范会话，便于直接查看页面；之后
 即使清空内容也不会再次自动填充。旧版 Godot 工作台的数据位于
@@ -132,15 +162,19 @@ DIP，默认 270 DIP。松开拖动后会防抖写入 `workbench.json` 的 `sett
 dotnet test Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj
 ```
 
-测试包含两类：
+测试包含三类：
 
 - `WorkbenchStoreTests`：不依赖 UI 框架的核心逻辑，覆盖持久化、检索、分类、会话、
   首次填充和侧边栏宽度校验。
 - `AvaloniaUiTests`：使用 `Avalonia.Headless.XUnit` 在真实 Avalonia 调度器上创建
   `MainWindow`，覆盖渲染、侧边栏宽度恢复/保存、共享输入框新增记录与两种回车发送
   设置、搜索、页面导航、速记悬窗快捷键与 `Ctrl+Enter` 保存，以及借助测试替身覆盖
-  流式回复持久化、Backend Session ID 保存、停止和失败说明。这些测试不依赖真实
-  DeepSeek Key 或外部 Backend 进程。
+  流式回复持久化、Backend Session ID 保存、停止和失败说明；还会直接创建设置窗口，
+  校验工作区与工具策略保存。
+- `AgentChatIntegrationTests`：启动真实 `Mochi.Backend.exe` 和测试用的流式模型
+  服务，验证新建 Session 写入工作区元数据、工具白名单实际下发给模型、`read` 工具
+  能读到工作区文件、同一 Session 连续发消息复用同一个 Backend 进程。测试通过环境
+  变量把数据目录和 Backend 路径隔离到临时目录，不读取本机工作台数据。
 
 ## 发布 Windows 程序
 
@@ -152,13 +186,15 @@ dotnet test Mochi.Frontend.Tests/Mochi.Frontend.Tests.csproj
 dotnet publish Mochi.Frontend/Mochi.Frontend.csproj -c Release -r win-x64 --self-contained true -o dist\Mochi-Windows-x64
 ```
 
-发布目录中的 `Mochi.Frontend.exe` 和 `Mochi.Backend.exe` 必须放在一起；运行时也
-可以用 `MOCHI_BACKEND_EXE` 显式覆盖 Backend 路径。
+发布目录中的 `Mochi.Frontend.exe` 和 `Mochi.Backend.exe` 必须放在一起（Backend
+的 dll、deps、runtimeconfig 和配置也必须在旁边）；运行时也可以用
+`MOCHI_BACKEND_EXE` 显式覆盖 Backend 路径。
 
 ## 当前边界
 
 - 对话依赖 DeepSeek 与 Mochi Backend；未配置 Key 时会明确失败。
-- Agent 工具目前只有文档目录下的只读工具；写文件、Shell、网页等工具尚未接入审批 UI。
+- 默认工具策略是只读；设置里可手动启用工作区写入、Shell、JavaScript 和联网工具。
+  目前没有逐次工具调用审批 UI，未启用的工具直接禁用，不会被询问或执行。
 - 不包含记录整合/总结或产物编辑、导出功能。
 - 所有界面都由编译后的 AXAML 和样式表描述；只有系统文件选择窗口由平台存储 API
   打开。

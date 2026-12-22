@@ -8,12 +8,12 @@ public readonly record struct CategoryColors(IBrush Background, IBrush Foregroun
 /// <summary>Stable semantic colors for category pills, matching the original workbench theme.</summary>
 public static class CategoryPalette
 {
-    private static readonly CategoryColors Accent = Make("#FFE8A3", "#805600");
-    private static readonly CategoryColors Amber = Make("#FFD9B0", "#8A4A1B");
-    private static readonly CategoryColors Blue = Make("#D8ECFF", "#2F5F8F");
-    private static readonly CategoryColors Rose = Make("#FFD9DD", "#9A3F52");
-    private static readonly CategoryColors Neutral = Make("#EFE5CD", "#806E55");
-    private static readonly CategoryColors Purple = Make("#EADCFB", "#6B4A9E");
+    private static readonly CategoryColors Accent = Make("#EBF3FC", "#004E8C");
+    private static readonly CategoryColors Amber = Make("#FFF4CE", "#7A4E00");
+    private static readonly CategoryColors Blue = Make("#F1E8FF", "#5C2E91");
+    private static readonly CategoryColors Rose = Make("#FDE7E9", "#A4262C");
+    private static readonly CategoryColors Neutral = Make("#F0F0F0", "#5D5D5D");
+    private static readonly CategoryColors Purple = Make("#E6F4F1", "#006C5B");
 
     public static CategoryColors ColorsFor(string category) => category switch
     {

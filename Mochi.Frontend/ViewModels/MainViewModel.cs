@@ -9,10 +9,11 @@ using Mochi.Frontend.Services;
 namespace Mochi.Frontend.ViewModels;
 
 /// <summary>Application shell state: navigation, sidebar, top bar, toasts and cross-page actions.</summary>
-public sealed class MainViewModel : ObservableObject
+public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly WorkbenchStore _store;
     private readonly WorkbenchBus _bus;
+    private readonly DialogCoordinator _dialogs;
     private AppView _view = AppView.Home;
     private string _conversationQuery = "";
     private string _topbarTitle = "工作台";
@@ -24,12 +25,15 @@ public sealed class MainViewModel : ObservableObject
     private bool _isToastVisible;
     private bool _isToastError;
     private string _toastMessage = "";
+    private string _workspaceLabel = "";
+    private string _workspaceTooltip = "";
     private int _toastVersion;
 
     public MainViewModel(WorkbenchStore store, WorkbenchBus bus, DialogCoordinator dialogs)
     {
         _store = store;
         _bus = bus;
+        _dialogs = dialogs;
         Home = new HomeViewModel(store, bus, dialogs);
         Records = new RecordsViewModel(store, bus, dialogs);
         Chat = new ChatViewModel(store, bus, dialogs);
@@ -42,8 +46,10 @@ public sealed class MainViewModel : ObservableObject
         NewConversationCommand = new RelayCommand(NewConversation);
         ToggleShortcutCommand = new RelayCommand(ToggleShortcut);
         QuickCaptureCommand = new RelayCommand(() => QuickCaptureRequested?.Invoke());
+        OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync);
 
         WireBus();
+        RefreshSettingsSummary();
         SetView(AppView.Home);
     }
 
@@ -58,6 +64,7 @@ public sealed class MainViewModel : ObservableObject
     public IRelayCommand NewConversationCommand { get; }
     public IRelayCommand ToggleShortcutCommand { get; }
     public IRelayCommand QuickCaptureCommand { get; }
+    public IAsyncRelayCommand OpenSettingsCommand { get; }
 
     public event Action? ImportRequested;
     public event Action? FocusComposerRequested;
@@ -75,6 +82,8 @@ public sealed class MainViewModel : ObservableObject
     public bool IsToastVisible { get => _isToastVisible; private set => SetProperty(ref _isToastVisible, value); }
     public bool IsToastError { get => _isToastError; private set => SetProperty(ref _isToastError, value); }
     public string ToastMessage { get => _toastMessage; private set => SetProperty(ref _toastMessage, value); }
+    public string WorkspaceLabel { get => _workspaceLabel; private set => SetProperty(ref _workspaceLabel, value); }
+    public string WorkspaceTooltip { get => _workspaceTooltip; private set => SetProperty(ref _workspaceTooltip, value); }
 
     public string ConversationSearch
     {
@@ -114,6 +123,8 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public void FocusComposer() => FocusComposerRequested?.Invoke();
+
+    public ValueTask DisposeAsync() => Chat.DisposeAsync();
 
     private void WireBus()
     {
@@ -228,6 +239,25 @@ public sealed class MainViewModel : ObservableObject
         ShowToast(_store.Data.Settings.SendWithCtrlEnter
             ? "已切换：Ctrl+Enter 发送，Enter 换行"
             : "已切换：Enter 发送，Ctrl+Enter 换行");
+    }
+
+    private async Task OpenSettingsAsync()
+    {
+        if (!await _dialogs.OpenSettingsAsync())
+        {
+            return;
+        }
+
+        RefreshSettingsSummary();
+        _bus.Notify("设置已保存");
+    }
+
+    private void RefreshSettingsSummary()
+    {
+        var workspace = Path.GetFullPath(WorkbenchWorkspace.Resolve(_store.Data.Settings));
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(workspace));
+        WorkspaceLabel = "⌂  工作区 · " + (name.Length > 0 ? name : workspace);
+        WorkspaceTooltip = workspace + "\n点击打开设置";
     }
 
     private void ShowToast(string message, bool error = false)

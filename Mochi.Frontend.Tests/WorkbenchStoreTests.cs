@@ -126,4 +126,61 @@ public sealed class WorkbenchStoreTests : IDisposable
             store.SetSidebarWidth(WorkbenchSettings.MaxSidebarWidth + 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => store.SetSidebarWidth(double.NaN));
     }
+
+    [Fact]
+    public void AgentSettings_ArePersistedResolvedAndValidated()
+    {
+        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+        var workspace = Path.Combine(_directory, "workspace");
+        Directory.CreateDirectory(workspace);
+
+        store.SetAgentSettings(workspace, ToolPolicyPreset.Custom, ["read", "shell", "read"]);
+        var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+
+        Assert.Equal(Path.GetFullPath(workspace), reopened.Data.Settings.WorkspacePath);
+        Assert.Equal(ToolPolicyPreset.Custom, reopened.Data.Settings.ToolPolicy);
+        Assert.Equal(["read", "shell"], reopened.Data.Settings.CustomAllowedTools);
+        Assert.Equal(["read", "shell"], WorkbenchTools.Resolve(reopened.Data.Settings));
+
+        Assert.Throws<ArgumentException>(() =>
+            store.SetAgentSettings("relative-workspace", ToolPolicyPreset.ReadOnly, []));
+        Assert.Throws<DirectoryNotFoundException>(() =>
+            store.SetAgentSettings(Path.Combine(_directory, "missing"), ToolPolicyPreset.ReadOnly, []));
+        Assert.Throws<ArgumentException>(() =>
+            store.SetAgentSettings(workspace, ToolPolicyPreset.Custom, ["not_a_tool"]));
+    }
+
+    [Fact]
+    public void ToolPolicyPresets_ExposeOnlyWorkspaceSafeTools()
+    {
+        var settings = new WorkbenchSettings();
+
+        Assert.Equal(["read", "listdir", "grep"], WorkbenchTools.Resolve(settings));
+        settings.ToolPolicy = ToolPolicyPreset.ReadWrite;
+        Assert.Equal(["read", "listdir", "grep", "write", "edit"],
+            WorkbenchTools.Resolve(settings));
+        settings.ToolPolicy = ToolPolicyPreset.FullAccess;
+        var full = WorkbenchTools.Resolve(settings);
+        Assert.Equal(WorkbenchTools.Available.Select(tool => tool.Name), full);
+        Assert.Contains("shell", full);
+        Assert.Contains("webfetch", full);
+        Assert.DoesNotContain("read_danger", full);
+        Assert.DoesNotContain("shell_danger", full);
+    }
+
+    [Fact]
+    public void OlderWorkbenchFiles_DefaultToReadOnlyAndDocumentsWorkspace()
+    {
+        File.WriteAllText(_path,
+            """{"version":1,"records":[],"conversations":[],"categories":["未分类"]}""");
+
+        var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
+
+        Assert.Equal(ToolPolicyPreset.ReadOnly, store.Data.Settings.ToolPolicy);
+        Assert.Equal("", store.Data.Settings.WorkspacePath);
+        Assert.Empty(store.Data.Settings.CustomAllowedTools);
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            WorkbenchWorkspace.Resolve(store.Data.Settings));
+        Assert.Equal(["read", "listdir", "grep"], WorkbenchTools.Resolve(store.Data.Settings));
+    }
 }

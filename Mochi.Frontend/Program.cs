@@ -5,7 +5,7 @@ namespace Mochi.Frontend;
 
 internal static class Program
 {
-    private const string WindowTitle = "Mochi · 奶龙奶娃工作台";
+    private const string WindowTitle = "Mochi · 思考工作台";
     private const string InstanceMutexName = @"Local\Mochi.Frontend.SingleInstance";
 
     [STAThread]

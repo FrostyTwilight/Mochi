@@ -21,7 +21,7 @@
         <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="12">
             <Border Grid.Column="0" Classes="stat">
                 <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
-                    <Border Classes="recordBar" Background="#F4B942" />
+                    <Border Classes="recordBar" Background="#0067C0" />
                     <StackPanel Grid.Column="1">
                         <TextBlock Classes="statNumber" Text="{Binding TodayCount}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -33,7 +33,7 @@
             </Border>
             <Border Grid.Column="1" Classes="stat">
                 <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
-                    <Border Classes="recordBar" Background="#F1937F" />
+                    <Border Classes="recordBar" Background="#038387" />
                     <StackPanel Grid.Column="1">
                         <TextBlock Classes="statNumber" Text="{Binding AllCount}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -45,7 +45,7 @@
             </Border>
             <Border Grid.Column="2" Classes="stat">
                 <Grid ColumnDefinitions="5,*" ColumnSpacing="12">
-                    <Border Classes="recordBar" Background="#86C9B2" />
+                    <Border Classes="recordBar" Background="#8764B8" />
                     <StackPanel Grid.Column="1">
                         <TextBlock Classes="statNumber" Text="{Binding ConversationCount}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">

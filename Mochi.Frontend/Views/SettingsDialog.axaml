@@ -1,0 +1,108 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Mochi.Frontend.ViewModels"
+        xmlns:views="using:Mochi.Frontend.Views"
+        x:Class="Mochi.Frontend.Views.SettingsDialog"
+        x:DataType="views:SettingsDialog"
+        Title="Mochi · 设置"
+        Icon="/Assets/mochi.ico"
+        Width="680"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Border Classes="modal" Margin="16">
+        <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                    <TextBlock Classes="heading" Text="设置" />
+                    <TextBlock Classes="smallMuted" Text="设置保存在本机；修改会在下一轮对话中使用。" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="ghost close"
+                        Content="×"
+                        VerticalAlignment="Top"
+                        Click="OnCancelClick" />
+            </Grid>
+
+            <Border Classes="divider" />
+
+            <StackPanel Spacing="6">
+                <TextBlock Classes="subheading" Text="工作区" />
+                <TextBlock Classes="smallMuted"
+                           Text="Agent 的文件工具以这个文件夹为根，不能访问工作区之外的文件。Shell 命令和联网工具仍受各自策略控制。" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox x:Name="WorkspaceField"
+                             PlaceholderText="工作区文件夹的完整路径" />
+                    <Button Grid.Column="1"
+                            Classes="soft"
+                            Content="选择文件夹…"
+                            Click="OnBrowseClick" />
+                </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+                <TextBlock Classes="subheading" Text="工具策略" />
+                <TextBlock Classes="smallMuted"
+                           Text="选择 Agent 可以自动调用的工具。未选中的工具会被禁用，无法在后台执行。" />
+                <ComboBox x:Name="PolicyCombo"
+                          Width="220"
+                          HorizontalAlignment="Left"
+                          SelectionChanged="OnPolicyChanged" />
+                <TextBlock x:Name="PolicyDescription" Classes="smallMuted" />
+
+                <Border Classes="surface" Padding="12,8">
+                    <ScrollViewer MaxHeight="250"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ToolOptions}" Margin="0,0,8,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ToolOptionViewModel">
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              IsEnabled="{Binding IsEnabled}"
+                                              AutomationProperties.Name="{Binding AccessibleName}"
+                                              Margin="0,0,0,4">
+                                        <StackPanel Spacing="2" Margin="4,0,0,0">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Title}" FontWeight="Medium" />
+                                            </StackPanel>
+                                            <TextBlock Classes="smallMuted"
+                                                       Text="{Binding Description}" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText" Classes="error" IsVisible="False" />
+
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="tiny"
+                           Text="工作区与工具策略保存在 workbench.json。"
+                           VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="soft" Content="取消" Click="OnCancelClick" />
+                    <Button x:Name="SaveButton"
+                            Classes="primary"
+                            Content="保存设置"
+                            Click="OnSaveClick" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

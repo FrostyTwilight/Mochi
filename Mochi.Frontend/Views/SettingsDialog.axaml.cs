@@ -1,0 +1,182 @@
+using System.Collections.ObjectModel;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Mochi.Frontend.Core;
+using Mochi.Frontend.ViewModels;
+
+namespace Mochi.Frontend.Views;
+
+public partial class SettingsDialog : Window
+{
+    private readonly WorkbenchStore _store;
+    private readonly HashSet<string> _customSelection = new(StringComparer.Ordinal);
+    private ToolPolicyPreset _currentPolicy;
+    private bool _changingPolicy;
+
+    public SettingsDialog(WorkbenchStore store)
+    {
+        _store = store;
+        InitializeComponent();
+        DataContext = this;
+
+        PolicyCombo.ItemsSource = new[]
+        {
+            WorkbenchTools.DisplayName(ToolPolicyPreset.ReadOnly),
+            WorkbenchTools.DisplayName(ToolPolicyPreset.ReadWrite),
+            WorkbenchTools.DisplayName(ToolPolicyPreset.FullAccess),
+            WorkbenchTools.DisplayName(ToolPolicyPreset.Custom)
+        };
+        foreach (var tool in WorkbenchTools.Available)
+        {
+            ToolOptions.Add(new ToolOptionViewModel(tool.Name, tool.Title, tool.Description, OnToolToggled));
+        }
+
+        var settings = store.Data.Settings;
+        _currentPolicy = settings.ToolPolicy;
+        WorkspaceField.Text = Path.GetFullPath(WorkbenchWorkspace.Resolve(settings));
+        var initialTools = settings.ToolPolicy == ToolPolicyPreset.Custom
+            ? settings.CustomAllowedTools
+            : WorkbenchTools.Resolve(settings);
+        _customSelection.UnionWith(initialTools);
+
+        _changingPolicy = true;
+        PolicyCombo.SelectedIndex = (int)settings.ToolPolicy;
+        ApplyPolicy(settings.ToolPolicy);
+        _changingPolicy = false;
+
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        Opened += (_, _) => WorkspaceField.Focus();
+    }
+
+    public ObservableCollection<ToolOptionViewModel> ToolOptions { get; } = [];
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            Close(false);
+            e.Handled = true;
+        }
+    }
+
+    private void OnCancelClick(object? sender, RoutedEventArgs e) => Close(false);
+
+    private async void OnBrowseClick(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "选择工作区",
+            AllowMultiple = false
+        });
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        var path = folders[0].TryGetLocalPath();
+        if (path is null)
+        {
+            ShowError("只能选择本机文件夹。");
+            return;
+        }
+
+        WorkspaceField.Text = path;
+        ErrorText.IsVisible = false;
+    }
+
+    private void OnPolicyChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_changingPolicy || PolicyCombo.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var policy = (ToolPolicyPreset)PolicyCombo.SelectedIndex;
+        _customSelection.Clear();
+        _customSelection.UnionWith(ToolOptions.Where(tool => tool.IsSelected).Select(tool => tool.Name));
+        _currentPolicy = policy;
+        _changingPolicy = true;
+        ApplyPolicy(policy);
+        _changingPolicy = false;
+    }
+
+    private void ApplyPolicy(ToolPolicyPreset policy)
+    {
+        IEnumerable<string> selected = policy == ToolPolicyPreset.Custom
+            ? _customSelection
+            : WorkbenchTools.Resolve(new WorkbenchSettings { ToolPolicy = policy });
+        foreach (var option in ToolOptions)
+        {
+            option.IsEnabled = policy == ToolPolicyPreset.Custom;
+            option.IsSelected = selected.Contains(option.Name);
+        }
+
+        PolicyDescription.Text = policy switch
+        {
+            ToolPolicyPreset.ReadOnly => "只允许读取、列目录和搜索工作区；不会写入文件或执行 Shell。",
+            ToolPolicyPreset.ReadWrite => "在只读基础上允许写入和精确编辑工作区文件。",
+            ToolPolicyPreset.FullAccess => "包含工作区读写、Shell、JavaScript 和联网工具；Shell 可在当前用户权限下执行命令，请只在受信任的任务中启用。",
+            ToolPolicyPreset.Custom => "下面勾选的工具会被允许；未勾选的工具会被禁用。",
+            _ => throw new ArgumentOutOfRangeException(nameof(policy))
+        };
+    }
+
+    private void OnToolToggled(ToolOptionViewModel option, bool selected)
+    {
+        if (_changingPolicy || _currentPolicy != ToolPolicyPreset.Custom)
+        {
+            return;
+        }
+
+        if (selected)
+        {
+            _customSelection.Add(option.Name);
+        }
+        else
+        {
+            _customSelection.Remove(option.Name);
+        }
+    }
+
+    private void OnSaveClick(object? sender, RoutedEventArgs e) => Save();
+
+    private void Save()
+    {
+        var text = WorkspaceField.Text?.Trim() ?? "";
+        if (text.Length == 0 || !Path.IsPathFullyQualified(text))
+        {
+            ShowError("请输入完整的文件夹路径。");
+            return;
+        }
+
+        var workspace = Path.GetFullPath(text);
+        if (!Directory.Exists(workspace))
+        {
+            ShowError("工作区文件夹不存在，请重新选择。");
+            return;
+        }
+
+        _customSelection.Clear();
+        _customSelection.UnionWith(ToolOptions.Where(tool => tool.IsSelected).Select(tool => tool.Name));
+
+        try
+        {
+            _store.SetAgentSettings(workspace, _currentPolicy, [.. _customSelection]);
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException)
+        {
+            ShowError(exception.Message);
+            return;
+        }
+
+        Close(true);
+    }
+
+    private void ShowError(string message)
+    {
+        ErrorText.Text = message;
+        ErrorText.IsVisible = true;
+    }
+}

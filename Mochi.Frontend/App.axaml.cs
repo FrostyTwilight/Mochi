@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using System.Diagnostics;
 using Mochi.Frontend.Core;
 using Mochi.Frontend.Services;
 using Mochi.Frontend.Views;
@@ -25,7 +26,43 @@ public partial class App : Application
             try
             {
                 var store = WorkbenchStore.Open(MochiPaths.WorkbenchFile, seedOnFirstRun: true);
-                desktop.MainWindow = new MainWindow(store, new WorkbenchBus());
+                var window = new MainWindow(store, new WorkbenchBus());
+                desktop.MainWindow = window;
+                var exitStarted = false;
+                var shutdownCompleted = false;
+                desktop.ShutdownRequested += (_, args) =>
+                {
+                    if (shutdownCompleted)
+                    {
+                        return;
+                    }
+
+                    args.Cancel = true;
+                    if (exitStarted)
+                    {
+                        return;
+                    }
+
+                    exitStarted = true;
+                    _ = CompleteShutdownAsync();
+                };
+
+                async Task CompleteShutdownAsync()
+                {
+                    try
+                    {
+                        await window.ViewModel.DisposeAsync();
+                    }
+                    catch (Exception exception)
+                    {
+                        Trace.TraceError("Could not release frontend services: " + exception);
+                    }
+                    finally
+                    {
+                        shutdownCompleted = true;
+                        desktop.Shutdown();
+                    }
+                }
             }
             catch (Exception exception)
             {
@@ -56,20 +93,20 @@ public partial class App : Application
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush.Parse("#6D5339")
+            Foreground = Brush.Parse("#424242")
         });
         content.Children.Add(new TextBlock
         {
             Text = "数据文件：" + dataPath,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush.Parse("#977655"),
+            Foreground = Brush.Parse("#616161"),
             FontSize = 12
         });
         content.Children.Add(new TextBlock
         {
             Text = "请修复或备份该文件后重新打开 Mochi。",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush.Parse("#977655")
+            Foreground = Brush.Parse("#616161")
         });
         var closeButton = new Button
         {

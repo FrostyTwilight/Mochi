@@ -40,6 +40,9 @@ public sealed class WorkbenchSettings
 
     public bool SendWithCtrlEnter { get; set; }
     public double SidebarWidth { get; set; } = DefaultSidebarWidth;
+    public string WorkspacePath { get; set; } = "";
+    public ToolPolicyPreset ToolPolicy { get; set; } = ToolPolicyPreset.ReadOnly;
+    public List<string> CustomAllowedTools { get; set; } = [];
 }
 
 public sealed class WorkbenchData

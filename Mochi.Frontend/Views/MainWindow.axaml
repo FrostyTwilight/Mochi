@@ -4,7 +4,7 @@
         xmlns:views="using:Mochi.Frontend.Views"
         x:Class="Mochi.Frontend.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="Mochi · 奶龙奶娃工作台"
+        Title="Mochi · 思考工作台"
         Icon="/Assets/mochi.ico"
         Width="1440"
         Height="900"
@@ -25,7 +25,7 @@
                     <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="10">
                         <Border Classes="logo">
                             <TextBlock Text="M"
-                                       Foreground="#55340F"
+                                       Foreground="White"
                                        FontSize="18"
                                        FontWeight="Bold"
                                        HorizontalAlignment="Center"
@@ -33,7 +33,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Mochi" FontSize="20" FontWeight="Bold" />
-                            <TextBlock Classes="tiny" Text="奶龙 / 奶娃主题" />
+                            <TextBlock Classes="tiny" Text="思考工作台" />
                         </StackPanel>
                     </Grid>
 
@@ -98,12 +98,23 @@
                         <Border Width="6"
                                 Height="6"
                                 CornerRadius="3"
-                                Background="#E3A426"
+                                Background="#0067C0"
                                 VerticalAlignment="Center" />
                         <TextBlock Classes="tiny" Text="本地保存 · 自动写入" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Border DockPanel.Dock="Bottom" Classes="divider" Margin="0,2,0,4" />
+
+                    <Button DockPanel.Dock="Bottom"
+                            Classes="ghost"
+                            Content="{Binding WorkspaceLabel}"
+                            ToolTip.Tip="{Binding WorkspaceTooltip}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="6,5"
+                            FontSize="12"
+                            Margin="0,0,0,2"
+                            Command="{Binding OpenSettingsCommand}" />
 
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="0,0,-8,0">
                         <ItemsControl ItemsSource="{Binding Conversations}" Margin="0,0,8,0">
@@ -174,6 +185,11 @@
                                     Content="删除会话"
                                     IsVisible="{Binding HasConversationActions}"
                                     Command="{Binding Chat.DeleteCurrentCommand}" />
+                            <Button Classes="ghost"
+                                    FontSize="12"
+                                    Padding="9,5"
+                                    Content="⚙ 设置"
+                                    Command="{Binding OpenSettingsCommand}" />
                             <Border Classes="pill" Background="{DynamicResource AccentSoftBrush}" Margin="4,0,0,0">
                                 <TextBlock Classes="pillLabel"
                                            Foreground="{DynamicResource AccentTextBrush}"
@@ -262,7 +278,7 @@
                 MaxWidth="520"
                 IsHitTestVisible="False"
                 ZIndex="80">
-            <TextBlock Foreground="#FFF8E8"
+            <TextBlock Foreground="White"
                        FontSize="13"
                        Text="{Binding ToastMessage}"
                        TextWrapping="Wrap" />

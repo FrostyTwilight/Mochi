@@ -10,7 +10,7 @@ using Mochi.Frontend.Services;
 namespace Mochi.Frontend.ViewModels;
 
 /// <summary>Conversation history and the real DeepSeek Agent loop for one chat turn.</summary>
-public sealed class ChatViewModel : ObservableObject
+public sealed class ChatViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly WorkbenchStore _store;
     private readonly WorkbenchBus _bus;
@@ -158,7 +158,7 @@ public sealed class ChatViewModel : ObservableObject
         try
         {
             var result = await _agentChat.RunAsync(conversation.BackendSessionId, prompt,
-                new ChatAgentObserver(this), OnChunk, _replyCancellation.Token);
+                _store.Data.Settings, new ChatAgentObserver(this), OnChunk, _replyCancellation.Token);
             var stillExists = _store.Data.Conversations.Any(c => c.Id == conversation.Id);
             if (stillExists && !string.IsNullOrWhiteSpace(result.SessionId))
             {
@@ -222,6 +222,15 @@ public sealed class ChatViewModel : ObservableObject
     }
 
     public void CancelReply() => _replyCancellation?.Cancel();
+
+    public async ValueTask DisposeAsync()
+    {
+        _replyCancellation?.Cancel();
+        if (_agentChat is IAsyncDisposable disposable)
+        {
+            await disposable.DisposeAsync();
+        }
+    }
 
     public void TogglePinCurrent()
     {
@@ -300,7 +309,7 @@ public sealed class ChatViewModel : ObservableObject
     {
         try
         {
-            await _agentChat.DeleteBackendSessionAsync(backendSessionId);
+            await _agentChat.DeleteBackendSessionAsync(backendSessionId, _store.Data.Settings);
         }
         catch (Exception exception)
         {

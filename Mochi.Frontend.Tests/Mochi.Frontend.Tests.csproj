@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\Mochi.Frontend\Mochi.Frontend.csproj" />
     <ProjectReference Include="..\Mochi.Frontend.Core\Mochi.Frontend.Core.csproj" />

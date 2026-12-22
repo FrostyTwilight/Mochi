@@ -77,4 +77,10 @@ public sealed class DialogCoordinator
         var dialog = new CategoryManagerDialog(_store, _bus);
         await dialog.ShowDialog(_owner);
     }
+
+    public async Task<bool> OpenSettingsAsync()
+    {
+        var dialog = new SettingsDialog(_store);
+        return await dialog.ShowDialog<bool>(_owner);
+    }
 }

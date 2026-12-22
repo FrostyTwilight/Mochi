@@ -2,8 +2,16 @@ namespace Mochi.Frontend.Services;
 
 public static class MochiPaths
 {
-    public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mochi");
+    public static string DataDirectory
+    {
+        get
+        {
+            var overrideDirectory = Environment.GetEnvironmentVariable("MOCHI_DATA_DIR");
+            return !string.IsNullOrWhiteSpace(overrideDirectory)
+                ? Path.GetFullPath(overrideDirectory)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mochi");
+        }
+    }
 
     public static string WorkbenchFile
     {

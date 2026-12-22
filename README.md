@@ -29,7 +29,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 
 配置项、协议和全部 CLI 选项见 [Backend 行为与使用](docs/backend.md)。
 
-桌面工作台使用 Avalonia 12 和 .NET 11 运行，界面采用奶龙 / 奶娃主题。对话通过 Mochi Agent loop 调用 DeepSeek，
+桌面工作台使用 Avalonia 12 和 .NET 11 运行，界面采用 Fluent UI 风格；设置里可以切换工作区和 Agent 工具策略。对话通过 Mochi Agent loop 调用 DeepSeek，
 需要在启动前端前设置 `MOCHI_BACKEND_API_KEY`；运行方式、快捷操作和本地数据位置见
 [桌面工作台](docs/frontend.md)。
 

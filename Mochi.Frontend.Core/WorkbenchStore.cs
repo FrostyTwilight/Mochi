@@ -313,6 +313,38 @@ public sealed class WorkbenchStore
         Save();
     }
 
+    public void SetAgentSettings(string workspacePath, ToolPolicyPreset policy,
+        IReadOnlyList<string> customAllowedTools)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspacePath);
+        if (!Path.IsPathFullyQualified(workspacePath))
+        {
+            throw new ArgumentException("工作区必须是完整的文件夹路径。", nameof(workspacePath));
+        }
+
+        var fullPath = Path.GetFullPath(workspacePath);
+        if (!Directory.Exists(fullPath))
+        {
+            throw new DirectoryNotFoundException($"工作区文件夹不存在：{fullPath}");
+        }
+
+        var knownTools = WorkbenchTools.Available.Select(tool => tool.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var tools = customAllowedTools.Distinct(StringComparer.Ordinal).ToArray();
+        foreach (var tool in tools)
+        {
+            if (!knownTools.Contains(tool))
+            {
+                throw new ArgumentException($"未知工具：{tool}", nameof(customAllowedTools));
+            }
+        }
+
+        Data.Settings.WorkspacePath = fullPath;
+        Data.Settings.ToolPolicy = policy;
+        Data.Settings.CustomAllowedTools = [.. tools];
+        Save();
+    }
+
     private string EnsureCategoryValue(string category)
     {
         category = string.IsNullOrWhiteSpace(category) ? Uncategorized : category.Trim();

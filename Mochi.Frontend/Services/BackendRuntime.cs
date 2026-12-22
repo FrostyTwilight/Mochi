@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Mochi.Client.Sessions;
+using Mochi.Frontend.Core;
 using Mochi.Protocol.Backend;
 
 namespace Mochi.Frontend.Services;
@@ -7,7 +8,7 @@ namespace Mochi.Frontend.Services;
 /// <summary>Resolves the local backend and the DeepSeek profile used by Agent sessions.</summary>
 public static class BackendRuntime
 {
-    public static BackendProfile CreateProfile()
+    public static BackendProfile CreateProfile(WorkbenchSettings settings)
     {
         var apiKey = Environment.GetEnvironmentVariable("MOCHI_BACKEND_API_KEY");
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -18,18 +19,24 @@ public static class BackendRuntime
 
         var executable = ResolveExecutable();
         var executableDirectory = Path.GetDirectoryName(executable)!;
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var workspace = Path.GetFullPath(WorkbenchWorkspace.Resolve(settings));
+        if (!Directory.Exists(workspace))
+        {
+            throw new DirectoryNotFoundException("工作区文件夹不存在：" + workspace);
+        }
+
         var userBackendDirectory = Path.Combine(MochiPaths.DataDirectory, "backend");
         var dataDirectory = Path.Combine(MochiPaths.DataDirectory, "agent-data");
         Directory.CreateDirectory(userBackendDirectory);
         Directory.CreateDirectory(dataDirectory);
         var (baseUrl, model) = ResolveModelSettings(executableDirectory);
-        var documentsGlob = documents.Replace('\\', '/').TrimEnd('/') + "/**";
+        var workspaceGlob = workspace.Replace('\\', '/').TrimEnd('/') + "/**";
+        var blocked = new[] { "**/.env", "**/secrets/**" };
 
         return new BackendProfile
         {
             BackendExecutablePath = executable,
-            WorkingDirectory = documents,
+            WorkingDirectory = workspace,
             SnapshotPath = Path.Combine(userBackendDirectory, "agent-session.conf.json"),
             ApiKey = apiKey,
             Config = new BackendConfig
@@ -41,10 +48,14 @@ public static class BackendRuntime
                 {
                     Read = new FileSystemAccessConfig
                     {
-                        Whitelist = [documentsGlob],
-                        Blacklist = ["**/.env", "**/secrets/**"]
+                        Whitelist = [workspaceGlob],
+                        Blacklist = [.. blocked]
                     },
-                    Write = new FileSystemAccessConfig()
+                    Write = new FileSystemAccessConfig
+                    {
+                        Whitelist = [workspaceGlob],
+                        Blacklist = [.. blocked]
+                    }
                 }
             }
         };
