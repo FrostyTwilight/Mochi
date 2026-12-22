@@ -63,11 +63,23 @@ await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
 - 没有绑定时，运行时选择同一配置档中 cold、没有 driver 的 Backend；Backend 即使
   是 cold，只要还有 driver 就不能被复用。如果它仍绑定
   在另一个 Session 上，先解除旧绑定，再通过 `OpenSession` 打开目标 Session。
-  打开失败时目标 Session 不绑定，Backend 保持空闲、cold，可以继续分配。
+  打开失败时目标 Session 不绑定，Backend 保持空闲、cold，可以继续分配。可复用时
+  优先选择仍可为 hot 的 cold Backend；没有这类 Backend 时才使用标记为不可为 hot
+  的 cold Backend。
 - 找不到可复用的 Backend 时启动新的 Backend，再打开或创建 Session。
+- 每个配置档的空闲 cold 槽位最多保留两类各 1 个：一个通过 `ProhibitHot` 标为
+  不可为 hot，一个仍可为 hot。需要启动新 Backend 时，如果该配置档已有可为 hot
+  的 cold、尚无不可为 hot 的 cold，运行时会在启动后自动执行 `ProhibitHot`。
+  两个 cold 槽位都被 driver 占用时仍允许临时启动额外 Backend；driver 释放后立即
+  按每个配置档的上限回收最不活跃的多余空闲 cold。
 - hot Backend 不会分配给另一个 Session。`CreateSessionAsync` 也不能复用 hot
   Backend；配置档相同时，原 Session 再次 `OpenSessionAsync` 会直接复用它的 hot
   Backend。
+- 整个 Client 的 hot Backend 数量受 `SessionRuntimeOptions.MaxHotBackends` 限制，
+  默认 8，所有配置档合计。每次分配到一个 Session 且目标已经绑定 driver 后检查
+  一次：超过额度时关闭最久未活跃且没有 driver 的 hot Backend，不等待
+  `BackendInactivityTimeout`。当前请求绑定到的 Backend 有 driver，因此不会成为
+  被淘汰者。多余 hot Backend 都还有 driver 时暂时保留，后续分配再检查。
 - 配置档按后端程序路径、工作目录、完整的 `BackendConfig` 内容以及当前
   `MOCHI_BACKEND_API_KEY` 区分。配置档不同就不能互相复用。
 - 每个 Backend 进程对应新的 `BackendController`。Backend 退出或通信中断后，其
@@ -117,15 +129,17 @@ Backend 不会在仍有命令在途时被复用。`SendAsync` 的取消令牌沿
 services.AddMochiClientSessions(options =>
 {
     options.DefaultProfile = backendProfile;
+    options.MaxHotBackends = 8;
     options.BackendInactivityTimeout = TimeSpan.FromMinutes(10);
     options.BackendCleanupInterval = TimeSpan.FromSeconds(30);
 });
 ```
 
-默认 `BackendInactivityTimeout` 为 30 分钟，`BackendCleanupInterval` 为 1 分钟，
-两者必须为正数。每个池中的 Backend 有自己的 `LastActivityAt`：Backend 启动、收到
-事件、执行命令（包括分配时的 `OpenSession`、`CreateSession` 和状态查询）都会刷新
-它。定时清理在以下条件同时满足时停止 Backend 并移除 Session 绑定：
+默认 `BackendInactivityTimeout` 为 3 分钟，`BackendCleanupInterval` 为 1 分钟，
+`MaxHotBackends` 为 8，三者必须为正数。每个池中的 Backend 有自己的
+`LastActivityAt`：Backend 启动、收到事件、driver 执行命令（包括由 driver 发送的
+`GetBackendStatus`）都会刷新它；运行时内部为分配和配额检查发送的状态查询不刷新
+活动时间。定时清理在以下条件同时满足时停止 Backend 并移除 Session 绑定：
 
 - 距离上次活动已经超过 `BackendInactivityTimeout`；
 - Backend 没有 driver，或 driver 处于空闲状态（没有在途 `SendAsync`、没有正在进行的
@@ -133,6 +147,6 @@ services.AddMochiClientSessions(options =>
 
 被回收时如果还有空闲 driver，该 driver 会失效并结束事件流。Backend 进程会被停止，
 原 Session 绑定消失；之后 `OpenSessionAsync` 会启动新的 Backend。也可以直接调用
-`ISessionRuntime.CleanupInactiveBackendsAsync` 手动执行同样的清理并返回释放的
-Backend 数量。`LastActivityAt` 和清理都使用注入的 `TimeProvider`，默认是
-`TimeProvider.System`。
+`ISessionRuntime.CleanupInactiveBackendsAsync` 手动执行超时清理并回收多余的空闲
+cold Backend，返回释放的 Backend 数量；该方法不代替分配时的 hot 配额检查。
+`LastActivityAt` 和清理都使用注入的 `TimeProvider`，默认是 `TimeProvider.System`。

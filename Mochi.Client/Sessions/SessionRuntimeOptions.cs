@@ -7,7 +7,8 @@ namespace Mochi.Client.Sessions
         /// </summary>
         public BackendProfile? DefaultProfile { get; set; }
 
-        public TimeSpan BackendInactivityTimeout { get; set; } = TimeSpan.FromMinutes(30);
+        public TimeSpan BackendInactivityTimeout { get; set; } = TimeSpan.FromMinutes(3);
+        public int MaxHotBackends { get; set; } = 8;
         public TimeSpan BackendCleanupInterval { get; set; } = TimeSpan.FromMinutes(1);
     }
 }

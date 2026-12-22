@@ -13,6 +13,8 @@ namespace Mochi.Client.Sessions
             new(Volatile.Read(ref _lastActivityTicks), TimeSpan.Zero);
         public string? SessionId { get; set; }
         public SessionDriver? Driver { get; set; }
+        public bool IsHot { get; set; }
+        public bool HotProhibited { get; set; }
         public bool Removed { get; set; }
         public bool Stopping { get; set; }
         public Task PumpTask { get; set; } = Task.CompletedTask;

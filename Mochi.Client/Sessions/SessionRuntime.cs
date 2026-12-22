@@ -14,6 +14,7 @@ namespace Mochi.Client.Sessions
         private readonly TimeProvider _timeProvider;
         private readonly TimeSpan _backendInactivityTimeout;
         private readonly TimeSpan _backendCleanupInterval;
+        private readonly int _maxHotBackends;
         private readonly CancellationTokenSource _backendCleanupShutdown = new();
         private readonly Task _backendCleanupLoop;
         private bool _disposed;
@@ -35,11 +36,18 @@ namespace Mochi.Client.Sessions
                     nameof(options),
                     "SessionRuntimeOptions.BackendCleanupInterval must be positive.");
             }
+            if (value.MaxHotBackends <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "SessionRuntimeOptions.MaxHotBackends must be positive.");
+            }
 
             _defaultProfile = value.DefaultProfile;
             _timeProvider = timeProvider;
             _backendInactivityTimeout = value.BackendInactivityTimeout;
             _backendCleanupInterval = value.BackendCleanupInterval;
+            _maxHotBackends = value.MaxHotBackends;
             _pool = new SessionBackendPool(backendFactory, timeProvider);
             _backendCleanupLoop = CleanupInactiveBackendsLoopAsync();
         }
@@ -251,6 +259,23 @@ namespace Mochi.Client.Sessions
             _pool.ReleaseDriver(driver);
         }
 
+        internal async Task TrimColdBackendsAsync()
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                await _pool.TrimColdBackendsAsync(CancellationToken.None);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         private async Task<SessionDriver?> OpenSessionCoreAsync(string sessionId,
             BackendProfile? profile, TimeSpan waitTimeout,
             CancellationToken cancellationToken)
@@ -293,8 +318,11 @@ namespace Mochi.Client.Sessions
                             if (targetProfileKey is null ||
                                 targetProfileKey == bound.ProfileKey)
                             {
-                                return _pool.BindSession(
+                                var driver = _pool.BindSession(
                                     bound, normalizedSessionId, this);
+                                await _pool.EnforceHotQuotaAsync(
+                                    _maxHotBackends, cancellationToken);
+                                return driver;
                             }
                             await _pool.StopSessionAsync(
                                 normalizedSessionId, cancellationToken);
@@ -376,8 +404,10 @@ namespace Mochi.Client.Sessions
                 profileKey, cancellationToken);
             if (entry is null)
             {
+                var prohibitHot = await _pool.ShouldProhibitNewBackendAsync(
+                    profileKey, cancellationToken);
                 entry = await _pool.StartBackendAsync(
-                    targetProfile, profileKey, cancellationToken);
+                    targetProfile, profileKey, prohibitHot, cancellationToken);
             }
             else
             {
@@ -397,7 +427,10 @@ namespace Mochi.Client.Sessions
                 throw;
             }
 
-            return _pool.BindSession(entry, sessionId, this);
+            var driver = _pool.BindSession(entry, sessionId, this);
+            await _pool.EnforceHotQuotaAsync(
+                _maxHotBackends, cancellationToken);
+            return driver;
         }
 
         private async Task<SessionDriver> CreateSessionCoreAsync(
@@ -417,8 +450,10 @@ namespace Mochi.Client.Sessions
                     profileKey, cancellationToken);
                 if (entry is null)
                 {
+                    var prohibitHot = await _pool.ShouldProhibitNewBackendAsync(
+                        profileKey, cancellationToken);
                     entry = await _pool.StartBackendAsync(
-                        targetProfile, profileKey, cancellationToken);
+                        targetProfile, profileKey, prohibitHot, cancellationToken);
                 }
                 else
                 {
@@ -439,10 +474,13 @@ namespace Mochi.Client.Sessions
                     throw;
                 }
 
-                return _pool.BindSession(
+                var driver = _pool.BindSession(
                     entry,
                     SessionIdentity.NormalizeSessionId(sessionId),
                     this);
+                await _pool.EnforceHotQuotaAsync(
+                    _maxHotBackends, cancellationToken);
+                return driver;
             }
             finally
             {

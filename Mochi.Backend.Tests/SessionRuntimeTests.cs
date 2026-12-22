@@ -18,6 +18,15 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
+    public void RuntimeDefaultsMatchPoolPolicy()
+    {
+        var options = new SessionRuntimeOptions();
+
+        Assert.Equal(TimeSpan.FromMinutes(3), options.BackendInactivityTimeout);
+        Assert.Equal(8, options.MaxHotBackends);
+    }
+
+    [Fact]
     public async Task ServicesResolveRuntimeAndRouteSessionEvents()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -95,6 +104,63 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
+    public async Task ColdBackendSlotsKeepOneHotCapableAndOneProhibitedBackend()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(CreateProfile(workspace), factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        await using var first = await runtime.CreateSessionAsync(cancellationToken);
+        await using var second = await runtime.CreateSessionAsync(cancellationToken);
+        Assert.Equal(2, factory.Created);
+        Assert.Equal(2, factory.Running);
+
+        await second.SendAsync<object?>("StopFrame", [], cancellationToken);
+        var secondStatus = await second.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+        Assert.False(secondStatus.IsHot);
+
+        await first.SendAsync<object?>("StopFrame", [], cancellationToken);
+        var firstStatus = await first.SendAsync<BackendStatus>(
+            "GetBackendStatus", cancellationToken);
+        Assert.True(firstStatus.IsHot);
+
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+        Assert.Equal(2, factory.Created);
+        Assert.Equal(2, factory.Running);
+
+        await using var third = await runtime.CreateSessionAsync(cancellationToken);
+        Assert.Equal(2, factory.Created);
+        Assert.NotEqual(second.SessionId, third.SessionId);
+    }
+
+    [Fact]
+    public async Task IdleColdBackendsAreTrimmedToThePerProfileSlots()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(CreateProfile(workspace), factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var first = await runtime.CreateSessionAsync(cancellationToken);
+        var second = await runtime.CreateSessionAsync(cancellationToken);
+        var third = await runtime.CreateSessionAsync(cancellationToken);
+        Assert.Equal(3, factory.Created);
+        Assert.Equal(3, factory.Running);
+
+        await first.DisposeAsync();
+        Assert.Equal(3, factory.Running);
+        await third.DisposeAsync();
+        Assert.Equal(2, factory.Running);
+        await second.DisposeAsync();
+        Assert.Equal(2, factory.Running);
+    }
+
+    [Fact]
     public async Task HotBackendIsOnlyUsedByItsBoundSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -150,6 +216,48 @@ public sealed class SessionRuntimeTests
         await using var second = await runtime.CreateSessionAsync(cancellationToken);
         Assert.Equal(2, factory.Created);
         Assert.NotEqual(first.SessionId, second.SessionId);
+    }
+
+    [Fact]
+    public async Task HotQuotaEvictsLeastActiveIdleHotBackendWithoutEvictingRequestedBackend()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace), factory,
+            configureRuntime: options => options.MaxHotBackends = 2);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var firstId = await CreateHotSessionAsync(runtime, cancellationToken);
+        await Task.Delay(30, cancellationToken);
+        var secondId = await CreateHotSessionAsync(runtime, cancellationToken);
+        await Task.Delay(30, cancellationToken);
+        var thirdId = await CreateHotSessionAsync(runtime, cancellationToken);
+        Assert.Equal(3, factory.Created);
+        Assert.Equal(3, factory.Running);
+
+        await using (var first = await runtime.OpenSessionAsync(
+            firstId, cancellationToken))
+        {
+            Assert.Equal(3, factory.Created);
+            Assert.Equal(2, factory.Running);
+            var status = await first.SendAsync<BackendStatus>(
+                "GetBackendStatus", cancellationToken);
+            Assert.True(status.IsHot);
+            Assert.Equal(firstId, status.SessionId);
+        }
+
+        await using (var reopenedSecond = await runtime.OpenSessionAsync(
+            secondId, cancellationToken))
+        {
+            Assert.Equal(4, factory.Created);
+            Assert.Equal(secondId, reopenedSecond.SessionId);
+        }
+
+        await using var reopenedThird = await runtime.OpenSessionAsync(
+            thirdId, cancellationToken);
+        Assert.Equal(4, factory.Created);
     }
 
     [Fact]
@@ -475,6 +583,14 @@ public sealed class SessionRuntimeTests
                 OpenAIModel = model
             }
         };
+    }
+
+    private static async Task<string> CreateHotSessionAsync(ISessionRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        await using var driver = await runtime.CreateSessionAsync(cancellationToken);
+        await driver.SendAsync<object?>("StopFrame", [], cancellationToken);
+        return driver.SessionId;
     }
 
     private static ServiceProvider CreateProvider(BackendProfile profile,

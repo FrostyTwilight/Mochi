@@ -69,6 +69,7 @@ namespace Mochi.Client.Sessions
                 candidates = [.. _backends];
             }
 
+            PooledBackend? prohibited = null;
             foreach (var entry in candidates)
             {
                 lock (_stateLock)
@@ -80,35 +81,54 @@ namespace Mochi.Client.Sessions
                         continue;
                     }
                 }
-                if (!entry.Controller.IsRunning)
+                if (!await RefreshStatusAsync(entry, cancellationToken))
                 {
-                    await DiscardEntryAsync(entry);
                     continue;
                 }
-
-                BackendStatus status;
-                try
+                if (entry.IsHot)
                 {
-                    entry.Touch();
-                    status = await entry.Controller.GetStatusAsync(cancellationToken);
-                }
-                catch (Exception) when (entry.Removed || !entry.Controller.IsRunning)
-                {
-                    await DiscardEntryAsync(entry);
-                    cancellationToken.ThrowIfCancellationRequested();
                     continue;
                 }
-
-                if (!status.IsHot)
+                if (!entry.HotProhibited)
                 {
                     return entry;
                 }
+                prohibited ??= entry;
             }
-            return null;
+            return prohibited;
+        }
+
+        public async Task<bool> ShouldProhibitNewBackendAsync(string profileKey,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend[] candidates;
+            lock (_stateLock)
+            {
+                candidates = [.. _backends.Where(entry => entry.ProfileKey == profileKey)];
+            }
+            foreach (var entry in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (entry.Driver is null || entry.Driver.IsIdle)
+                {
+                    await RefreshStatusAsync(entry, cancellationToken);
+                }
+            }
+
+            PooledBackend[] current;
+            lock (_stateLock)
+            {
+                current = [.. _backends.Where(entry => entry.ProfileKey == profileKey)];
+            }
+            var hasHotCapableCold = current.Any(entry =>
+                !entry.IsHot && !entry.HotProhibited);
+            var hasProhibitedCold = current.Any(entry =>
+                !entry.IsHot && entry.HotProhibited);
+            return hasHotCapableCold && !hasProhibitedCold;
         }
 
         public async Task<PooledBackend> StartBackendAsync(BackendProfile profile,
-            string profileKey, CancellationToken cancellationToken)
+            string profileKey, bool prohibitHot, CancellationToken cancellationToken)
         {
             await new BackendSnapshotService(profile.SnapshotPath)
                 .WriteAsync(profile.Config, cancellationToken);
@@ -116,6 +136,12 @@ namespace Mochi.Client.Sessions
             try
             {
                 await controller.StartAsync(cancellationToken);
+                if (prohibitHot &&
+                    !await controller.SendAsync<bool>("ProhibitHot", cancellationToken))
+                {
+                    throw new InvalidOperationException(
+                        "The new backend is already hot.");
+                }
             }
             catch
             {
@@ -124,13 +150,141 @@ namespace Mochi.Client.Sessions
             }
 
             var entry = new PooledBackend(
-                controller, profileKey, timeProvider);
+                controller, profileKey, timeProvider)
+            {
+                HotProhibited = prohibitHot
+            };
             entry.PumpTask = PumpAsync(entry);
             lock (_stateLock)
             {
                 _backends.Add(entry);
             }
             return entry;
+        }
+
+        private async Task<bool> RefreshStatusAsync(PooledBackend entry,
+            CancellationToken cancellationToken)
+        {
+            if (entry.Removed)
+            {
+                return false;
+            }
+            if (!entry.Controller.IsRunning)
+            {
+                await DiscardEntryAsync(entry);
+                return false;
+            }
+            try
+            {
+                var status = await entry.Controller.GetStatusAsync(cancellationToken);
+                if (entry.Removed)
+                {
+                    return false;
+                }
+                entry.IsHot = status.IsHot;
+                return true;
+            }
+            catch (Exception) when (entry.Removed || !entry.Controller.IsRunning)
+            {
+                await DiscardEntryAsync(entry);
+                return false;
+            }
+        }
+
+        public async Task<int> EnforceHotQuotaAsync(int maxHotBackends,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend[] candidates;
+            lock (_stateLock)
+            {
+                candidates = [.. _backends];
+            }
+            foreach (var entry in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!entry.Removed &&
+                    (entry.Driver is null || entry.Driver.IsIdle))
+                {
+                    await RefreshStatusAsync(entry, cancellationToken);
+                }
+            }
+
+            PooledBackend[] live;
+            lock (_stateLock)
+            {
+                live = [.. _backends];
+            }
+            var excess = live.Count(entry => entry.IsHot) - maxHotBackends;
+            if (excess <= 0)
+            {
+                return 0;
+            }
+
+            var victims = live
+                .Where(entry => entry.IsHot && entry.Driver is null)
+                .OrderBy(entry => entry.LastActivityAt)
+                .ThenBy(entry => entry.SessionId ?? "", StringComparer.Ordinal)
+                .Take(excess)
+                .ToArray();
+            var cleaned = 0;
+            foreach (var victim in victims)
+            {
+                lock (_stateLock)
+                {
+                    if (victim.Removed || victim.Driver is not null)
+                    {
+                        continue;
+                    }
+                    RemoveEntryLocked(victim, stopping: true);
+                }
+                await DisposeStoppedEntryAsync(victim);
+                cleaned++;
+            }
+            return cleaned;
+        }
+
+        public async Task<int> TrimColdBackendsAsync(
+            CancellationToken cancellationToken)
+        {
+            PooledBackend[] candidates;
+            lock (_stateLock)
+            {
+                candidates = [.. _backends.Where(entry => entry.Driver is null)];
+            }
+            foreach (var entry in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await RefreshStatusAsync(entry, cancellationToken);
+            }
+
+            PooledBackend[] live;
+            lock (_stateLock)
+            {
+                live = [.. _backends];
+            }
+            var victims = live
+                .Where(entry => !entry.IsHot && entry.Driver is null)
+                .GroupBy(entry => (entry.ProfileKey, entry.HotProhibited))
+                .SelectMany(group => group
+                    .OrderBy(entry => entry.LastActivityAt)
+                    .ThenBy(entry => entry.SessionId ?? "", StringComparer.Ordinal)
+                    .Skip(1))
+                .ToArray();
+            var cleaned = 0;
+            foreach (var victim in victims)
+            {
+                lock (_stateLock)
+                {
+                    if (victim.Removed || victim.Driver is not null || victim.IsHot)
+                    {
+                        continue;
+                    }
+                    RemoveEntryLocked(victim, stopping: true);
+                }
+                await DisposeStoppedEntryAsync(victim);
+                cleaned++;
+            }
+            return cleaned;
         }
 
         public async Task DiscardEntryAsync(PooledBackend entry)
@@ -243,13 +397,13 @@ namespace Mochi.Client.Sessions
         public async Task<int> CleanupInactiveBackendsAsync(
             DateTimeOffset cutoff, CancellationToken cancellationToken)
         {
+            var cleaned = await TrimColdBackendsAsync(cancellationToken);
             PooledBackend[] candidates;
             lock (_stateLock)
             {
                 candidates = [.. _backends];
             }
 
-            var cleaned = 0;
             foreach (var entry in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();

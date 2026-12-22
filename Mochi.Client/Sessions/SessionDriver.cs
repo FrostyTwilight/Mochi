@@ -89,7 +89,7 @@ namespace Mochi.Client.Sessions
                 {
                     _accepting = false;
                     _disposeTask = _activeSends == 0
-                        ? Release()
+                        ? ReleaseAsync()
                         : WaitAndReleaseAsync(
                             (_sendsDrained ??=
                                 new TaskCompletionSource(
@@ -175,18 +175,18 @@ namespace Mochi.Client.Sessions
             return _released.Task.WaitAsync(cancellationToken);
         }
 
-        private Task Release()
+        private async Task ReleaseAsync()
         {
             _runtime.ReleaseDriver(this);
             _events.Writer.TryComplete();
             _released.TrySetResult();
-            return Task.CompletedTask;
+            await _runtime.TrimColdBackendsAsync();
         }
 
         private async Task WaitAndReleaseAsync(Task sendsDrained)
         {
             await sendsDrained;
-            await Release();
+            await ReleaseAsync();
         }
 
         private void TouchBackend()

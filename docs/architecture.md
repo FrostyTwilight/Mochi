@@ -71,6 +71,9 @@ Client 需要为 Session S 准备 Backend 时，按以下顺序处理：
 2. 否则，从 Client 自己拥有的 Backend 中选一个 cold、配置兼容且没有命令在途的 Backend。先取得它的独占使用权；如果它原来绑定了另一个 Session，就解除原绑定，再用 `OpenSession` 打开 S。成功后才把 S 的绑定记为这个 Backend。
 3. 没有可复用的 cold Backend 时，启动新的 Backend，再打开 S。
 
+Client 对每配置档的空闲 cold 槽位和全局 hot Backend 数量的限制、回收规则见
+[Client Session 运行时](client.md)。
+
 不能从另一个 Session 手里取走 hot Backend，也不能为了“节省一个进程”让一个 hot Backend 改绑。Hot Backend 只继续接受原 Session 的命令。不再需要它时，停止其进程；以后再次打开这个 Session，使用另一个新启动的 Backend。对 hot Backend 再次执行同 ID 的 `OpenSession` 只做目标检查，不会重新装载会话。
 
 换绑 cold Backend 时，旧绑定先结束，新绑定后建立。Backend 的 `OpenSession` 会先释放原会话作用域，再尝试锁定新会话；新会话若已被其他 Backend 占用，结果为 `SessionLoadFailed`，Backend 此时没有绑定且仍为 cold，可以留给下一次分配。Client 不能因为换绑失败就假定旧会话仍然打开。
