@@ -468,9 +468,9 @@ public sealed class SessionRuntimeTests
         var waitingOpen = runtime.OpenSessionAsync(
             first.SessionId!, cancellationToken);
         Assert.Null(await runtime.TryOpenSessionAsync(
-            first.SessionId!, cancellationToken));
+            first.SessionId!, cancellationToken: cancellationToken));
         Assert.False(await runtime.TryStopSessionAsync(
-            first.SessionId!, cancellationToken));
+            first.SessionId!, cancellationToken: cancellationToken));
         await Task.Delay(50, cancellationToken);
         Assert.False(waitingOpen.IsCompleted);
 

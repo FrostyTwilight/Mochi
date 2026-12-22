@@ -68,14 +68,7 @@ namespace Mochi.Client.Sessions
         }
 
         public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
-            CancellationToken cancellationToken = default)
-        {
-            return OpenSessionCoreAsync(
-                sessionId, null, TimeSpan.Zero, cancellationToken);
-        }
-
-        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
-            TimeSpan timeout, CancellationToken cancellationToken = default)
+            TimeSpan timeout = default, CancellationToken cancellationToken = default)
         {
             ValidateTimeout(timeout);
             return OpenSessionCoreAsync(
@@ -83,15 +76,7 @@ namespace Mochi.Client.Sessions
         }
 
         public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
-            BackendProfile profile, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(profile);
-            return OpenSessionCoreAsync(
-                sessionId, profile, TimeSpan.Zero, cancellationToken);
-        }
-
-        public Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
-            BackendProfile profile, TimeSpan timeout,
+            BackendProfile profile, TimeSpan timeout = default,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(profile);
@@ -149,14 +134,7 @@ namespace Mochi.Client.Sessions
         }
 
         public Task<bool> TryStopSessionAsync(string sessionId,
-            CancellationToken cancellationToken = default)
-        {
-            return StopSessionCoreAsync(
-                sessionId, TimeSpan.Zero, cancellationToken);
-        }
-
-        public Task<bool> TryStopSessionAsync(string sessionId,
-            TimeSpan timeout, CancellationToken cancellationToken = default)
+            TimeSpan timeout = default, CancellationToken cancellationToken = default)
         {
             ValidateTimeout(timeout);
             return StopSessionCoreAsync(

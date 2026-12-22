@@ -7,13 +7,9 @@ namespace Mochi.Client.Sessions
         Task<SessionDriver> OpenSessionAsync(string sessionId, BackendProfile profile,
             CancellationToken cancellationToken = default);
         Task<SessionDriver?> TryOpenSessionAsync(string sessionId,
-            CancellationToken cancellationToken = default);
-        Task<SessionDriver?> TryOpenSessionAsync(string sessionId, TimeSpan timeout,
-            CancellationToken cancellationToken = default);
+            TimeSpan timeout = default, CancellationToken cancellationToken = default);
         Task<SessionDriver?> TryOpenSessionAsync(string sessionId, BackendProfile profile,
-            CancellationToken cancellationToken = default);
-        Task<SessionDriver?> TryOpenSessionAsync(string sessionId, BackendProfile profile,
-            TimeSpan timeout, CancellationToken cancellationToken = default);
+            TimeSpan timeout = default, CancellationToken cancellationToken = default);
         Task<SessionDriver> CreateSessionAsync(
             CancellationToken cancellationToken = default);
         Task<SessionDriver> CreateSessionAsync(BackendProfile profile,
@@ -23,9 +19,7 @@ namespace Mochi.Client.Sessions
         Task StopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default);
         Task<bool> TryStopSessionAsync(string sessionId,
-            CancellationToken cancellationToken = default);
-        Task<bool> TryStopSessionAsync(string sessionId, TimeSpan timeout,
-            CancellationToken cancellationToken = default);
+            TimeSpan timeout = default, CancellationToken cancellationToken = default);
         Task ForceStopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default);
         Task<int> CleanupInactiveBackendsAsync(
