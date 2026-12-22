@@ -46,6 +46,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public List<bool> TitleRequested { get; } = [];
     public TimeSpan StreamDelay { get; set; }
     public string? StreamingReasoningContent { get; set; }
+    public TaskCompletionSource? StreamingGate { get; set; }
     public TaskCompletionSource? NonStreamingGate { get; set; }
     public string? FinalFinishReason { get; set; } = "stop";
 
@@ -212,6 +213,11 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
                 """{"error":{"message":"This model's maximum context length is 131072 tokens. However, you requested 131080 tokens (131080 in the messages, 0 in the completion).","type":"invalid_request_error","param":null,"code":"context_length_exceeded"}}""",
                 context.RequestAborted);
             return;
+        }
+
+        if (streamRequested && StreamingGate is { } streamingGate)
+        {
+            await streamingGate.Task.WaitAsync(context.RequestAborted);
         }
 
         if (streamRequested && StreamDelay > TimeSpan.Zero)

@@ -1,3 +1,4 @@
+using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
 
@@ -17,7 +18,10 @@ namespace Mochi.Protocol.Events
             TemporaryChatFinished,
             TemporaryChatFailed,
             Custom,
-            ToolcallRunFailed
+            ToolcallRunFailed,
+            AgentStepFinished,
+            AgentStepFailed,
+            AgentCompactFailed
         }
 
         public required EventKind Kind { get; set; }
@@ -31,6 +35,7 @@ namespace Mochi.Protocol.Events
         public string? CustomId { get; set; }
         public string? CustomPayload { get; set; }
         public string[]? ToolCallIds { get; set; }
+        public AgentStepResult? StepResult { get; set; }
         public long CreatedAt { get; set; } = DateTime.UtcNow.ToBinary();
     }
 }

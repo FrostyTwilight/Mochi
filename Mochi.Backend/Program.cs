@@ -67,6 +67,7 @@ builder.Services.AddScoped<SessionMetadataService>();
 builder.Services.AddScoped<SessionMessageManagerService>();
 builder.Services.AddScoped<ChatHistoryService>();
 builder.Services.AddScoped<ChatFrameReceiver>();
+builder.Services.AddScoped<ConversationActivityService>();
 builder.Services.AddScoped<ChatFrameService>();
 builder.Services.AddScoped<ToolRegistry>();
 builder.Services.AddScoped<ToolExecutor>();

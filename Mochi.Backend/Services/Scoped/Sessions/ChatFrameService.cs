@@ -17,6 +17,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly ChatFrameReceiver _receiver;
         private readonly ToolRegistry _tools;
         private readonly GlobalEventService _events;
+        private readonly ConversationActivityService _activity;
         private readonly Lock _gate = new();
         private Frame? _frame;
 
@@ -28,7 +29,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             ChatHistoryService history,
             ChatFrameReceiver receiver,
             ToolRegistry tools,
-            GlobalEventService events)
+            GlobalEventService events,
+            ConversationActivityService activity)
         {
             var client = new DeepSeekClient(
                 credential,
@@ -43,6 +45,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _receiver = receiver;
             _tools = tools;
             _events = events;
+            _activity = activity;
         }
 
         public ChatFrameStatus GetStatus()
@@ -92,6 +95,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public async Task QueueRunFrameAsync(ChatReasoningEffort thinking,
             CancellationToken cancellationToken)
         {
+            EnsureCanRunFrame();
             Frame? previous;
             lock (_gate)
             {
@@ -168,6 +172,23 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
                 _events.Publish(ev);
             });
+        }
+
+        public void EnsureCanRunFrame()
+        {
+            if (_activity.IsCompacting)
+            {
+                throw new InvalidOperationException(
+                    "The conversation is being compacted.");
+            }
+            lock (_gate)
+            {
+                if (_frame is { Ended: false })
+                {
+                    throw new InvalidOperationException(
+                        "The previous chat frame has not finished yet.");
+                }
+            }
         }
 
         async ValueTask IAsyncDisposable.DisposeAsync()

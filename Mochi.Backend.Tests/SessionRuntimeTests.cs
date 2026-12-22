@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Client;
 using Mochi.Client.Sessions;
-using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
@@ -730,7 +729,7 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
-    public async Task ForceStopSessionKillsAnActiveBackendEvenWithACommandInFlight()
+    public async Task ForceStopSessionKillsAnActiveBackendDuringAnAgentStep()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -741,16 +740,18 @@ public sealed class SessionRuntimeTests
             CreateProfile(workspace, model.BaseUrl), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
         var driver = await runtime.CreateSessionAsync(cancellationToken);
-        var runningStep = driver.SendAsync<AgentStepResult>(
+        var requestId = await driver.SendAsync<string>(
             "StepAgent", ["hello", "low", "4"], CancellationToken.None);
-        await ReadUntilAsync(driver.Events,
+        Assert.False(string.IsNullOrWhiteSpace(requestId));
+        var events = await ReadUntilAsync(driver.Events,
             ev => ev.Kind == GlobalEvent.EventKind.MessageChunkAppended,
             cancellationToken);
+        Assert.DoesNotContain(events,
+            ev => ev.Kind == GlobalEvent.EventKind.AgentStepFinished);
 
         await runtime.ForceStopSessionAsync(driver.SessionId!, cancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => runningStep);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => driver.SendAsync<BackendStatus>(
                 "GetBackendStatus", cancellationToken));

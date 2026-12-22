@@ -1,11 +1,13 @@
 # Agent loop
 
 Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 作用域。
-`StepAgent` 每次调用推进一次运行：先处理待处理的工具调用，必要时执行一个模型帧。
-`Mochi.Client.Agents` 提供 `AgentRunner` 薄封装：把 `IToolPolicy` 返回的工具名单
-配置到 Backend，反复调用 `StepAgent`，并把 GlobalEvent 和步骤结果转发成 Client
-侧的观察事件；它额外提供一个可选的 `IToolPolicy` 回调，只接收 Backend 无法自动
-处理的工具调用。模型调用、自动工具决定和运行状态都由 Backend 负责。
+`StepAgent` 每次调用把一个步进交给后台并立即返回请求 ID，步进先处理待处理的工具
+调用，必要时执行一个模型帧，完成后通过 `AgentStepFinished` 事件返回
+`AgentStepResult`。`Mochi.Client.Agents` 提供 `AgentRunner` 薄封装：把
+`IToolPolicy` 返回的工具名单配置到 Backend，反复调用 `StepAgent` 并等待对应的
+`AgentStepFinished`，把 GlobalEvent 和步骤结果转发成 Client 侧的观察事件；它额外
+提供一个可选的 `IToolPolicy` 回调，只接收 Backend 无法自动处理的工具调用。模型
+调用、自动工具决定和运行状态都由 Backend 负责。
 
 ## 已确定的语义
 
@@ -16,7 +18,7 @@ Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 
   driver 同时只允许一个运行。
 - **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会通过
   `SessionDriver.ForceStopBackendAsync` 立即终止 Backend 进程，不等待在途的
-  `StepAgent` 命令正常结束。已执行的工具副作用不保证回滚，未处理的工具调用留在
+  `StepAgent` 后台步进正常结束。已执行的工具副作用不保证回滚，未处理的工具调用留在
   会话中。下一次运行使用新启动的 Backend，从持久化数据继续原 Session；该
   Backend 第一次 `StepAgent` 开始新运行时会自行取消这些残留调用，并把取消结果
   放进 `ToolActions`。Client 不需要另发 `CancelToolcalls`。
@@ -93,7 +95,7 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 只在开始新运行时采用，运行期间固定。后续调用可以不带参数继续同一运行。运行结束
 后它的状态被清除，下一次 `StepAgent` 会开始新运行。
 
-一次 `StepAgent` 调用按以下顺序推进：
+一次 `StepAgent` 步进按以下顺序推进，结果通过 `AgentStepFinished` 事件返回：
 
 1. 按消息顺序处理所有可以自动处理的待处理调用：在 `Deny` 名单中的自动追加拒绝
    结果，在 `Allow` 名单中的自动执行 `RunToolcall`。不在任一名单中的调用不会阻塞
@@ -109,22 +111,26 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 `Continuing`、`WaitingForTools` 和 `Paused` 保留当前运行，调用方再次发送
 `StepAgent` 即可继续。处于 `WaitingForTools` 时，调用方可以先用 `RunToolcall`、
 `DenyToolcall` 或 `AddToolcallResultMessage` 处理待处理调用，或者修改默认名单；
-下一次 `StepAgent` 会先处理仍然待处理的调用，再继续下一模型帧。`StepAgent` 会等待
-本次步进的模型帧和自动工具处理完成，期间仍会把事件写到全局事件通道。
+下一次 `StepAgent` 会先处理仍然待处理的调用，再继续下一模型帧。`StepAgent` 命令
+立即返回请求 ID，后台步进等待本次步进的模型帧和自动工具处理完成后发布
+`AgentStepFinished`，期间仍会把事件写到全局事件通道，客户端也可以继续发送
+`PauseAgent`、`StopFrame` 等命令。
 
 `PauseAgent`（别名 `StopAgent`）请求当前运行在下一次 `RunFrame` 之前停下。它不会
 打断已经开始的模型帧，也不会在仍有未解决工具调用时提前停下：可以自动处理的调用会
 先处理完，需要调用方决定的调用仍返回 `WaitingForTools`。所有工具调用都有结果后，
-下一次 `StepAgent` 返回 `Paused` 且不发起新的模型帧。此时可以安全地调用
+下一次 `StepAgent` 步进结果为 `Paused` 且不发起新的模型帧。此时可以安全地调用
 `AddUserText`，下一次 `StepAgent`（可以带新的 `Prompt`，也可以不带参数）恢复运行。
 没有活动运行时 `PauseAgent` 返回 false。
 
-`CompactAgent`（别名 `AgentCompact`）在当前对话帧结束后把活动聊天历史交给模型
-生成摘要，追加一条 `Compact` 消息并返回消息 ID，下一次模型帧从该摘要开始。它可以
-作为 `StepAgent` 之间的独立命令调用；当前运行尚未结束（包括暂停或等待工具）、
-对话帧仍在运行或活动工具调用尚未配对时失败。
-可选的 thinking 强度与 `StepAgent` 的取值相同，省略时为 `low`。契约见
-[Compact 消息](backend.md#compact-消息)。
+`CompactAgent`（别名 `AgentCompact`）把当前活动聊天历史交给后台模型生成摘要，
+命令立即返回请求 ID。摘要在后台完成后，Backend 追加一条 `Compact` 消息并发布带
+对应 `RequestId` 的 `MessageAppended` 事件；失败时发布 `AgentCompactFailed`。
+下一次模型帧从该摘要开始。它可以作为 `StepAgent` 之间的独立命令调用；当前运行
+尚未结束（包括暂停、等待工具或步进在途）、对话帧仍在运行、另一个压缩请求正在
+执行或活动工具调用尚未配对时，命令在排队前失败。压缩执行期间其他对话命令不能
+开始新的步骤或对话帧。可选的 thinking 强度与 `StepAgent` 的取值相同，省略时为
+`low`。契约见 [Compact 消息](backend.md#compact-消息)。
 
 `AddUserText` 允许在运行中追加一条 User 文本，即使当前还有工具调用没有结果。
 它只写入消息，不直接启动模型帧；下一次 `StepAgent` 会同步历史并把用户插话交给
@@ -154,15 +160,15 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 获取 `Allow` / `Deny` 名单，禁用当前已启用但不在 `Allow` 中的工具，启用 `Allow`
 中尚未启用的工具，并把名单交给 Backend 的 `SetAgentToolDefaults`。默认实现根据
 `AgentProfile.AllowedTools` 和已注册工具生成名单。运行期间它只循环调用
-`StepAgent` 并处理终态；Backend 已自动处理的工具结果
+`StepAgent`、等待对应 `RequestId` 的 `AgentStepFinished` 事件并处理终态；Backend 已自动处理的工具结果
 会通过 `ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装
 只对这些无法自动处理的调用逐个调用 `ToolPolicy.DecideAsync`（没有策略时拒绝），
 并通过前端式的 `RunToolcall` / `DenyToolcall` / `AddToolcallResultMessage` 命令
 执行决定，然后继续调用 `StepAgent`。
 
-每次 `StepAgent` 期间 Client 的 `SessionDriver` 同时读取事件并转发给
+每次 `StepAgent` 步进期间 Client 的 `SessionDriver` 读取事件并转发给
 `AgentRunRequest.Observer`、`OnChunk` 和 `OnCustomEvent`。Backend 自动处理工具时，
-`StepAgent` 返回的 `ToolActions` 会被转换成 `ToolCallDecided`、
+`StepResult` 的 `ToolActions` 会被转换成 `ToolCallDecided`、
 `ToolCallCompleted` 或 `ToolCallCancelled` 事件。
 
 工具执行失败由 Backend 转成失败的工具结果，循环继续；后台批次自身失败时 Backend

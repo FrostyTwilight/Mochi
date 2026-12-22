@@ -19,7 +19,7 @@ public sealed class AgentCompactBackendTests
         await SendOkAsync(backend, "AddUserText", "earlier question");
         await SendOkAsync(backend, "AddAssistantText", "earlier answer");
 
-        var messageId = (await SendOkAsync(backend, "CompactAgent")).GetInt64();
+        var messageId = await AgentTestCommands.CompactAsync(backend);
 
         Assert.Equal(1, model.RequestCount);
         Assert.Contains("earlier question", model.RequestBodies[0]);
@@ -38,9 +38,7 @@ public sealed class AgentCompactBackendTests
         Assert.Equal(messageId, compact.GetProperty("Id").GetInt64());
         Assert.Equal("Here is a reply.", compact.GetProperty("Content").GetString());
 
-        var completed = (await SendOkAsync(backend, "StepAgent",
-                "after compact", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var completed = await AgentTestCommands.SendStepAsync(backend, "after compact", "low", "4");
 
         Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
         Assert.Equal(2, model.RequestCount);
@@ -70,9 +68,9 @@ public sealed class AgentCompactBackendTests
         await SendOkAsync(backend, "AddSystemText", "second system prompt");
         await SendOkAsync(backend, "AddUserText", "earlier question");
 
-        await SendOkAsync(backend, "CompactAgent");
+        await AgentTestCommands.CompactAsync(backend);
         await SendOkAsync(backend, "AddUserText", "later question");
-        await SendOkAsync(backend, "CompactAgent");
+        await AgentTestCommands.CompactAsync(backend);
 
         const string expected =
             "first system prompt\n\nsecond system prompt\n\nHere is a reply.";
@@ -84,9 +82,7 @@ public sealed class AgentCompactBackendTests
         Assert.Equal(expected, compacts[0].GetProperty("Content").GetString());
         Assert.Equal(expected, compacts[1].GetProperty("Content").GetString());
 
-        var completed = (await SendOkAsync(backend, "StepAgent",
-                "after compact", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var completed = await AgentTestCommands.SendStepAsync(backend, "after compact", "low", "4");
         Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
         using var body = JsonDocument.Parse(model.RequestBodies[^1]);
         var messages = body.RootElement.GetProperty("messages")
@@ -111,7 +107,7 @@ public sealed class AgentCompactBackendTests
             GlobalEvent.EventKind.ChatFrameFailed, cancellationToken);
         Assert.True(await IsInvalidAsync(backend));
 
-        await SendOkAsync(backend, "CompactAgent");
+        await AgentTestCommands.CompactAsync(backend);
 
         Assert.Equal(2, model.RequestCount);
         Assert.False(await IsInvalidAsync(backend));
@@ -134,9 +130,7 @@ public sealed class AgentCompactBackendTests
                 Allow = ["echo"]
             }));
         model.ReturnToolCallOnce("call_echo", "echo", """{"text":"hello"}""");
-        var continuing = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var continuing = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
         Assert.Equal(AgentStepOutcome.Continuing, continuing.Outcome);
 
         var response = await backend.SendAsync("CompactAgent");
@@ -146,10 +140,9 @@ public sealed class AgentCompactBackendTests
             response.GetProperty("error").GetProperty("Type").GetString());
         Assert.Equal(1, model.RequestCount);
 
-        var completed = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var completed = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
-        await SendOkAsync(backend, "CompactAgent");
+        await AgentTestCommands.CompactAsync(backend);
         Assert.Equal(3, model.RequestCount);
     }
 
@@ -162,9 +155,7 @@ public sealed class AgentCompactBackendTests
         await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
         await SendOkAsync(backend, "CreateSession");
         model.ReturnToolCallOnce("call_wait", "echo", """{"text":"later"}""");
-        var waiting = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var waiting = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
         Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
         var messageCount = await GetMessageCountAsync(backend);
 

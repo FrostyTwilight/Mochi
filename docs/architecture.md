@@ -52,7 +52,7 @@ Backend 命令类型按目录和命名空间分层：`Mochi.Backend.Commands` �
 
 几个判定细节：
 
-- Backend 收到对话命令就立即把自己标为 hot（已经用 `ProhibitHot` 禁止时除外），不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
+- Backend 收到对话命令就立即把自己标为 hot（已经用 `ProhibitHot` 禁止时除外），不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。`StepAgent` 和 `CompactAgent` 也把模型工作交给后台并立即返回请求 ID，完成或失败通过带有同一请求 ID 的全局事件返回。
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
 - `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。

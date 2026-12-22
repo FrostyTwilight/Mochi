@@ -13,59 +13,26 @@ namespace Mochi.Client.Agents
             int step, CancellationToken cancellationToken)
         {
             events.Step = step;
-            using var pumpStop =
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var pump = PumpEventsAsync(pumpStop.Token);
-            var send = driver.SendAsync<AgentStepResult>(
-                "StepAgent", args, CancellationToken.None);
-            try
+            var requestId = await driver.SendAsync<string>(
+                "StepAgent", args, cancellationToken);
+            while (true)
             {
-                var result = await send.WaitAsync(cancellationToken);
-                pumpStop.Cancel();
-                await pump;
-                await DrainEventsAsync(cancellationToken);
-                return result;
-            }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested)
-            {
-                pumpStop.Cancel();
-                try
+                var ev = await driver.Events.ReadAsync(cancellationToken);
+                await events.BackendEventAsync(ev, cancellationToken);
+                if (ev.Kind == GlobalEvent.EventKind.AgentStepFinished &&
+                    ev.RequestId == requestId)
                 {
-                    await driver.ForceStopBackendAsync(CancellationToken.None);
+                    return ev.StepResult ?? throw new InvalidOperationException(
+                        "The backend reported a finished agent step without a result.");
                 }
-                catch (Exception)
+                if (ev.Kind == GlobalEvent.EventKind.AgentStepFailed &&
+                    ev.RequestId == requestId)
                 {
-                    // The run is already cancelled; preserve that outcome.
+                    throw ev.Error is null
+                        ? new InvalidOperationException(
+                            "The backend reported an agent step failure without details.")
+                        : new BackendCommandException(ev.Error);
                 }
-                try
-                {
-                    await send;
-                }
-                catch (Exception)
-                {
-                }
-                try
-                {
-                    await pump;
-                }
-                catch (Exception)
-                {
-                }
-                throw;
-            }
-            catch
-            {
-                pumpStop.Cancel();
-                try
-                {
-                    await pump;
-                }
-                catch (Exception)
-                {
-                    // Keep the exception that ended the step.
-                }
-                throw;
             }
         }
 
@@ -119,22 +86,6 @@ namespace Mochi.Client.Agents
                 "AddToolcallResultMessage",
                 [toolCallId, content], cancellationToken);
             return new AgentToolResult(toolCallId, content, resultId);
-        }
-
-        private async Task PumpEventsAsync(CancellationToken cancellationToken)
-        {
-            try
-            {
-                while (true)
-                {
-                    var ev = await driver.Events.ReadAsync(cancellationToken);
-                    await events.BackendEventAsync(ev, cancellationToken);
-                }
-            }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested)
-            {
-            }
         }
 
         private static AgentToolResult ToToolResult(Message message)

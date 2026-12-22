@@ -26,9 +26,7 @@ public sealed class AgentLoopBackendTests
             .EnumerateArray().Select(value => value.GetString()));
         model.ReturnToolCallOnce("call_echo", "echo", """{"text":"hello"}""");
 
-        var first = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var first = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
 
         Assert.Equal(AgentStepOutcome.Continuing, first.Outcome);
         Assert.Equal(1, first.Step);
@@ -38,8 +36,7 @@ public sealed class AgentLoopBackendTests
         Assert.Equal("hello", action.Result!.Content);
         Assert.Empty(first.PendingToolCalls);
 
-        var second = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var second = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, second.Outcome);
         Assert.Equal(2, second.Step);
         Assert.Equal("Here is a reply.", second.Text);
@@ -66,16 +63,13 @@ public sealed class AgentLoopBackendTests
             }));
         model.ReturnToolCallOnce("call_denied");
 
-        var first = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var first = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
 
         Assert.Equal(AgentStepOutcome.Continuing, first.Outcome);
         var action = Assert.Single(first.ToolActions);
         Assert.Equal(AgentToolActionKind.Deny, action.Kind);
         Assert.Equal(ToolcallService.DeniedResult, action.Result!.Content);
-        var second = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var second = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, second.Outcome);
         Assert.Equal(2, model.RequestCount);
     }
@@ -90,9 +84,7 @@ public sealed class AgentLoopBackendTests
         await SendOkAsync(backend, "CreateSession");
         model.ReturnToolCallOnce("call_wait", "echo", """{"text":"later"}""");
 
-        var first = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var first = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
 
         Assert.Equal(AgentStepOutcome.WaitingForTools, first.Outcome);
         Assert.Equal(1, first.Step);
@@ -106,8 +98,7 @@ public sealed class AgentLoopBackendTests
             {
                 Allow = ["echo"]
             }));
-        var second = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var second = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, second.Outcome);
         Assert.Equal(2, second.Step);
         var action = Assert.Single(second.ToolActions);
@@ -133,9 +124,7 @@ public sealed class AgentLoopBackendTests
             ("call_unlisted", "missing", "{}"),
             ("call_echo", "echo", """{"text":"automatic"}"""));
 
-        var first = (await SendOkAsync(backend, "StepAgent",
-                "use tools", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var first = await AgentTestCommands.SendStepAsync(backend, "use tools", "low", "4");
 
         Assert.Equal(AgentStepOutcome.WaitingForTools, first.Outcome);
         var action = Assert.Single(first.ToolActions);
@@ -145,8 +134,7 @@ public sealed class AgentLoopBackendTests
         Assert.Equal("missing", pending.ToolCallFuncName);
 
         await SendOkAsync(backend, "DenyToolcall", pending.ToolCallId!);
-        var second = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var second = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, second.Outcome);
         Assert.Equal(2, second.Step);
         Assert.Equal(2, model.RequestCount);
@@ -167,21 +155,17 @@ public sealed class AgentLoopBackendTests
             }));
         model.ReturnToolCallOnce("call_echo", "echo", """{"text":"hello"}""");
 
-        var first = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var first = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
         Assert.Equal(AgentStepOutcome.Continuing, first.Outcome);
         Assert.True((await SendOkAsync(backend, "PauseAgent")).GetBoolean());
         await SendOkAsync(backend, "AddUserText", "new direction");
 
-        var paused = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var paused = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Paused, paused.Outcome);
         Assert.Equal(1, paused.Step);
         Assert.Equal(1, model.RequestCount);
 
-        var resumed = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var resumed = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, resumed.Outcome);
         Assert.Equal(2, resumed.Step);
         Assert.Equal(2, model.RequestCount);
@@ -198,13 +182,10 @@ public sealed class AgentLoopBackendTests
         await SendOkAsync(backend, "CreateSession");
         model.ReturnToolCallOnce("call_wait", "echo", """{"text":"resolved"}""");
 
-        var waiting = (await SendOkAsync(backend, "StepAgent",
-                "use echo", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var waiting = await AgentTestCommands.SendStepAsync(backend, "use echo", "low", "4");
         Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
         Assert.True((await SendOkAsync(backend, "PauseAgent")).GetBoolean());
-        var stillWaiting = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var stillWaiting = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.WaitingForTools, stillWaiting.Outcome);
         Assert.Equal(1, model.RequestCount);
 
@@ -213,8 +194,7 @@ public sealed class AgentLoopBackendTests
             {
                 Allow = ["echo"]
             }));
-        var paused = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var paused = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Paused, paused.Outcome);
         Assert.Equal(1, paused.Step);
         var action = Assert.Single(paused.ToolActions);
@@ -223,8 +203,7 @@ public sealed class AgentLoopBackendTests
         Assert.Equal(1, model.RequestCount);
 
         await SendOkAsync(backend, "AddUserText", "after tools");
-        var resumed = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var resumed = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, resumed.Outcome);
         Assert.Equal(2, resumed.Step);
         Assert.Equal(2, model.RequestCount);
@@ -241,16 +220,13 @@ public sealed class AgentLoopBackendTests
         await SendOkAsync(backend, "CreateSession");
         model.ReturnToolCallOnce("call_wait", "echo", """{"text":"tool result"}""");
 
-        var waiting = (await SendOkAsync(backend, "StepAgent",
-                "start", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var waiting = await AgentTestCommands.SendStepAsync(backend, "start", "low", "4");
         Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
         var pending = Assert.Single(waiting.PendingToolCalls);
         await SendOkAsync(backend, "AddUserText", "please hurry");
         await SendOkAsync(backend, "DenyToolcall", pending.ToolCallId!);
 
-        var completed = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var completed = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
         Assert.Equal(2, model.RequestCount);
         using var body = JsonDocument.Parse(model.RequestBodies[1]);

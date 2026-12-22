@@ -14,11 +14,11 @@ namespace Mochi.Backend.Commands.Sessions
         AgentLoopService _agent
         ) : CommandBase<StepAgentArgs>
     {
-        public override async Task<object?> Execute(StepAgentArgs args, TextWriter err,
+        public override Task<object?> Execute(StepAgentArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _agent.StepAsync(
-                args.Prompt, args.Thinking, args.MaxSteps, cancellationToken);
+            return Task.FromResult<object?>(_agent.QueueStep(
+                args.Prompt, args.Thinking, args.MaxSteps, cancellationToken));
         }
     }
 }

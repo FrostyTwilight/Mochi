@@ -3,6 +3,7 @@ using Mochi.Client;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using Mochi.Protocol.Sessions;
 using System.Text.Json;
@@ -426,8 +427,28 @@ namespace Mochi.Cli
 
             await using var driver = await _runtime.OpenSessionAsync(
                 _sessionId, _backendProfile);
-            var messageId = await driver.SendAsync<long>(
+            var requestId = await driver.SendAsync<string>(
                 "CompactAgent", [_thinking]);
+            long messageId;
+            while (true)
+            {
+                var ev = await driver.Events.ReadAsync();
+                if (ev.Kind == GlobalEvent.EventKind.MessageAppended &&
+                    ev.RequestId == requestId &&
+                    ev.Message is { Kind: Message.MessageKind.Compact } message)
+                {
+                    messageId = message.Id;
+                    break;
+                }
+                if (ev.Kind == GlobalEvent.EventKind.AgentCompactFailed &&
+                    ev.RequestId == requestId)
+                {
+                    throw ev.Error is null
+                        ? new InvalidOperationException(
+                            "The backend reported a compaction failure without details.")
+                        : new BackendCommandException(ev.Error);
+                }
+            }
             Console.WriteLine(
                 $"Compacted conversation into message {messageId}.");
         }

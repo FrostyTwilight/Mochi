@@ -17,6 +17,7 @@ namespace Mochi.Backend.Commands.Sessions
     {
         public override async Task<object?> Execute(UserAskArgs args, TextWriter err, CancellationToken cancellationToken)
         {
+            _frames.EnsureCanRunFrame();
             await _metadata.EnsureValidAsync(cancellationToken);
             await _messages.AppendMessageAsync(new()
             {

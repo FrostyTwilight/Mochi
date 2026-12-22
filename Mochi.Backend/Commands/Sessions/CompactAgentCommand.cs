@@ -15,7 +15,7 @@ namespace Mochi.Backend.Commands.Sessions
         public override async Task<object?> Execute(CompactAgentArgs args, TextWriter err,
             CancellationToken cancellationToken)
         {
-            return await _compact.CompactAsync(args.Thinking, cancellationToken);
+            return await _compact.QueueAsync(args.Thinking, cancellationToken);
         }
     }
 }

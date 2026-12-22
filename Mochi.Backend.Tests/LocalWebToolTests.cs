@@ -23,9 +23,7 @@ public sealed class LocalWebToolTests
             ("call_webfetch", "webfetch",
                 JsonSerializer.Serialize(new { url = model.BaseUrl + "/page" })));
 
-        var step = (await SendOkAsync(backend, "StepAgent",
-                "Use the web tools.", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var step = await AgentTestCommands.SendStepAsync(backend, "Use the web tools.", "low", "4");
 
         Assert.Equal(AgentStepOutcome.Continuing, step.Outcome);
         Assert.Equal(
@@ -70,8 +68,7 @@ public sealed class LocalWebToolTests
             tool.GetProperty("function").GetProperty("name").GetString() ==
                 "webfetch");
 
-        var completed = (await SendOkAsync(backend, "StepAgent"))
-            .Deserialize<AgentStepResult>()!;
+        var completed = await AgentTestCommands.SendStepAsync(backend);
         Assert.Equal(AgentStepOutcome.Completed, completed.Outcome);
         Assert.Equal(2, model.RequestCount);
     }
@@ -88,9 +85,7 @@ public sealed class LocalWebToolTests
         model.ReturnToolCallOnce("call_webfetch", "webfetch",
             JsonSerializer.Serialize(new { url = model.BaseUrl + "/missing" }));
 
-        var step = (await SendOkAsync(backend, "StepAgent",
-                "Fetch the missing page.", "low", "4"))
-            .Deserialize<AgentStepResult>()!;
+        var step = await AgentTestCommands.SendStepAsync(backend, "Fetch the missing page.", "low", "4");
 
         Assert.Equal(AgentStepOutcome.Continuing, step.Outcome);
         var result = Assert.Single(step.ToolActions).Result!;

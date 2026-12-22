@@ -274,16 +274,26 @@ assistant tool-calls → tool results → user 顺序。
 仍保留在 Session 中，只有为模型构建的聊天消息受影响。Compact 消息作为 system
 消息发送，并清除它之前构建的所有聊天消息。
 
-`CompactAgent`（别名 `AgentCompact`）让模型压缩当前活动对话，追加一条
-新的 `Compact` 消息并返回其消息 ID。它先按聊天构建的规则同步历史，再把同步后的
-聊天消息和末尾的摘要请求发送给模型；摘要请求是 user 消息，要求模型只输出摘要而
-不是继续对话。请求不携带工具定义，也不请求会话标题。可以在 `CompactAgent` 后传入
-thinking 强度（`low`、`high`、`max` 或 `none`，省略时默认 `low`）。命令成功时不会删除原始消息；新 Compact 消息清除 `IsInvalid`。生成摘要后，
-Session 中所有未 broken 的 `System` 消息会按 ID 顺序放在摘要之前（用空行分隔），
-一起写入新的 Compact 消息，因此 system prompt 在压缩后仍作为 system 上下文保留，
-多次压缩也不会重复叠加。agent loop 还有活动运行（包括暂停和等待工具）、对话帧
-仍在运行时，或活动历史中的工具调用与结果尚未配对时，命令失败且不调用模型。没有
-可压缩的消息时同样失败。
+`CompactAgent`（别名 `AgentCompact`）让模型压缩当前活动对话。命令通过前置校验并
+把摘要请求交给后台后立即返回一个 N 格式 GUID 请求 ID，不等待模型完成。它先按
+聊天构建的规则同步历史，再把同步后的聊天消息和末尾的摘要请求发送给模型；摘要
+请求是 user 消息，要求模型只输出摘要而不是继续对话。请求不携带工具定义，也不
+请求会话标题。可以在 `CompactAgent` 后传入 thinking 强度（`low`、`high`、`max`
+或 `none`，省略时默认 `low`）。
+
+摘要请求完成后，Backend 追加一条新的 `Compact` 消息，并发布带有对应 `RequestId`
+的 `MessageAppended` 事件，事件的 `Message` 的 `Id` 就是新 Compact 消息的 ID。
+请求失败时发布 `AgentCompactFailed` 事件，`RequestId` 与命令返回的请求 ID 相同，
+`Error` 描述失败原因。命令成功时不会删除原始消息；新 Compact 消息清除 `IsInvalid`。
+生成摘要后，Session 中所有未 broken 的 `System` 消息会按 ID 顺序放在摘要之前
+（用空行分隔），一起写入新的 Compact 消息，因此 system prompt 在压缩后仍作为
+system 上下文保留，多次压缩也不会重复叠加。
+
+agent loop 还有活动运行（包括暂停、等待工具和正在执行的步进）、对话帧仍在运行、
+另一个压缩请求仍在执行时，或活动历史中的工具调用与结果尚未配对时，命令在排队前
+失败且不调用模型。没有可压缩的消息时同样失败。压缩请求在后台执行期间，
+`StepAgent`、`QueueRunFrame`、`UserAsk` 和新的 `CompactAgent` 会直接失败；压缩
+完成或失败后可以继续这些操作。
 
 Session 作用域中的首次聊天构建从最新的 Compact 消息开始，而不是加载全部历史。
 之后的构建只处理新消息；如果遇到新的 Compact 消息，会丢弃此前构建的聊天消息。
@@ -331,20 +341,27 @@ false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true �
 ## Agent loop 命令
 
 Agent loop 的状态和默认工具处理列表位于 Session 作用域。每次调用 `StepAgent`
-都会推进一次运行：先处理待处理的工具调用，必要时再执行一个模型帧，并返回
-`AgentStepResult`；`RunAgentStep` 是同一命令的别名。开始新运行时的第一次调用可以
-传入 `Prompt`、`Thinking` 和 `MaxSteps`，`Thinking` 和 `MaxSteps` 在运行期间固定；
-后续调用可以不带参数继续当前运行。`AgentStepResult.Outcome` 为
-`Continuing`、`WaitingForTools`、`Paused`、`Completed`、`MaxStepsReached` 或
-`Failed`，并包含当前 `Step`、最后助手文本 `Text`、`FinishReason`、`Error`、
-`PendingToolCalls` 和本步自动处理的 `ToolActions`。
+都会把一次步进交给后台执行并立即返回一个 N 格式 GUID 请求 ID，不等待工具调用、
+模型帧或步进结果；`RunAgentStep` 是同一命令的别名。步进先处理待处理的工具调用，
+必要时再执行一个模型帧。步进完成后 Backend 发布 `AgentStepFinished` 事件，事件的
+`RequestId` 与命令返回的请求 ID 相同，`StepResult` 是 `AgentStepResult`。后台
+步进自身抛出异常（不是模型帧失败）时发布 `AgentStepFailed` 事件，带有同一
+`RequestId` 和 `Error`。
+
+开始新运行时的第一次调用可以传入 `Prompt`、`Thinking` 和 `MaxSteps`，`Thinking`
+和 `MaxSteps` 在运行期间固定；后续调用可以不带参数继续当前运行。
+`AgentStepResult.Outcome` 为 `Continuing`、`WaitingForTools`、`Paused`、
+`Completed`、`MaxStepsReached` 或 `Failed`，并包含当前 `Step`、最后助手文本
+`Text`、`FinishReason`、`Error`、`PendingToolCalls` 和本步自动处理的
+`ToolActions`。上一个 `StepAgent` 步进尚未完成时，再次调用 `StepAgent` 会直接
+失败，不会启动重叠的步进。
 
 无参数的 `PauseAgent`（别名 `StopAgent`）把当前运行标记为在模型帧之间停下：
 如果还有尚未处理的工具调用，会继续处理所有可自动处理的调用，直到它们全部有了结果；
-随后在下一次 `StepAgent` 调用中返回 `Paused`，不启动新的模型帧。命令返回是否有活动
-运行可以暂停。`Paused` 保留运行状态，此时可以安全地用 `AddUserText` 追加用户消息，
-下一次 `StepAgent`（可以把新用户文本放在 `Prompt` 参数中）会恢复运行并继续下一帧。
-没有活动运行时命令返回 false。
+随后在下一次 `StepAgent` 步进中返回 `Paused`，不启动新的模型帧。命令返回是否有活动
+运行可以暂停；步进在后台执行时也可以下发 `PauseAgent`。`Paused` 保留运行状态，
+此时可以安全地用 `AddUserText` 追加用户消息，下一次 `StepAgent`（可以把新用户文本
+放在 `Prompt` 参数中）会恢复运行并继续下一帧。没有活动运行时命令返回 false。
 
 `CompactAgent` 可以在两次 `StepAgent` 之间压缩当前对话，下一次模型帧会
 从压缩摘要开始，详见 [Compact 消息](#compact-消息)。
@@ -362,8 +379,8 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。每次
 
 处理待处理工具调用时，Backend 先按消息顺序处理所有可以自动处理的调用：`Allow`
 中的工具自动执行 `RunToolcall`，`Deny` 中的工具自动追加拒绝结果；不在任一名单中
-的调用不会阻塞其他自动处理。全部自动处理完成后仍有未处理的调用时，命令返回
-`WaitingForTools` 和剩余的 `PendingToolCalls`。调用方可以用
+的调用不会阻塞其他自动处理。全部自动处理完成后仍有未处理的调用时，步进结果为
+`WaitingForTools`，并带有剩余的 `PendingToolCalls`。调用方可以用
 `RunToolcall`、`DenyToolcall`、`AddToolcallResultMessage` 处理这些调用，或修改默认
 名单，然后再次调用 `StepAgent`。设置 `Allow` 名单和开始新运行时，Backend 会启用
 名单中未被拒绝的工具。`Paused` 是运行中的等待态，不会重新运行模型帧。完整流程、
@@ -388,7 +405,8 @@ Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事�
 - `SessionLoadFailed`：打开有效的 Session ID 失败；`Error` 描述失败原因。如果打开
   失败同时解除了此前加载的 Session，Backend 仍保持可用且空闲。
 - `MessageAppended`：已追加 `Message`。由 `RunToolcall` 追加的 `ToolcallResult`
-  带有命令返回的对应 `RequestId`。
+  带有命令返回的对应 `RequestId`；由 `CompactAgent` 追加的 `Compact` 消息也带有
+  命令返回的对应 `RequestId`。
 - `MessageChunkAppended`：已追加 `Chunk`。
 - `MessageChunkFlushed`：`Message` 已接收其待处理分块。
 - `ChatFrameFinished`：后台流式对话帧正常完成或被正常停止，发生在待处理分块刷新
@@ -405,6 +423,13 @@ Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事�
 - `ToolcallRunFailed`：后台的 `RunToolcall` 批次自身失败，不是单个工具执行失败；
   `RequestId` 是命令返回的对应请求 ID，`ToolCallIds` 只包含该调用的 ID，`Error`
   描述失败原因。
+- `AgentStepFinished`：后台的 `StepAgent` 步进已结束；`RequestId` 是命令返回的
+  请求 ID，`StepResult` 是 `AgentStepResult`，其中 `Outcome` 为 `Failed` 时通过
+  `Error` 描述失败原因。
+- `AgentStepFailed`：后台的 `StepAgent` 步进自身抛出异常；`RequestId` 是命令返回
+  的请求 ID，`Error` 描述失败原因。
+- `AgentCompactFailed`：后台的 `CompactAgent` 请求失败；`RequestId` 是命令返回
+  的请求 ID，`Error` 描述失败原因。
 
 ## Backend 协议与控制器
 

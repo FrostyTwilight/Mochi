@@ -13,27 +13,45 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         ChatFrameService _frames,
         ToolcallService _tools,
         GlobalEventService _events,
-        ToolRegistry _registry)
+        ToolRegistry _registry,
+        ConversationActivityService _activity) : IAsyncDisposable
     {
         private readonly HashSet<string> _allowedTools = new(StringComparer.Ordinal);
         private readonly HashSet<string> _deniedTools = new(StringComparer.Ordinal);
+        private readonly Lock _gate = new();
+        private readonly CancellationTokenSource _stopSource = new();
         private RunState? _run;
         private bool _pauseRequested;
         private bool _paused;
+        private bool _stepInFlight;
+        private bool _disposed;
+        private Task? _stepTask;
 
-        public bool HasActiveRun => _run is not null;
+        public bool HasActiveRun
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _run is not null || _stepInFlight;
+                }
+            }
+        }
 
         public bool RequestPause()
         {
-            if (_run is null)
+            lock (_gate)
             {
-                return false;
+                if (_run is null && !_stepInFlight)
+                {
+                    return false;
+                }
+                if (!_paused)
+                {
+                    _pauseRequested = true;
+                }
+                return true;
             }
-            if (!_paused)
-            {
-                _pauseRequested = true;
-            }
-            return true;
         }
 
         public AgentToolDefaults GetToolDefaults()
@@ -86,11 +104,115 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             }
         }
 
-        public async Task<AgentStepResult> StepAsync(string? prompt,
+        public string QueueStep(string? prompt, ChatReasoningEffort thinking,
+            int maxSteps, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_stepInFlight)
+                {
+                    throw new InvalidOperationException(
+                        "The previous agent step has not finished yet.");
+                }
+                if (_activity.IsCompacting)
+                {
+                    throw new InvalidOperationException(
+                        "The conversation is being compacted.");
+                }
+                if (_run is null)
+                {
+                    _pauseRequested = false;
+                    _paused = false;
+                }
+                _stepInFlight = true;
+                var requestId = Guid.NewGuid().ToString("N");
+                var stopSource = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken, _stopSource.Token);
+                _stepTask = Task.Run(() => RunQueuedStepAsync(
+                    requestId, prompt, thinking, maxSteps, stopSource));
+                return requestId;
+            }
+        }
+
+        private async Task RunQueuedStepAsync(string requestId, string? prompt,
+            ChatReasoningEffort thinking, int maxSteps,
+            CancellationTokenSource stopSource)
+        {
+            try
+            {
+                var result = await StepAsync(
+                    prompt, thinking, maxSteps, stopSource.Token);
+                lock (_gate)
+                {
+                    _stepInFlight = false;
+                }
+                _events.Publish(new GlobalEvent
+                {
+                    Kind = GlobalEvent.EventKind.AgentStepFinished,
+                    SessionId = _messages.SessionId,
+                    RequestId = requestId,
+                    StepResult = result
+                });
+            }
+            catch (OperationCanceledException)
+                when (stopSource.IsCancellationRequested)
+            {
+                lock (_gate)
+                {
+                    _stepInFlight = false;
+                }
+            }
+            catch (Exception exception)
+            {
+                lock (_gate)
+                {
+                    _stepInFlight = false;
+                }
+                _events.Publish(new GlobalEvent
+                {
+                    Kind = GlobalEvent.EventKind.AgentStepFailed,
+                    SessionId = _messages.SessionId,
+                    RequestId = requestId,
+                    Error = BackendError.FromException(exception)
+                });
+            }
+            finally
+            {
+                stopSource.Dispose();
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Task? stepTask;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+                _stopSource.Cancel();
+                stepTask = _stepTask;
+            }
+            if (stepTask is not null)
+            {
+                await stepTask;
+            }
+            _stopSource.Dispose();
+        }
+
+        private async Task<AgentStepResult> StepAsync(string? prompt,
             ChatReasoningEffort thinking, int maxSteps,
             CancellationToken cancellationToken)
         {
-            RunState? state = _run;
+            RunState? state;
+            lock (_gate)
+            {
+                state = _run;
+            }
             var actions = new List<AgentToolAction>();
             try
             {
@@ -118,14 +240,24 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     }
                     EnableAllowedTools();
                     state = new RunState(maxSteps, thinking);
-                    _run = state;
-                    _pauseRequested = false;
-                    _paused = false;
+                    lock (_gate)
+                    {
+                        _run = state;
+                        _paused = false;
+                    }
                 }
-                else if (_paused)
+                else
                 {
-                    _paused = false;
-                    if (!string.IsNullOrEmpty(prompt))
+                    var resume = false;
+                    lock (_gate)
+                    {
+                        if (_paused)
+                        {
+                            _paused = false;
+                            resume = true;
+                        }
+                    }
+                    if (resume && !string.IsNullOrEmpty(prompt))
                     {
                         await _messages.AppendMessageAsync(new Message
                         {
@@ -146,10 +278,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                             state, actions, remaining);
                     }
                 }
-                if (_pauseRequested)
+                if (TakePauseRequest())
                 {
-                    _pauseRequested = false;
-                    _paused = true;
                     return BuildResult(AgentStepOutcome.Paused, state, actions);
                 }
 
@@ -157,7 +287,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var frame = await RunFrameAsync(state, cancellationToken);
                 if (frame.Error is not null)
                 {
-                    _run = null;
+                    EndRun();
                     return BuildResult(AgentStepOutcome.Failed, state, actions,
                         error: frame.Error);
                 }
@@ -166,9 +296,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 pending = await _messages.GetPendingToolcallsAsync();
                 if (pending.Count == 0)
                 {
-                    _run = null;
-                    _pauseRequested = false;
-                    _paused = false;
+                    EndRun();
                     return BuildResult(AgentStepOutcome.Completed, state, actions);
                 }
                 if (state.Step >= state.MaxSteps)
@@ -176,9 +304,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     var cancelled = await _tools.CancelPendingAsync(
                         cancellationToken);
                     AddCancelledActions(actions, pending, cancelled);
-                    _run = null;
-                    _pauseRequested = false;
-                    _paused = false;
+                    EndRun();
                     return BuildResult(AgentStepOutcome.MaxStepsReached,
                         state, actions);
                 }
@@ -190,10 +316,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     return BuildResult(AgentStepOutcome.WaitingForTools,
                         state, actions, unhandled);
                 }
-                if (_pauseRequested)
+                if (TakePauseRequest())
                 {
-                    _pauseRequested = false;
-                    _paused = true;
                     return BuildResult(AgentStepOutcome.Paused, state, actions);
                 }
                 return BuildResult(AgentStepOutcome.Continuing, state, actions);
@@ -201,16 +325,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             catch (OperationCanceledException)
                 when (cancellationToken.IsCancellationRequested)
             {
-                _run = null;
-                _pauseRequested = false;
-                _paused = false;
+                EndRun();
                 throw;
             }
             catch (Exception exception)
             {
-                _run = null;
-                _pauseRequested = false;
-                _paused = false;
+                EndRun();
                 return new AgentStepResult
                 {
                     Outcome = AgentStepOutcome.Failed,
@@ -220,6 +340,30 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     Error = BackendError.FromException(exception),
                     ToolActions = [.. actions]
                 };
+            }
+        }
+
+        private bool TakePauseRequest()
+        {
+            lock (_gate)
+            {
+                if (!_pauseRequested)
+                {
+                    return false;
+                }
+                _pauseRequested = false;
+                _paused = true;
+                return true;
+            }
+        }
+
+        private void EndRun()
+        {
+            lock (_gate)
+            {
+                _run = null;
+                _pauseRequested = false;
+                _paused = false;
             }
         }
 
