@@ -178,6 +178,7 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | `listdir_danger` | 同 `listdir` | 同 `listdir`，但路径不限于 Session `Workspace` |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
 | `grep_danger` | 同 `grep` | 同 `grep`，但路径不限于 Session `Workspace`；输出使用绝对路径 |
+| `js` | `{"script": string}` | 在 Jint 沙箱中执行 JavaScript，返回 `console` 输出和最后一个表达式的结果 |
 | `shell` | `{"command": string, "stdin"?: string}` | 用 PowerShell 7 在 Session `Workspace` 中执行命令；成功时返回标准输出，标准错误、标准输入和事件见下文 |
 | `deepseek_read_url` | 无 | 不产生本地结果；由 DeepSeek 服务端阅读最后一条用户消息中的链接 |
 | `deepseek_read_url_local` | `{"url": string}` | 调用 DeepSeek Fetch API，返回网页的 Markdown 正文 |
@@ -268,6 +269,23 @@ Search 和 Fetch API 按成功请求单独计费，不计入服务端联网工�
 `filesystem` 的读写规则约束，可以访问操作系统账户允许的任意资源。它的
 `Read`、`Write`、`Danger`、`Shell` 属性都为 `true`，前端应只在用户明确授权时
 启用或自动允许该工具。
+
+`js` 使用进程内的 Jint JavaScript 解释器执行脚本，每次调用都创建全新的
+`Engine`，不保留上一次调用的全局状态。它没有向脚本暴露 .NET 对象，也没有
+文件系统、网络、进程、模块加载或 `require` 等宿主 API；`eval` 和 `Function`
+字符串编译被禁用。脚本可以调用 `console.log`、`console.info`、`console.warn`、
+`console.error` 和 `console.debug`，这些调用都会被收集为输出行。返回值由
+`console` 输出行（按换行拼接）和脚本最后一个表达式的 JS 字符串值组成；最后
+表达式为 `undefined` 时省略该值。如需输出对象的结构，请在脚本中使用
+`JSON.stringify`。
+
+`js` 的调用固定受以下资源限制约束：每次最多运行 5 秒、执行 1,000,000 条语句，
+内存分配上限为 32,000,000 字节，递归深度上限为 128，数组长度上限为 100,000，
+正则匹配超时为 1 秒。超出限制、语法错误或运行时异常都会抛出，由
+`ToolcallService` 记录为失败的工具结果；取消令牌会中止执行并继续传播取消。
+该实现是同进程解释器沙箱，不构成操作系统级安全边界；强隔离要求的不可信脚本
+仍应放在单独的受限进程中运行。`js` 的 `Read`、`Write`、`Danger`、`Shell`
+属性均为 `false`。
 
 `RunToolcall` 校验工具调用后把批次交给后台执行，并返回与工具调用 ID 一一对应的
 请求 ID 数组；结果通过带有对应 `RequestId` 的 `MessageAppended` 事件追加。后台按

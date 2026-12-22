@@ -53,7 +53,7 @@ public sealed class ToolCatalogTests : IDisposable
                 "deepseek_read_url", "deepseek_read_url_local",
                 "deepseek_web_search", "deepseek_web_search_local", "echo",
                 "edit", "edit_danger", "fixture_second", "fixture_state_echo",
-                "fixture_wait", "grep", "grep_danger", "listdir",
+                "fixture_wait", "grep", "grep_danger", "js", "listdir",
                 "listdir_danger", "read", "read_danger", "shell", "webfetch",
                 "write", "write_danger"
             ],
@@ -177,7 +177,7 @@ public sealed class ToolCatalogTests : IDisposable
                 "deepseek_read_url", "deepseek_read_url_local",
                 "deepseek_web_search", "deepseek_web_search_local", "echo",
                 "edit", "edit_danger", "fixture_second", "fixture_state_echo",
-                "fixture_wait", "grep", "grep_danger", "listdir",
+                "fixture_wait", "grep", "grep_danger", "js", "listdir",
                 "listdir_danger", "read", "read_danger", "shell", "webfetch",
                 "write", "write_danger"
             ],

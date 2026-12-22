@@ -250,7 +250,8 @@ echo
 
 Backend 目前内置 `echo`、`edit`、`write`、`read`、`listdir`、`grep` 工具及其
 `read_danger`、`write_danger`、`edit_danger`、`listdir_danger`、`grep_danger`
-危险版本，`shell` PowerShell 7 命令工具，`deepseek_read_url_local`、`deepseek_web_search_local`、`webfetch`
+危险版本，`shell` PowerShell 7 命令工具，`js` Jint JavaScript 沙箱工具，
+`deepseek_read_url_local`、`deepseek_web_search_local`、`webfetch`
 本地 function 工具，以及 `deepseek_web_search`、`deepseek_read_url` 服务端工具，
 均默认禁用。`echo` 的参数为 `{"text":"..."}` 并原样返回 `text`；普通文件工具
 只接受 Session `Workspace` 内的相对路径，危险版本允许绝对路径和 `Workspace`
@@ -261,7 +262,8 @@ Backend 目前内置 `echo`、`edit`、`write`、`read`、`listdir`、`grep` 工
 自定义事件报告过程。前两个本地联网工具通过 Backend
 配置的 API Key 和 Base URL 调用 DeepSeek Fetch/Search API，`webfetch` 在本地
 直接请求目标 URL；服务端工具由 DeepSeek 在模型帧内执行，不能通过 `RunToolcall`
-本地运行。参数和输出格式见[工具扩展](tools.md)。
+本地运行。`js` 用 Jint 在无宿主 API 的受限环境中执行 JavaScript 脚本，受时间、
+语句数、内存和递归深度限制。参数和输出格式见[工具扩展](tools.md)。
 
 在调用模型之前，`QueueRunFrame` 要求活动聊天历史中的每个 `Toolcall` 都有且只有一个
 `ToolcallResult` 与之匹配，每个结果也都必须匹配之前的调用。缺少结果、结果没有
