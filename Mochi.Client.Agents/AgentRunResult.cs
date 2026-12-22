@@ -5,7 +5,8 @@ namespace Mochi.Client.Agents
         Completed,
         MaxStepsReached,
         Cancelled,
-        Failed
+        Failed,
+        Paused
     }
 
     public sealed class AgentRunResult

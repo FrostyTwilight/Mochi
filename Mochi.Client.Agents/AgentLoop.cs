@@ -82,6 +82,10 @@ namespace Mochi.Client.Agents
                             return await CompleteAsync(sessionId,
                                 AgentRunOutcome.Failed, step.Text,
                                 step.FinishReason, error: error, steps: step.Step);
+                        case AgentStepOutcome.Paused:
+                            return await CompleteAsync(sessionId,
+                                AgentRunOutcome.Paused, step.Text,
+                                step.FinishReason, steps: step.Step);
                         default:
                             throw new InvalidOperationException(
                                 $"Unsupported agent step outcome '{step.Outcome}'.");
@@ -457,6 +461,7 @@ namespace Mochi.Client.Agents
                 AgentRunOutcome.MaxStepsReached => AgentEventKind.RunCompleted,
                 AgentRunOutcome.Cancelled => AgentEventKind.RunCancelled,
                 AgentRunOutcome.Failed => AgentEventKind.RunFailed,
+                AgentRunOutcome.Paused => AgentEventKind.RunPaused,
                 _ => throw new InvalidOperationException(
                     $"Unsupported run outcome '{outcome}'.")
             };

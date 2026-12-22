@@ -18,6 +18,21 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly HashSet<string> _allowedTools = new(StringComparer.Ordinal);
         private readonly HashSet<string> _deniedTools = new(StringComparer.Ordinal);
         private RunState? _run;
+        private bool _pauseRequested;
+        private bool _paused;
+
+        public bool RequestPause()
+        {
+            if (_run is null)
+            {
+                return false;
+            }
+            if (!_paused)
+            {
+                _pauseRequested = true;
+            }
+            return true;
+        }
 
         public AgentToolDefaults GetToolDefaults()
         {
@@ -127,6 +142,20 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     EnableAllowedTools();
                     state = new RunState(maxSteps, thinking);
                     _run = state;
+                    _pauseRequested = false;
+                    _paused = false;
+                }
+                else if (_paused)
+                {
+                    _paused = false;
+                    if (!string.IsNullOrEmpty(prompt))
+                    {
+                        await _messages.AppendMessageAsync(new Message
+                        {
+                            Kind = Message.MessageKind.User,
+                            Content = prompt
+                        });
+                    }
                 }
 
                 var pending = await _messages.GetPendingToolcallsAsync();
@@ -139,6 +168,12 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         return BuildResult(AgentStepOutcome.WaitingForTools,
                             state, actions, remaining);
                     }
+                }
+                if (_pauseRequested)
+                {
+                    _pauseRequested = false;
+                    _paused = true;
+                    return BuildResult(AgentStepOutcome.Paused, state, actions);
                 }
 
                 state.Step++;
@@ -155,6 +190,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 if (pending.Count == 0)
                 {
                     _run = null;
+                    _pauseRequested = false;
+                    _paused = false;
                     return BuildResult(AgentStepOutcome.Completed, state, actions);
                 }
                 if (state.Step >= state.MaxSteps)
@@ -163,6 +200,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         cancellationToken);
                     AddCancelledActions(actions, pending, cancelled);
                     _run = null;
+                    _pauseRequested = false;
+                    _paused = false;
                     return BuildResult(AgentStepOutcome.MaxStepsReached,
                         state, actions);
                 }
@@ -174,17 +213,27 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     return BuildResult(AgentStepOutcome.WaitingForTools,
                         state, actions, unhandled);
                 }
+                if (_pauseRequested)
+                {
+                    _pauseRequested = false;
+                    _paused = true;
+                    return BuildResult(AgentStepOutcome.Paused, state, actions);
+                }
                 return BuildResult(AgentStepOutcome.Continuing, state, actions);
             }
             catch (OperationCanceledException)
                 when (cancellationToken.IsCancellationRequested)
             {
                 _run = null;
+                _pauseRequested = false;
+                _paused = false;
                 throw;
             }
             catch (Exception exception)
             {
                 _run = null;
+                _pauseRequested = false;
+                _paused = false;
                 return new AgentStepResult
                 {
                     Outcome = AgentStepOutcome.Failed,

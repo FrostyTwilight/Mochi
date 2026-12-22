@@ -153,6 +153,85 @@ public sealed class AgentLoopBackendTests
     }
 
     [Fact]
+    public async Task PauseAgentStopsBetweenFramesSoUserTextCanBeAdded()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await SendOkAsync(backend, "CreateSession");
+        await SendOkAsync(backend, "SetAgentToolDefaults",
+            JsonSerializer.Serialize(new AgentToolDefaults
+            {
+                Allow = ["echo"]
+            }));
+        model.ReturnToolCallOnce("call_echo", "echo", """{"text":"hello"}""");
+
+        var first = (await SendOkAsync(backend, "StepAgent",
+                "use echo", "low", "4"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Continuing, first.Outcome);
+        Assert.True((await SendOkAsync(backend, "PauseAgent")).GetBoolean());
+        await SendOkAsync(backend, "AddUserText", "new direction");
+
+        var paused = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Paused, paused.Outcome);
+        Assert.Equal(1, paused.Step);
+        Assert.Equal(1, model.RequestCount);
+
+        var resumed = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Completed, resumed.Outcome);
+        Assert.Equal(2, resumed.Step);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Contains("new direction", model.RequestBodies[1]);
+    }
+
+    [Fact]
+    public async Task PauseAgentWaitsUntilUnresolvedToolsAreHandled()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+        await SendOkAsync(backend, "CreateSession");
+        model.ReturnToolCallOnce("call_wait", "echo", """{"text":"resolved"}""");
+
+        var waiting = (await SendOkAsync(backend, "StepAgent",
+                "use echo", "low", "4"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
+        Assert.True((await SendOkAsync(backend, "PauseAgent")).GetBoolean());
+        var stillWaiting = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.WaitingForTools, stillWaiting.Outcome);
+        Assert.Equal(1, model.RequestCount);
+
+        await SendOkAsync(backend, "SetAgentToolDefaults",
+            JsonSerializer.Serialize(new AgentToolDefaults
+            {
+                Allow = ["echo"]
+            }));
+        var paused = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Paused, paused.Outcome);
+        Assert.Equal(1, paused.Step);
+        var action = Assert.Single(paused.ToolActions);
+        Assert.Equal(AgentToolActionKind.Run, action.Kind);
+        Assert.Equal("resolved", action.Result!.Content);
+        Assert.Equal(1, model.RequestCount);
+
+        await SendOkAsync(backend, "AddUserText", "after tools");
+        var resumed = (await SendOkAsync(backend, "StepAgent"))
+            .Deserialize<AgentStepResult>()!;
+        Assert.Equal(AgentStepOutcome.Completed, resumed.Outcome);
+        Assert.Equal(2, resumed.Step);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Contains("after tools", model.RequestBodies[1]);
+    }
+
+    [Fact]
     public async Task AgentToolListCommandsReplaceTheirLists()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

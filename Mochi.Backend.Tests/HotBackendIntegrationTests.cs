@@ -75,7 +75,8 @@ public sealed class HotBackendIntegrationTests
             "QueueRunFrame", "UserAsk", "RunToolcall", "DenyToolcall",
             "CancelToolcalls", "AddToolcallResultMessage", "EnableTool",
             "DisableTool", "StopFrame", "TemporaryChat", "StepAgent",
-            "RunAgentStep", "SetAgentToolDefaults", "SetAgentTools",
+            "RunAgentStep", "PauseAgent", "StopAgent",
+            "SetAgentToolDefaults", "SetAgentTools",
             "SetAgentAllowedTools", "SetAgentDeniedTools"
         ];
         string[] cold =

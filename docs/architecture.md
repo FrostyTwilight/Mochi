@@ -32,6 +32,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | --- | --- | --- |
 | 发起或继续模型对话 | `QueueRunFrame`、`UserAsk` | 变为 hot |
 | 推进 agent loop | `StepAgent`、`RunAgentStep` | 变为 hot |
+| 暂停 agent loop | `PauseAgent`、`StopAgent` | 变为 hot |
 | 执行、拒绝或取消工具调用、追加工具结果 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls`、`AddToolcallResultMessage` | 变为 hot |
 | 设置 agent 的默认工具处理列表 | `SetAgentToolDefaults`、`SetAgentTools`、`SetAgentAllowedTools`、`SetAgentDeniedTools` | 变为 hot |
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |

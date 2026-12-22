@@ -300,9 +300,16 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参
 `StepAgent` 每次推进一个模型帧并处理该帧产生的工具调用，返回 `AgentStepResult`；
 `RunAgentStep` 是同一命令的别名。首次调用可以传入 `Prompt`、`Thinking` 和
 `MaxSteps`，后续调用可以不带参数继续当前运行。`AgentStepResult.Outcome` 为
-`Continuing`、`WaitingForTools`、`Completed`、`MaxStepsReached` 或 `Failed`，
-并包含当前 `Step`、最后助手文本 `Text`、`FinishReason`、`Error`、
+`Continuing`、`WaitingForTools`、`Paused`、`Completed`、`MaxStepsReached` 或
+`Failed`，并包含当前 `Step`、最后助手文本 `Text`、`FinishReason`、`Error`、
 `PendingToolCalls` 和本步自动处理的 `ToolActions`。
+
+无参数的 `PauseAgent`（别名 `StopAgent`）把当前运行标记为在模型帧之间停下：
+如果还有尚未处理的工具调用，会继续处理所有可自动处理的调用，直到它们全部有了结果；
+随后在下一次 `StepAgent` 调用中返回 `Paused`，不启动新的模型帧。命令返回是否有活动
+运行可以暂停。`Paused` 保留运行状态，此时可以安全地用 `AddUserText` 追加用户消息，
+下一次 `StepAgent`（可以把新用户文本放在 `Prompt` 参数中）会恢复运行并继续下一帧。
+没有活动运行时命令返回 false。
 
 `SetAgentToolDefaults` 接收一个 JSON 对象，例如
 `{"Allow":["echo","read"],"Deny":["write"]}`，同时替换默认自动运行和默认自动拒绝的
@@ -316,7 +323,8 @@ Agent loop 的状态和默认工具处理列表位于 Session 作用域。无参
 `WaitingForTools` 和剩余的 `PendingToolCalls`。调用方可以用
 `RunToolcall`、`DenyToolcall`、`AddToolcallResultMessage` 处理这些调用，或修改默认
 名单，然后再次调用 `StepAgent`。设置 `Allow` 名单和开始新运行时，Backend 会启用
-名单中未被拒绝的工具。完整流程、运行状态和 Client 驱动方式见
+名单中未被拒绝的工具。`Paused` 是运行中的等待态，不会重新运行模型帧。完整流程、
+运行状态和 Client 驱动方式见
 [Agent loop](agents.md)。
 
 Backend 的 `GlobalEventService` 除写出协议事件外，也支持进程内订阅。订阅回调与

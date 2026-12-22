@@ -139,6 +139,10 @@ namespace Mochi.Cli
             {
                 Console.Error.WriteLine("run cancelled.");
             }
+            else if (result.Outcome == AgentRunOutcome.Paused)
+            {
+                Console.Error.WriteLine("agent paused between model frames.");
+            }
             else if (result.Error is not null)
             {
                 WriteError(result.Error);

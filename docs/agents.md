@@ -98,11 +98,18 @@ driver 或调用 `SessionDriver.StopBackendAsync`。不活跃的 Backend 会在
 4. 否则自动处理该帧产生的工具调用：全部处理完返回 `Continuing`，需要调用方决定
    时返回 `WaitingForTools`。
 
-`Continuing` 和 `WaitingForTools` 保留当前运行，调用方再次发送 `StepAgent` 即可
-继续。处于 `WaitingForTools` 时，调用方可以先用 `RunToolcall`、`DenyToolcall`
-或 `AddToolcallResultMessage` 处理待处理调用，或者修改默认名单；下一次
-`StepAgent` 会先处理仍然待处理的调用，再继续下一模型帧。`StepAgent` 会等待本次
-步进的模型帧和自动工具处理完成，期间仍会把事件写到全局事件通道。
+`Continuing`、`WaitingForTools` 和 `Paused` 保留当前运行，调用方再次发送
+`StepAgent` 即可继续。处于 `WaitingForTools` 时，调用方可以先用 `RunToolcall`、
+`DenyToolcall` 或 `AddToolcallResultMessage` 处理待处理调用，或者修改默认名单；
+下一次 `StepAgent` 会先处理仍然待处理的调用，再继续下一模型帧。`StepAgent` 会等待
+本次步进的模型帧和自动工具处理完成，期间仍会把事件写到全局事件通道。
+
+`PauseAgent`（别名 `StopAgent`）请求当前运行在下一次 `RunFrame` 之前停下。它不会
+打断已经开始的模型帧，也不会在仍有未解决工具调用时提前停下：可以自动处理的调用会
+先处理完，需要调用方决定的调用仍返回 `WaitingForTools`。所有工具调用都有结果后，
+下一次 `StepAgent` 返回 `Paused` 且不发起新的模型帧。此时可以安全地调用
+`AddUserText`，下一次 `StepAgent`（可以带新的 `Prompt`，也可以不带参数）恢复运行。
+没有活动运行时 `PauseAgent` 返回 false。
 
 Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待当前帧的
 `ChatFrameFinished`/`ChatFrameFailed` 和助手消息事件。
@@ -147,7 +154,7 @@ Backend 发布 `ToolcallRunFailed`，本次运行以 `Failed` 结束。策略抛
 - `RunStarted`、`StepStarted`
 - `BackendEvent`：原始 `GlobalEvent`，用于显示文本分块、消息落盘等后端细节
 - `ToolCallDecided`、`ToolCallCompleted`、`ToolCallCancelled`
-- `RunCompleted`、`RunFailed`、`RunCancelled`：`Result` 字段给出最终结果
+- `RunCompleted`、`RunFailed`、`RunCancelled`、`RunPaused`：`Result` 字段给出最终结果
 
 除通用的 `Observer` 外，`AgentRunRequest` 还提供两个可选的局部处理回调：
 
@@ -164,5 +171,5 @@ Backend 发布 `ToolcallRunFailed`，本次运行以 `Failed` 结束。策略抛
 
 `AgentRunResult` 包含 `RunId`、`SessionId`、`Outcome`、模型帧数 `Steps`、最后一条
 助手文本 `Text`、`FinishReason` 以及失败时的 `Error`。`Outcome` 为
-`Completed`、`MaxStepsReached`、`Cancelled` 或 `Failed`。在 driver 打开前取消会
+`Completed`、`MaxStepsReached`、`Cancelled`、`Failed` 或 `Paused`。在 driver 打开前取消会
 直接抛出 `OperationCanceledException`；driver 获取后的取消返回 `Cancelled` 结果。

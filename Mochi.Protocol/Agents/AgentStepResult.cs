@@ -9,7 +9,8 @@ namespace Mochi.Protocol.Agents
         WaitingForTools,
         Completed,
         MaxStepsReached,
-        Failed
+        Failed,
+        Paused
     }
 
     public enum AgentToolActionKind

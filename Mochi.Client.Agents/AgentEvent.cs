@@ -12,7 +12,8 @@ namespace Mochi.Client.Agents
         ToolCallCancelled,
         RunCompleted,
         RunFailed,
-        RunCancelled
+        RunCancelled,
+        RunPaused
     }
 
     public sealed class AgentEvent

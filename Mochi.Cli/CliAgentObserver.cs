@@ -28,7 +28,8 @@ namespace Mochi.Cli
                 Console.Error.WriteLine($"tool {cancelled.Name}: cancelled");
             }
             else if (agentEvent.Kind is AgentEventKind.RunCompleted or
-                AgentEventKind.RunFailed or AgentEventKind.RunCancelled)
+                AgentEventKind.RunFailed or AgentEventKind.RunCancelled or
+                AgentEventKind.RunPaused)
             {
                 EndTextLine();
                 EndReasoningLine();
