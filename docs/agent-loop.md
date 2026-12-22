@@ -27,11 +27,13 @@ Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 
   `Paused`，后者只停止当前对话帧。直接取消 `RunAsync` 的令牌仍然是强制停止。
 - **工具名单由 IToolPolicy 返回。** `IToolPolicy.GetToolDefaults` 返回 Backend 的
   默认 `Allow` 和 `Deny` 名单；接口的默认实现把 `AgentProfile.AllowedTools` 作为
-  `Allow`，把不在 `AllowedTools` 或 `ApprovalTools` 中的已注册工具作为 `Deny`。
-  `ApprovalTools` 中的工具会启用给模型，但不在两个自动名单中，因此调用会停在
+  `Allow`，把不在 `AllowedTools` 或 `GetApprovalTools` 返回的审批工具中的已注册
+  工具作为 `Deny`。`IToolPolicy.GetApprovalTools` 决定需要逐次确认的工具，默认
+  实现返回空列表；返回的工具会启用给模型，但不在两个自动名单中，因此调用会停在
   `WaitingForTools` 并交给 `IToolPolicy.DecideAsync`。`IToolPolicy.GetEnabledTools`
   返回实际启用的工具名单，默认实现返回 `GetToolDefaults(...).Allow` 加上
-  `ApprovalTools`；`AgentRunner` 按该名单启用工具，并排除 `Deny` 中的工具。
+  `GetApprovalTools` 的结果；`AgentRunner` 按该名单启用工具，并排除 `Deny` 中的
+  工具。
   自定义策略如果改变了启用集合，需要同时覆盖 `GetEnabledTools`。Backend 自动运行
   `Allow` 中的工具并拒绝 `Deny` 中的工具，同时出现在两个名单中的工具按 `Deny`
   处理。没有 `ToolPolicy` 时所有工具被禁用，Backend 不自动处理任何调用；没有策略
@@ -73,10 +75,10 @@ var result = await runner.RunAsync(new AgentRunRequest
 持久化历史。`Instructions` 只在该次运行创建新 Session 时作为 system 消息写入，
 不会重复写入已有 Session。
 
-需要逐次确认工具调用时，把工具名放进 `AgentProfile.ApprovalTools` 并提供实现
-`IToolPolicy.DecideAsync` 的策略；`AllowedTools` 仍然是无需询问即可自动运行的
-名单。调用返回 `Run` 才执行工具，返回 `Deny` 会追加拒绝结果，返回
-`ExternalResult` 会直接追加宿主给出的工具结果。
+需要逐次确认工具调用时，在 `IToolPolicy.GetApprovalTools` 中返回这些工具名，并
+实现 `DecideAsync`；`AllowedTools` 仍然是无需询问即可自动运行的名单。调用返回
+`Run` 才执行工具，返回 `Deny` 会追加拒绝结果，返回 `ExternalResult` 会直接追加
+宿主给出的工具结果。
 
 编辑已有用户消息时，先对目标用户消息调用 `DeleteMessagesFrom`，再把新文本作为
 下一次 `RunAsync` 的 `Prompt`；重新生成回复时，对要替换的助手消息调用
@@ -177,7 +179,8 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 获取 `Allow` / `Deny` 名单，再通过 `GetEnabledTools` 获取要启用的工具，禁用当前
 已启用但不在启用名单中的工具，启用名单中尚未启用的工具，并把 `Allow` / `Deny`
 交给 Backend 的 `SetAgentToolDefaults`。默认实现根据
-`AgentProfile.AllowedTools`、`ApprovalTools` 和已注册工具生成名单。运行期间它只循环调用
+`AgentProfile.AllowedTools`、`GetApprovalTools` 返回的审批工具和已注册工具生成
+名单。运行期间它只循环调用
 `StepAgent`、等待对应 `RequestId` 的 `AgentStepFinished` 事件并处理终态；Backend 已自动处理的工具结果
 会通过 `ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装
 只对这些无法自动处理的调用逐个调用 `ToolPolicy.DecideAsync`（没有策略时拒绝），

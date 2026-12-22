@@ -316,13 +316,14 @@ public sealed class AgentLoopTests
         await using var provider = CreateProvider(
             CreateProfile(workspace, model.BaseUrl), factory);
         var runner = provider.GetRequiredService<IAgentRunner>();
-        var policy = new RecordingPolicy(_ => ToolDecision.Run);
+        var policy = new RecordingPolicy(
+            _ => ToolDecision.Run, approvalTools: ["echo"]);
         var observer = new RecordingObserver();
 
         var result = await runner.RunAsync(new AgentRunRequest
         {
             Prompt = "run it",
-            Profile = new AgentProfile { ApprovalTools = ["echo"] },
+            Profile = new AgentProfile(),
             ToolPolicy = policy,
             Observer = observer
         }, cancellationToken: cancellationToken);
@@ -850,9 +851,16 @@ public sealed class AgentLoopTests
     }
 
     private sealed class RecordingPolicy(
-        Func<AgentToolCall, ToolDecision> decide) : IToolPolicy
+        Func<AgentToolCall, ToolDecision> decide,
+        IReadOnlyList<string>? approvalTools = null) : IToolPolicy
     {
         public List<AgentToolCall> Calls { get; } = [];
+
+        public IReadOnlyList<string> GetApprovalTools(AgentProfile profile,
+            IReadOnlyList<string> availableTools)
+        {
+            return approvalTools ?? [];
+        }
 
         public ValueTask<ToolDecision> DecideAsync(AgentToolCall toolCall,
             AgentToolCallContext context, CancellationToken cancellationToken)
