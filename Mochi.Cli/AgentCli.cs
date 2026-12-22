@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Mochi.Client;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
@@ -11,17 +12,19 @@ namespace Mochi.Cli
         private readonly CliOptions _options;
         private readonly IAgentRunner _runner;
         private readonly ISessionRuntime _runtime;
-        private readonly AgentProfile _profile;
+        private readonly BackendProfile _backendProfile;
+        private readonly HashSet<string> _allowedTools;
         private string? _sessionId;
         private CancellationTokenSource? _activeRun;
 
         private AgentCli(CliOptions options, IAgentRunner runner,
-            ISessionRuntime runtime, AgentProfile profile)
+            ISessionRuntime runtime, BackendProfile backendProfile)
         {
             _options = options;
             _runner = runner;
             _runtime = runtime;
-            _profile = profile;
+            _backendProfile = backendProfile;
+            _allowedTools = new(options.Tools, StringComparer.Ordinal);
             _sessionId = options.SessionId;
         }
 
@@ -53,12 +56,7 @@ namespace Mochi.Cli
                 options,
                 provider.GetRequiredService<IAgentRunner>(),
                 provider.GetRequiredService<ISessionRuntime>(),
-                new AgentProfile
-                {
-                    AllowedTools = options.Tools,
-                    Thinking = options.Thinking,
-                    MaxSteps = options.MaxSteps
-                });
+                backendProfile);
             return await cli.RunAsync();
         }
 
@@ -107,7 +105,12 @@ namespace Mochi.Cli
                 {
                     SessionId = _sessionId,
                     Prompt = prompt,
-                    Profile = _profile,
+                    Profile = new AgentProfile
+                    {
+                        AllowedTools = [.. _allowedTools],
+                        Thinking = _options.Thinking,
+                        MaxSteps = _options.MaxSteps
+                    },
                     ToolPolicy = RunAllowedToolsPolicy.Instance,
                     Observer = observer,
                     OnChunk = observer.OnChunkAsync
@@ -258,10 +261,70 @@ namespace Mochi.Cli
                     Console.WriteLine(
                         "Backend stopped; the next prompt will start a new backend.");
                     return true;
+                case ":enable":
+                case ":disable":
+                    SetTools(command == ":enable", argument);
+                    return true;
+                case ":tools":
+                    await ListToolsAsync();
+                    return true;
                 default:
                     Console.Error.WriteLine(
                         $"Unknown command '{command}'. Type :help.");
                     return true;
+            }
+        }
+
+        private void SetTools(bool enabled, string? argument)
+        {
+            var names = argument?.Split(
+                [',', ' ', '\t'],
+                StringSplitOptions.RemoveEmptyEntries |
+                StringSplitOptions.TrimEntries) ?? [];
+            if (names.Length == 0)
+            {
+                Console.Error.WriteLine(
+                    $"Usage: {(enabled ? ":enable" : ":disable")} <tool[,tool...]>");
+                return;
+            }
+
+            foreach (var name in names)
+            {
+                if (enabled)
+                {
+                    _allowedTools.Add(name);
+                }
+                else
+                {
+                    _allowedTools.Remove(name);
+                }
+            }
+            Console.WriteLine(
+                $"{(enabled ? "Enabled" : "Disabled")}: {string.Join(", ", names)}");
+        }
+
+        private async Task ListToolsAsync()
+        {
+            await using var controller = new BackendController(
+                new BackendControllerOptions
+                {
+                    BackendExecutablePath = _backendProfile.BackendExecutablePath,
+                    WorkingDirectory = _backendProfile.WorkingDirectory,
+                    SnapshotPath = _backendProfile.SnapshotPath
+                });
+            await controller.StartAsync();
+            var tools = await controller.SendAsync<ToolStatus[]>("GetTools");
+            if (tools.Length == 0)
+            {
+                Console.WriteLine("No tools available.");
+                return;
+            }
+            foreach (var tool in tools)
+            {
+                var state = _allowedTools.Contains(tool.Name)
+                    ? "enabled"
+                    : "disabled";
+                Console.WriteLine($"{tool.Name} ({state}): {tool.Description}");
             }
         }
 
@@ -308,6 +371,9 @@ namespace Mochi.Cli
                   :new               Start a new session on the next prompt
                   :session [id]      Show or switch the current session id
                   :restart           Stop the current session's backend
+                  :enable <tools>    Enable tools for later prompts
+                  :disable <tools>   Disable tools for later prompts
+                  :tools             List available tools and their state
                   :help              Show this help
                   :quit              Exit the CLI
 

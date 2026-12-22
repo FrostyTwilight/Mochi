@@ -1,6 +1,7 @@
 using Mochi.Client;
 using Mochi.Protocol.Backend;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
 
@@ -62,6 +63,51 @@ public sealed class CliIntegrationTests
         Assert.Equal(0, run.ExitCode);
         Assert.Contains("[thinking] thinking about the answer", run.Stderr);
         Assert.Contains("Here is a reply.", run.Stdout);
+    }
+
+    [Fact]
+    public async Task InteractiveCliCanDisableAndEnableTools()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        model.ReturnToolCallOnce(
+            "call_echo", "echo", """{"text":"hello"}""");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, ["--tools", "echo"],
+            "use echo\n:disable echo\nsecond\n:enable echo\nthird\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(4, model.RequestCount);
+        Assert.True(RequestHasTool(model.RequestBodies[0], "echo"));
+        Assert.True(RequestHasTool(model.RequestBodies[1], "echo"));
+        Assert.False(RequestHasTool(model.RequestBodies[2], "echo"));
+        Assert.True(RequestHasTool(model.RequestBodies[3], "echo"));
+        Assert.Contains("Disabled: echo", run.Stdout);
+        Assert.Contains("Enabled: echo", run.Stdout);
+        Assert.Contains("tool echo: Run", run.Stderr);
+    }
+
+    [Fact]
+    public async Task InteractiveCliListsAvailableToolsAndTheirState()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, ["--tools", "echo"],
+            ":tools\n:quit\n", cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("echo (enabled):", run.Stdout);
+        Assert.Contains("read (disabled):", run.Stdout);
+        Assert.Contains("write (disabled):", run.Stdout);
+        Assert.Equal(0, model.RequestCount);
     }
 
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,
@@ -138,6 +184,19 @@ public sealed class CliIntegrationTests
             index += value.Length;
         }
         return count;
+    }
+
+    private static bool RequestHasTool(string body, string name)
+    {
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("tools", out var tools) ||
+            tools.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+        return tools.EnumerateArray().Any(tool =>
+            tool.GetProperty("function").GetProperty("name").GetString() == name);
     }
 
     private static string CliExecutablePath

@@ -462,7 +462,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 - `--workdir <dir>`：Backend 工作目录，默认当前目录；
 - `--snapshot <file>`：配置快照，默认 `<workdir>/mochi.backend.conf.json`；
 - `--session <id>`：继续已有 Session；
-- `--tools <names>`：逗号分隔的允许工具，默认不允许工具；
+- `--tools <names>`：逗号分隔的初始启用/允许工具，默认不允许工具；
 - `--thinking <effort>`：`low`、`high`、`max` 或 `none`，默认 `low`；
 - `--max-steps <n>`：每个提示词允许的最大模型帧数，默认 32；
 - `--`：后续参数全部作为提示词。
@@ -477,6 +477,9 @@ stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Ba
 - `:new`：下一个提示词创建新 Session；
 - `:session [id]`：显示或切换当前 Session；
 - `:restart`：停止当前 Session 的 Backend，下一个提示词会启动新的 Backend；
+- `:enable <tools>`：启用后续提示词的工具，可用逗号或空格分隔多个名称；
+- `:disable <tools>`：禁用后续提示词的工具；
+- `:tools`：列出当前配置中可用的工具及其 CLI 启用状态；
 - `:help`：显示帮助；
 - `:quit` / `:exit`：退出。
 
