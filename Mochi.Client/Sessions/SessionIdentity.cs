@@ -19,7 +19,7 @@ namespace Mochi.Client.Sessions
                 BackendExecutablePath = Path.GetFullPath(profile.BackendExecutablePath),
                 WorkingDirectory = Path.GetFullPath(profile.WorkingDirectory),
                 profile.Config,
-                ApiKey = Environment.GetEnvironmentVariable(
+                ApiKey = profile.ApiKey ?? Environment.GetEnvironmentVariable(
                     BackendProtocol.ApiKeyEnvironmentVariable) ?? ""
             });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));

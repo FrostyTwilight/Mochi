@@ -374,6 +374,91 @@ public sealed class BackendControllerIntegrationTests
     }
 
     [Fact]
+    public async Task ControllerPassesExplicitApiKeyToBackend()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
+        await new BackendSnapshotService(snapshotPath).WriteAsync(
+            new BackendConfig
+            {
+                DataRoot = workspace.DataRoot,
+                OpenAIEndpointBaseURL = model.BaseUrl
+            }, cancellationToken);
+        await using var controller = CreateController(
+            workspace, snapshotPath, apiKey: "sk-explicit");
+        await controller.StartAsync(cancellationToken);
+
+        await controller.SendAsync<string>("CreateSession", cancellationToken);
+        await controller.SendAsync<object?>("UserAsk", ["hello"], cancellationToken);
+        await WaitForFrameFinishedAsync(controller, cancellationToken);
+
+        Assert.Equal("Bearer sk-explicit", model.AuthorizationHeaders[0]);
+    }
+
+    [Fact]
+    public async Task FrameEndPushesFinalMessageAndGeneratedTitleMetadata()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync(
+            "Generated title");
+        var snapshotPath = Path.Combine(workspace.Root, "backend-snapshot.json");
+        await new BackendSnapshotService(snapshotPath).WriteAsync(
+            new BackendConfig
+            {
+                DataRoot = workspace.DataRoot,
+                OpenAIEndpointBaseURL = model.BaseUrl
+            }, cancellationToken);
+        await using var controller = CreateController(workspace, snapshotPath);
+        await controller.StartAsync(cancellationToken);
+        var sessionId = await controller.SendAsync<string>(
+            "CreateSession", cancellationToken);
+        await controller.SendAsync<object?>("UserAsk", ["hello"], cancellationToken);
+
+        GlobalEvent? finalMessage = null;
+        GlobalEvent? titleMetadata = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            var ev = await controller.GlobalEvents.ReadAsync(timeout.Token);
+            if (ev.Kind == GlobalEvent.EventKind.MessageUpdated &&
+                ev.Message is { Kind: Message.MessageKind.Assistant, IsBroken: false })
+            {
+                finalMessage = ev;
+            }
+            else if (ev.Kind == GlobalEvent.EventKind.MetadataChanged &&
+                ev.Metadata is { SummaryName: "Generated title" })
+            {
+                titleMetadata = ev;
+            }
+            else if (ev.Kind == GlobalEvent.EventKind.ChatFrameFinished)
+            {
+                break;
+            }
+        }
+
+        Assert.NotNull(finalMessage);
+        Assert.Equal("stop", finalMessage.Message!.FinishReason);
+        Assert.NotNull(titleMetadata);
+        Assert.Equal(sessionId, titleMetadata.SessionId);
+        Assert.Equal(sessionId, titleMetadata.Metadata!.SessionId);
+
+        var metadata = await controller.SendAsync<SessionMetadata>(
+            "GetMetadata", cancellationToken);
+        metadata.SummaryName = "Renamed";
+        await controller.SendAsync<SessionMetadata>(
+            "SetMetadata", [JsonSerializer.Serialize(metadata)], cancellationToken);
+        var renamed = await WaitForEventAsync(controller, ev =>
+            ev.Kind == GlobalEvent.EventKind.MetadataChanged &&
+            ev.Metadata is { SummaryName: "Renamed" }, cancellationToken);
+        Assert.Equal(sessionId, renamed.SessionId);
+    }
+
+    [Fact]
     public async Task RunToolcallReturnsImmediatelyAndLaterCommandsAreServed()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -493,14 +578,15 @@ public sealed class BackendControllerIntegrationTests
     }
 
     private static BackendController CreateController(TestWorkspace workspace,
-        string snapshotPath, string? pipeName = null)
+        string snapshotPath, string? pipeName = null, string? apiKey = null)
     {
         return new BackendController(new BackendControllerOptions
         {
             BackendExecutablePath = BackendProcess.ExecutablePath,
             WorkingDirectory = workspace.Root,
             SnapshotPath = snapshotPath,
-            PipeName = pipeName
+            PipeName = pipeName,
+            ApiKey = apiKey
         });
     }
 

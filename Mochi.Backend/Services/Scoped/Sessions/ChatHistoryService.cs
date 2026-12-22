@@ -115,6 +115,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                         {
                             part = new ChatImageContentPart(v.Content ?? "");
                         }
+                        else if (v.ContentKind == Message.MessageContentKind.File)
+                        {
+                            part = new ChatFileContentPart
+                            {
+                                FileData = v.Content,
+                                Filename = v.ExtraData
+                            };
+                        }
                         else
                         {
                             throw new NotImplementedException();
@@ -222,6 +230,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 return null;
             }
             return _chatMessages;
+        }
+
+        public void Reset()
+        {
+            _chatMessages = [];
+            _unmatchedToolcalls = [];
+            _hasInvalidToolcallPairing = false;
+            _lastSyncId = -1;
         }
 
         private static int GetToolcallOrdinal(ChatMessage message,

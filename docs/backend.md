@@ -50,8 +50,9 @@ Backend 不会根据进程工作目录推断它。
 请求，Backend 仍会将该失败报告为 `ChatFrameFailed` 事件，并把 `IsInvalid` 设为
 true。此标记为 true 时，`QueueRunFrame` 和 `UserAsk` 会在本地失败，不会调用模型。
 `AddCompactText` 会追加一条 `Compact` 消息并清除 `IsInvalid`，使后续对话帧可以
-继续；`CompactAgent` 在生成并追加压缩消息后也会清除该标记。`SetMetadata` 不能修改
-`IsInvalid`。
+继续；`CompactAgent` 在生成并追加压缩消息后也会清除该标记。`DeleteMessagesFrom`
+回退消息也会清除该标记，因为缩短后的历史可能不再触发输入上限。`SetMetadata`
+不能修改 `IsInvalid`。
 
 会话表存储在 `<data>/sessions.db`（SQLite，表名 `Sessions`），包含每个 Session 的
 `SessionId`、`Parent`、`SummaryName`、`Workspace`、`CreatedAt` 和 `IsInvalid`。Session 创建、
@@ -119,6 +120,22 @@ ForkSession
 123
 <空行>
 ```
+
+## 删除会话与回退消息
+
+`DeleteSession` 接收一个 Session ID，删除该 Session 在磁盘上的会话目录，并移除
+Session 表中的对应条目。只有目标不是当前 Backend 打开的 Session 时才能执行；当前
+Backend 正打开该 Session、另一个 Backend 持有它的锁，或目录不存在时命令失败，
+不删除任何数据。命令执行期间持有目标 Session 的锁，成功后返回 true；
+删除会话不改变 Backend 的冷热状态。需要删除当前 Session 时，先停止服务该 Session
+的 Backend，或使用 Client 的 `DeleteSessionAsync`。
+
+`DeleteMessagesFrom` 接收一个消息 ID，删除该 ID 及之后的所有持久化消息并返回删除
+数量。它用于前端实现“编辑并重发”和“重新生成”：先回退到目标消息，再追加新的
+User 消息或再次发起对话帧。对话帧、Agent 运行、压缩或后台工具批次正在进行时
+命令失败，不删除消息；消息 ID 不存在时也失败。命令会先刷新待处理分块，重置当前
+Session 的增量聊天历史，并清除 `IsInvalid`，使因输入超限而失效的 Session 在回退
+历史后可以继续对话。该命令按对话操作处理，会使 Backend 变 hot。
 
 ## 临时对话与工具调用
 
@@ -263,6 +280,13 @@ assistant tool-calls → tool results → user 顺序。
 消息并返回消息 ID。它们只写入持久化历史，不发起模型请求，也不会把 cold Backend
 标记为 hot；下一次构建聊天历史时，这些消息会按存储顺序成为对应角色的上下文。
 
+`AddUserImage` 接收一个图像地址并追加一条 User 图像消息。地址可以是 HTTP(S) URL
+或 `data:` URI；Backend 原样保存它，并在聊天请求中作为 `image_url` 内容块发送。
+`AddUserFile` 接收 `Data` 和 `Filename`：`Data` 是文件内容的 Base64 文本，
+`Filename` 是显示和发送给模型的文件名；消息保存为 File 内容类型，并在聊天请求中
+作为文件内容块发送。这两个命令和 `AddUserText` 一样只写入历史，不发起模型请求，
+本地文件读取、Base64 编码和允许的文件格式由前端负责，Backend 不校验。
+
 存储的 `ToolCallId` 是形如 `guid:providerToolCallId` 的所有者标识。每条存储的
 `Toolcall` 消息都会生成一个新的 N 格式 GUID。事件和命令使用这个存储标识；Backend
 构建请求历史时会去掉 GUID 前缀，为助手的工具调用和工具结果恢复
@@ -404,11 +428,16 @@ Backend 有一条由所有 Session 共享的事件流。Backend 会将每个事�
 - `SessionLoaded`：Session 已打开，可接受会话命令。
 - `SessionLoadFailed`：打开有效的 Session ID 失败；`Error` 描述失败原因。如果打开
   失败同时解除了此前加载的 Session，Backend 仍保持可用且空闲。
+- `MetadataChanged`：Session 元数据已在磁盘和 Session 表中更新，`Metadata` 是新的
+  完整元数据。设置标题、修改元数据、切换 `IsInvalid` 都会发布该事件。
 - `MessageAppended`：已追加 `Message`。由 `RunToolcall` 追加的 `ToolcallResult`
   带有命令返回的对应 `RequestId`；由 `CompactAgent` 追加的 `Compact` 消息也带有
   命令返回的对应 `RequestId`。
 - `MessageChunkAppended`：已追加 `Chunk`。
 - `MessageChunkFlushed`：`Message` 已接收其待处理分块。
+- `MessageUpdated`：已保存的消息被更新。`FinishReason`、`Usage` 和 `IsBroken` 的
+  每次写入都会发布完整的 `Message`，包括帧成功结束后把 `IsBroken` 清为 false；
+  前端可以用它取得帧的最终消息，而不必自行回查。
 - `ChatFrameFinished`：后台流式对话帧正常完成或被正常停止，发生在待处理分块刷新
   之后。
 - `ChatFrameFailed`：后台流式对话帧在非正常停止的情况下失败；`Error` 描述失败
@@ -605,6 +634,11 @@ Backend。JSON 文件结构如下：
   }
 }
 ```
+
+使用 `Mochi.Client` 启动 Backend 时，可以在 `BackendControllerOptions.ApiKey` 或
+`BackendProfile.ApiKey` 中显式提供密钥；控制器会把它写入 Backend 子进程的
+`MOCHI_BACKEND_API_KEY` 环境变量，显式值优先于当前进程环境。两者都为空时仍继承
+进程环境。显式提供的密钥只用于启动子进程，不写入配置快照。
 
 此快照是执行配置（`data`、`base_url`、`model`、`auto_flush_chunk_time` 和
 `tools`、`filesystem`），不是保存的 Backend Session。`tools` 的默认值为空数组；

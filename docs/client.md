@@ -22,6 +22,7 @@ services.AddMochiClientSessions(options =>
         BackendExecutablePath = @"D:\apps\Mochi.Backend.exe",
         WorkingDirectory = @"D:\work",
         SnapshotPath = @"D:\work\mochi.backend.conf.json",
+        ApiKey = "sk-...",
         Config = new BackendConfig
         {
             DataRoot = @"D:\work\data",
@@ -73,8 +74,8 @@ await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
   hot Backend。前两种都尚未进行对话；仍可为 hot 的 cold Backend 可以看作 hot
   Backend 的预热实例，disallow-hot Backend 则在当前进程内始终保持在不可为 hot
   的状态。
-- 使用 `OpenColdBackend(cancellationToken)` 获取不绑定 Session 的 disallow-hot
-  Backend。它使用默认配置档，优先复用同一配置档中已有的空闲 disallow-hot
+- 使用 `OpenColdBackend([profile,] cancellationToken)` 获取不绑定 Session 的
+  disallow-hot Backend。省略 `profile` 时使用默认配置档，优先复用同一配置档中已有的空闲 disallow-hot
   Backend；没有时启动新 Backend，并在分配前由运行时执行 `ProhibitHot`。返回的
   `SessionDriver` 的 `SessionId` 为 null，释放后该 Backend 回到同一个池，仍可被后续
   `OpenColdBackend` 或 Session 分配复用。`SessionDriver.SendAsync` 不接受
@@ -91,11 +92,18 @@ await foreach (var ev in driver.Events.ReadAllAsync(cancellationToken))
   一次：超过额度时关闭最久未活跃且没有 driver 的 hot Backend，不等待
   `BackendInactivityTimeout`。当前请求绑定到的 Backend 有 driver，因此不会成为
   被淘汰者。多余 hot Backend 都还有 driver 时暂时保留，后续分配再检查。
-- 配置档按后端程序路径、工作目录、完整的 `BackendConfig` 内容以及当前
-  `MOCHI_BACKEND_API_KEY` 区分。配置档不同就不能互相复用。
+- 配置档按后端程序路径、工作目录、完整的 `BackendConfig` 内容以及 API Key 区分。
+  设置了 `BackendProfile.ApiKey` 时使用该值，否则使用当前进程的
+  `MOCHI_BACKEND_API_KEY`。配置档不同就不能互相复用。
 - 每个 Backend 进程对应新的 `BackendController`。Backend 退出或通信中断后，其
   Session 绑定被移除；下一次打开这个 Session 会启动新的 Backend 并从持久化数据
   恢复。
+- `DeleteSessionAsync(sessionId, [profile,] cancellationToken)` 先等待并停止该
+  Session 当前的 driver/Backend（如有），再用 disallow-hot 的 Backend 执行
+  `DeleteSession`。`profile` 省略时使用默认配置档；删除使用非默认配置档创建的
+  Session 时需要传入对应配置档。存在 driver 时该调用会等待 driver 释放，因此
+  调用方应先结束并释放该 Session 的 driver。可用 Session ID 在删除后不再存在于
+  Session 表和磁盘。
 
 ## Driver 与生命周期
 
@@ -107,6 +115,9 @@ driver 的 `SendAsync` 与 `BackendController.SendAsync` 参数一致；它的
 `Events` 只交付 `SessionId` 等于该 Session 的事件。由 `OpenColdBackend` 租用的
 driver 没有绑定 Session，`SessionId` 为 null，也不接收 Session 事件；并发的
 `OpenSessionAsync` 或 `CreateSessionAsync` 不会使用仍被它占用的 Backend。
+driver 还提供 `PauseAgentAsync` 和 `StopFrameAsync` 两个类型化方法，分别用于
+让 Agent 在当前模型帧结束后暂停，以及停止当前对话帧；二者都等待 Backend 完成
+相应命令，不停止 Backend 进程。
 
 disallow-hot Backend 即使收到对话类命令也保持 cold，可以按普通 cold 规则被其它
 Session 复用。`ProhibitHot` 是运行时内部在启动这类 Backend 时使用的命令，driver

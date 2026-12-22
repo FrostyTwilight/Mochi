@@ -14,6 +14,7 @@ namespace Mochi.Client
         private readonly string _snapshotPath;
         private readonly BackendSnapshotService _snapshotService;
         private readonly string? _pipeName;
+        private readonly string? _apiKey;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private Process? _process;
         private Task<string>? _stderrTask;
@@ -28,6 +29,7 @@ namespace Mochi.Client
             _snapshotPath = Path.GetFullPath(options.SnapshotPath);
             _snapshotService = new BackendSnapshotService(_snapshotPath);
             _pipeName = string.IsNullOrEmpty(options.PipeName) ? null : options.PipeName;
+            _apiKey = options.ApiKey;
         }
 
         public bool IsRunning => _process is { HasExited: false };
@@ -166,6 +168,10 @@ namespace Mochi.Client
                 CreateNoWindow = true
             };
             startInfo.Environment[BackendProtocol.ConfigEnvironmentVariable] = _snapshotPath;
+            if (_apiKey is not null)
+            {
+                startInfo.Environment[BackendProtocol.ApiKeyEnvironmentVariable] = _apiKey;
+            }
             var channel = new BackendChannelService(_pipeName);
             channel.Configure(startInfo);
             _channel = channel;

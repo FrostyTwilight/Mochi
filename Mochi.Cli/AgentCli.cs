@@ -488,7 +488,8 @@ namespace Mochi.Cli
             {
                 BackendExecutablePath = _backendProfile.BackendExecutablePath,
                 WorkingDirectory = _backendProfile.WorkingDirectory,
-                SnapshotPath = _backendProfile.SnapshotPath
+                SnapshotPath = _backendProfile.SnapshotPath,
+                ApiKey = _backendProfile.ApiKey
             });
         }
 

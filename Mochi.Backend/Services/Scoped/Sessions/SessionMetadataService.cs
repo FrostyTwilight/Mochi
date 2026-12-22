@@ -1,10 +1,12 @@
 using Mochi.Protocol.Sessions;
+using Mochi.Protocol.Events;
 
 namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal sealed class SessionMetadataService(
         SessionFileService _file,
-        SessionCatalogService _catalog)
+        SessionCatalogService _catalog,
+        GlobalEventService _events)
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
         private SessionMetadata? _metadata;
@@ -42,6 +44,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     cancellationToken);
                 await _catalog.UpdateSummaryAsync(metadata.SessionId, summaryName,
                     cancellationToken);
+                PublishMetadataChanged(metadata);
             }
             finally
             {
@@ -65,6 +68,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 await SessionMetadataFile.WriteAsync(GetMetadataPath(), metadata,
                     cancellationToken);
                 await _catalog.UpsertSessionAsync(metadata, cancellationToken);
+                PublishMetadataChanged(metadata);
             }
             finally
             {
@@ -134,6 +138,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 await SessionMetadataFile.WriteAsync(GetMetadataPath(), current,
                     cancellationToken);
                 await _catalog.UpsertSessionAsync(current, cancellationToken);
+                PublishMetadataChanged(current);
                 return current;
             }
             finally
@@ -175,6 +180,16 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private string GetMetadataPath()
         {
             return _file.GetFullPath(SessionMetadataFile.FileName);
+        }
+
+        private void PublishMetadataChanged(SessionMetadata metadata)
+        {
+            _events.Publish(new()
+            {
+                Kind = GlobalEvent.EventKind.MetadataChanged,
+                SessionId = metadata.SessionId,
+                Metadata = metadata
+            });
         }
     }
 }

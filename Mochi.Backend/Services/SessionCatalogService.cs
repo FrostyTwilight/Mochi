@@ -78,6 +78,20 @@ namespace Mochi.Backend.Services
             return SessionMetadataFile.ReadAsync(path, sessionId, cancellationToken);
         }
 
+        public Task DeleteSessionAsync(string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            return ExecuteInTransactionAsync(async database =>
+            {
+                var entry = await database.Sessions.FindAsync(
+                    [sessionId], cancellationToken);
+                if (entry is not null)
+                {
+                    database.Sessions.Remove(entry);
+                }
+            }, cancellationToken);
+        }
+
         public Task UpdateSummaryAsync(string sessionId, string summaryName,
             CancellationToken cancellationToken = default)
         {

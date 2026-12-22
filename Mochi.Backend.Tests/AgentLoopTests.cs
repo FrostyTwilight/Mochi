@@ -6,6 +6,7 @@ using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
 
@@ -302,6 +303,45 @@ public sealed class AgentLoopTests
             ev => ev.Kind == AgentEventKind.ToolCallCompleted &&
                 ev.ToolResult?.Content ==
                 "Tool call was denied by the frontend.");
+    }
+
+    [Fact]
+    public async Task ApprovalToolsRemainEnabledAndAreDecidedByThePolicy()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("Agent test");
+        model.ReturnToolCallOnce(
+            "call_echo", "echo", """{"text":"approved"}""");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runner = provider.GetRequiredService<IAgentRunner>();
+        var policy = new RecordingPolicy(_ => ToolDecision.Run);
+        var observer = new RecordingObserver();
+
+        var result = await runner.RunAsync(new AgentRunRequest
+        {
+            Prompt = "run it",
+            Profile = new AgentProfile { ApprovalTools = ["echo"] },
+            ToolPolicy = policy,
+            Observer = observer
+        }, cancellationToken: cancellationToken);
+
+        Assert.Equal(AgentRunOutcome.Completed, result.Outcome);
+        var call = Assert.Single(policy.Calls);
+        Assert.Equal("echo", call.Name);
+        Assert.Contains("approved", call.Arguments);
+        using (var request = JsonDocument.Parse(model.RequestBodies[0]))
+        {
+            Assert.Contains(
+                request.RootElement.GetProperty("tools").EnumerateArray(),
+                tool => tool.GetProperty("function").GetProperty("name")
+                    .GetString() == "echo");
+        }
+        Assert.Contains(observer.Events,
+            ev => ev.Kind == AgentEventKind.ToolCallCompleted &&
+                ev.ToolResult?.Content == "approved");
     }
 
     [Fact]

@@ -34,14 +34,15 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 推进 agent loop | `StepAgent`、`RunAgentStep` | 变为 hot |
 | 暂停 agent loop | `PauseAgent`、`StopAgent` | 变为 hot |
 | 压缩当前对话 | `CompactAgent`、`AgentCompact` | 变为 hot |
+| 回退当前对话历史 | `DeleteMessagesFrom` | 变为 hot |
 | 执行、拒绝或取消工具调用、追加工具结果 | `RunToolcall`、`DenyToolcall`、`CancelToolcalls`、`AddToolcallResultMessage` | 变为 hot |
 | 设置 agent 的默认工具处理列表 | `SetAgentToolDefaults`、`SetAgentTools`、`SetAgentAllowedTools`、`SetAgentDeniedTools` | 变为 hot |
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
-| 打开、创建或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`CreateSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults`、`ProhibitHot` 等 | 保持原有冷热状态 |
+| 打开、创建或切换会话、分叉、删除未打开的会话、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`CreateSession`、`ForkSession`、`DeleteSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults`、`ProhibitHot` 等 | 保持原有冷热状态 |
 
-`AddUserText`、`AddSystemText`、`AddAssistantText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
+`AddUserText`、`AddSystemText`、`AddAssistantText`、`AddUserImage`、`AddUserFile`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
 Backend 命令类型按目录和命名空间分层：`Mochi.Backend.Commands` 放置
 `CommandBase`、`CommandAttribute` 和参数解析器等命令基础设施；`.Host` 放置
@@ -113,7 +114,7 @@ Backend 退出、崩溃或通信中断后，旧进程不能恢复使用，绑定
 
 判定失效不会让本次已经形成的超限请求在本地被拦截。它仍会尝试发送给模型，但不保证请求成功：模型可能接受，也可能返回错误。无论请求成功还是失败，失效判定都不会仅因这次请求的结果而撤销。
 
-失效期间，`QueueRunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。`CompactAgent` 生成摘要成功后同样会追加 `Compact` 消息并清除失效标记。已经保存的历史仍然保留并可供读取。
+失效期间，`QueueRunFrame` 和 `UserAsk` 在本地失败，不再把请求发送给模型。这里不把压缩当作输入超限后的自动恢复流程：不自动生成压缩消息，也不裁剪或丢弃上下文后重试。失效 Session 可以通过 `AddCompactText` 恢复：它追加一条 `Compact` 消息，并清除 Session 的失效标记；此后不再把该 Session 当作失效会话，后续对话可以继续。`CompactAgent` 生成摘要成功后同样会追加 `Compact` 消息并清除失效标记，`DeleteMessagesFrom` 回退历史后也会清除失效标记。已经保存的历史仍然保留并可供读取。
 
 这一判定只作用于该 Session。与它绑定的 Backend 仍然是 hot Backend，按原规则不能复用；其他 Session 和它们的 Backend 不受影响。Client 应明确告知用户该 Session 已因输入超限而失效。
 

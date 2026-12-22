@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Mochi.Backend.Data;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Protocol.Backend;
@@ -15,7 +16,8 @@ namespace Mochi.Backend.Services
         IServiceProvider _serviceProvider,
         SessionCatalogService _catalog,
         GlobalEventService _events,
-        BackendStateService _state
+        BackendStateService _state,
+        IOptions<BackendConfig> _config
         ) : IAsyncDisposable
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -167,6 +169,54 @@ namespace Mochi.Backend.Services
             CancellationToken cancellationToken = default)
         {
             return _catalog.QuerySessionsAsync(search, cancellationToken);
+        }
+
+        /// <summary>
+        /// Deletes a session that is not open in this backend after taking its lock.
+        /// </summary>
+        public async Task DeleteSessionAsync(string guid,
+            CancellationToken cancellationToken = default)
+        {
+            var sessionId = Guid.Parse(guid).ToString("N");
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (CurrentSessionId == sessionId)
+                {
+                    throw new InvalidOperationException(
+                        "Close the session before deleting it.");
+                }
+
+                var directory = Path.Combine(
+                    Path.GetFullPath(_config.Value.DataRoot), "sessions", sessionId);
+                if (!Directory.Exists(directory))
+                {
+                    throw new DirectoryNotFoundException(
+                        $"The session '{sessionId}' does not exist.");
+                }
+
+                SessionLock sessionLock;
+                try
+                {
+                    sessionLock = SessionLock.Acquire(directory);
+                }
+                catch (IOException exception)
+                    when (SessionCatalogService.IsLockContention(exception))
+                {
+                    throw new InvalidOperationException(
+                        "The session is in use and cannot be deleted.", exception);
+                }
+
+                using (sessionLock)
+                {
+                    Directory.Delete(directory, recursive: true);
+                    await _catalog.DeleteSessionAsync(sessionId, cancellationToken);
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
 
         public BackendStatus GetStatus()

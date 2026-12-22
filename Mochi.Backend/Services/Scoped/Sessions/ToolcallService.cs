@@ -20,6 +20,19 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             new(StringComparer.Ordinal);
         private bool _disposed;
 
+        public async Task<bool> HasRunningBatchesAsync()
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                return _inFlight.Count > 0;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async Task<string[]> QueueRunAsync(string[] toolCallIds,
             CancellationToken cancellationToken = default)
         {

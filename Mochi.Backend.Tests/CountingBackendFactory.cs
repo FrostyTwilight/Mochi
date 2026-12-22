@@ -28,7 +28,8 @@ internal sealed class CountingBackendFactory : IBackendFactory
         {
             BackendExecutablePath = profile.BackendExecutablePath,
             WorkingDirectory = profile.WorkingDirectory,
-            SnapshotPath = profile.SnapshotPath
+            SnapshotPath = profile.SnapshotPath,
+            ApiKey = profile.ApiKey
         });
         lock (_gate)
         {

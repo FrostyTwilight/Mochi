@@ -19,10 +19,10 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         public static SessionLock Acquire(string sessionDirectory)
         {
             var path = Path.GetFullPath(Path.Combine(sessionDirectory, FileName));
-            // FileShare.None is enforced by the OS and is released automatically when
-            // the handle is closed, including when the owning process terminates.
+            // The OS enforces that no other process can open the lock. FileShare.Delete
+            // lets the owner delete the locked session directory while still holding it.
             var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                FileShare.None, bufferSize: 1, FileOptions.None);
+                FileShare.Delete, bufferSize: 1, FileOptions.None);
             return new SessionLock(stream);
         }
 

@@ -4,6 +4,7 @@ using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
+using Mochi.Protocol.Sessions;
 using System.Threading.Channels;
 
 namespace Mochi.Backend.Tests;
@@ -46,6 +47,52 @@ public sealed class SessionRuntimeTests
 
         Assert.Equal(1, model.RequestCount);
         Assert.All(events, ev => Assert.Equal(driver.SessionId, ev.SessionId));
+    }
+
+    [Fact]
+    public async Task DeleteSessionAsyncStopsTheBoundBackendAndDeletesSessionData()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var profile = CreateProfile(workspace);
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(profile, factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+        var sessionId = driver.SessionId!;
+        await driver.SendAsync<long>(
+            "AddUserText", ["delete me"], cancellationToken);
+        await driver.DisposeAsync();
+
+        await runtime.DeleteSessionAsync(sessionId, cancellationToken: cancellationToken);
+
+        Assert.False(Directory.Exists(Path.Combine(
+            workspace.DataRoot, "sessions", sessionId)));
+        await using var cold = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
+        var sessions = await cold.SendAsync<SessionMetadata[]>(
+            "QuerySessions", cancellationToken);
+        Assert.DoesNotContain(sessions, x => x.SessionId == sessionId);
+    }
+
+    [Fact]
+    public async Task ProfilesWithDifferentExplicitApiKeysDoNotShareBackends()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        var first = CreateProfile(workspace, apiKey: "sk-one");
+        var second = CreateProfile(workspace, apiKey: "sk-two");
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(first, factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+
+        var firstDriver = await runtime.CreateSessionAsync(cancellationToken);
+        await firstDriver.DisposeAsync();
+
+        await using var other = await runtime.CreateSessionAsync(
+            second, cancellationToken);
+
+        Assert.Equal(2, factory.Created);
     }
 
     [Fact]
@@ -112,7 +159,8 @@ public sealed class SessionRuntimeTests
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
         await using var first = await runtime.CreateSessionAsync(cancellationToken);
-        await using var second = await runtime.OpenColdBackend(cancellationToken);
+        await using var second = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Equal(2, factory.Created);
         Assert.Equal(2, factory.Running);
         Assert.Null(second.SessionId);
@@ -186,7 +234,8 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        await using var driver = await runtime.OpenColdBackend(cancellationToken);
+        await using var driver = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Null(driver.SessionId);
         Assert.False((await driver.SendAsync<BackendStatus>(
             "GetBackendStatus", cancellationToken)).IsHot);
@@ -205,10 +254,12 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        var first = await runtime.OpenColdBackend(cancellationToken);
+        var first = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         await first.DisposeAsync();
 
-        await using var reopened = await runtime.OpenColdBackend(cancellationToken);
+        await using var reopened = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Equal(1, factory.Created);
         Assert.Null(reopened.SessionId);
         Assert.False((await reopened.SendAsync<BackendStatus>(
@@ -224,11 +275,13 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        await using var driver = await runtime.OpenColdBackend(cancellationToken);
+        await using var driver = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         await driver.StopBackendAsync(cancellationToken);
 
         Assert.Equal(0, factory.Running);
-        await using var next = await runtime.OpenColdBackend(cancellationToken);
+        await using var next = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Equal(2, factory.Created);
         Assert.Null(next.SessionId);
     }
@@ -242,7 +295,8 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        await using var driver = await runtime.OpenColdBackend(cancellationToken);
+        await using var driver = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         await driver.ForceStopBackendAsync(cancellationToken);
 
         Assert.Equal(0, factory.Running);
@@ -260,7 +314,8 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        var cold = await runtime.OpenColdBackend(cancellationToken);
+        var cold = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         await cold.DisposeAsync();
 
         var session = await runtime.CreateSessionAsync(cancellationToken);
@@ -273,7 +328,8 @@ public sealed class SessionRuntimeTests
             "GetBackendStatus", cancellationToken)).IsHot);
         await session.DisposeAsync();
 
-        await using var reused = await runtime.OpenColdBackend(cancellationToken);
+        await using var reused = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Equal(1, factory.Created);
         Assert.Null(reused.SessionId);
     }
@@ -288,7 +344,8 @@ public sealed class SessionRuntimeTests
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
         var first = await runtime.CreateSessionAsync(cancellationToken);
-        var second = await runtime.OpenColdBackend(cancellationToken);
+        var second = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         var third = await runtime.CreateSessionAsync(cancellationToken);
         Assert.Equal(3, factory.Created);
         Assert.Equal(3, factory.Running);
@@ -310,8 +367,10 @@ public sealed class SessionRuntimeTests
         await using var provider = CreateProvider(CreateProfile(workspace), factory);
         var runtime = provider.GetRequiredService<ISessionRuntime>();
 
-        var first = await runtime.OpenColdBackend(cancellationToken);
-        var second = await runtime.OpenColdBackend(cancellationToken);
+        var first = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
+        var second = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
 
         await first.DisposeAsync();
         await second.DisposeAsync();
@@ -319,7 +378,8 @@ public sealed class SessionRuntimeTests
         Assert.Equal(2, factory.Created);
         Assert.Equal(1, factory.Running);
 
-        await using var third = await runtime.OpenColdBackend(cancellationToken);
+        await using var third = await runtime.OpenColdBackend(
+            cancellationToken: cancellationToken);
         Assert.Equal(2, factory.Created);
         Assert.Null(third.SessionId);
     }
@@ -765,13 +825,15 @@ public sealed class SessionRuntimeTests
     }
 
     private static BackendProfile CreateProfile(TestWorkspace workspace,
-        string? baseUrl = null, string model = "deepseek-flash", string name = "backend")
+        string? baseUrl = null, string model = "deepseek-flash", string name = "backend",
+        string? apiKey = null)
     {
         return new BackendProfile
         {
             BackendExecutablePath = BackendProcess.ExecutablePath,
             WorkingDirectory = workspace.Root,
             SnapshotPath = Path.Combine(workspace.Root, name + "-snapshot.json"),
+            ApiKey = apiKey,
             Config = new BackendConfig
             {
                 DataRoot = workspace.DataRoot,

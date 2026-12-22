@@ -168,6 +168,24 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 .ToList());
         }
 
+        public Task<int> DeleteMessagesFromAsync(long messageId)
+        {
+            return _database.InvokeAsync(database =>
+            {
+                if (!database.Messages.Any(x => x.Id == messageId))
+                {
+                    throw new InvalidOperationException(
+                        $"The message '{messageId}' does not exist.");
+                }
+                FlushMessageChunks(database);
+                var deleted = database.Messages
+                    .Where(x => x.Id >= messageId)
+                    .ExecuteDelete();
+                database.ChangeTracker.Clear();
+                return deleted;
+            });
+        }
+
         public Task<Message?> GetToolcallAsync(string toolCallId)
         {
             return _database.InvokeAsync(database => database.Messages
@@ -330,6 +348,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var message = database.Messages.First(x => x.Id == id);
                 message.FinishReason = finishReason;
                 database.SaveChanges();
+                PublishMessageUpdated(message);
             });
         }
 
@@ -340,6 +359,7 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 var message = database.Messages.First(x => x.Id == id);
                 message.Usage = usage;
                 database.SaveChanges();
+                PublishMessageUpdated(message);
             });
         }
 
@@ -352,11 +372,28 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             return _database.InvokeAsync(database =>
             {
-                foreach (var message in database.Messages.Where(x => ids.Contains(x.Id)))
+                var messages = database.Messages
+                    .Where(x => ids.Contains(x.Id))
+                    .ToList();
+                foreach (var message in messages)
                 {
                     message.IsBroken = isBroken;
                 }
                 database.SaveChanges();
+                foreach (var message in messages)
+                {
+                    PublishMessageUpdated(message);
+                }
+            });
+        }
+
+        private void PublishMessageUpdated(Message message)
+        {
+            _events.Publish(new()
+            {
+                Kind = GlobalEvent.EventKind.MessageUpdated,
+                SessionId = _file.SessionId,
+                Message = message
             });
         }
 

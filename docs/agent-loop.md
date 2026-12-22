@@ -21,16 +21,23 @@ Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 
   `StepAgent` 后台步进正常结束。已执行的工具副作用不保证回滚，未处理的工具调用留在
   会话中。下一次运行使用新启动的 Backend，从持久化数据继续原 Session；该
   Backend 第一次 `StepAgent` 开始新运行时会自行取消这些残留调用，并把取消结果
-  放进 `ToolActions`。Client 不需要另发 `CancelToolcalls`。
+  放进 `ToolActions`。Client 不需要另发 `CancelToolcalls`。如果用户要停止但不想
+  终止 Backend，可以在运行期间通过自己持有的 driver 调用 `PauseAgentAsync`
+  或 `StopFrameAsync`：前者在当前模型帧和可自动处理的工具结束后让本次运行返回
+  `Paused`，后者只停止当前对话帧。直接取消 `RunAsync` 的令牌仍然是强制停止。
 - **工具名单由 IToolPolicy 返回。** `IToolPolicy.GetToolDefaults` 返回 Backend 的
   默认 `Allow` 和 `Deny` 名单；接口的默认实现把 `AgentProfile.AllowedTools` 作为
-  `Allow`，把其余已注册工具作为 `Deny`。Backend 自动运行 `Allow` 中的工具并拒绝
-  `Deny` 中的工具，同时出现在两个名单中的工具按 `Deny` 处理。没有 `ToolPolicy`
-  时两个名单都为空，Backend 不自动处理任何调用；`WaitingForTools` 中的调用交给
-  Client 逐个决定，没有策略时直接拒绝。策略返回 `Run`、`Deny` 或
-  `ExternalResult` 时，分别使用 `RunToolcall`、`DenyToolcall` 或
-  `AddToolcallResultMessage` 执行；`ExternalResult` 只追加宿主提供的文本，不执行
-  工具。
+  `Allow`，把不在 `AllowedTools` 或 `ApprovalTools` 中的已注册工具作为 `Deny`。
+  `ApprovalTools` 中的工具会启用给模型，但不在两个自动名单中，因此调用会停在
+  `WaitingForTools` 并交给 `IToolPolicy.DecideAsync`。`IToolPolicy.GetEnabledTools`
+  返回实际启用的工具名单，默认实现返回 `GetToolDefaults(...).Allow` 加上
+  `ApprovalTools`；`AgentRunner` 按该名单启用工具，并排除 `Deny` 中的工具。
+  自定义策略如果改变了启用集合，需要同时覆盖 `GetEnabledTools`。Backend 自动运行
+  `Allow` 中的工具并拒绝 `Deny` 中的工具，同时出现在两个名单中的工具按 `Deny`
+  处理。没有 `ToolPolicy` 时所有工具被禁用，Backend 不自动处理任何调用；没有策略
+  可决定时，遗留调用直接拒绝。策略返回 `Run`、`Deny` 或 `ExternalResult` 时，分别
+  使用 `RunToolcall`、`DenyToolcall` 或 `AddToolcallResultMessage` 执行；
+  `ExternalResult` 只追加宿主提供的文本，不执行工具。
 
 ## 使用
 
@@ -65,6 +72,16 @@ var result = await runner.RunAsync(new AgentRunRequest
 `SessionId` 为 null 会创建新 Session；传入已有 Session ID 会重新打开它并继续其
 持久化历史。`Instructions` 只在该次运行创建新 Session 时作为 system 消息写入，
 不会重复写入已有 Session。
+
+需要逐次确认工具调用时，把工具名放进 `AgentProfile.ApprovalTools` 并提供实现
+`IToolPolicy.DecideAsync` 的策略；`AllowedTools` 仍然是无需询问即可自动运行的
+名单。调用返回 `Run` 才执行工具，返回 `Deny` 会追加拒绝结果，返回
+`ExternalResult` 会直接追加宿主给出的工具结果。
+
+编辑已有用户消息时，先对目标用户消息调用 `DeleteMessagesFrom`，再把新文本作为
+下一次 `RunAsync` 的 `Prompt`；重新生成回复时，对要替换的助手消息调用
+`DeleteMessagesFrom`，然后用空 `Prompt` 继续运行。处于 `Paused` 的 Backend 运行
+仍算活动运行，回退消息前需要先恢复并结束该运行，或重启 Backend。
 
 `AgentRunRequest.BackendProfile` 可以指定运行需要打开或创建 Session 时使用的
 Backend 配置档；为 null 时使用 Session 运行时的默认配置档。已有 Session 绑定的
@@ -157,9 +174,10 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 ## Client 驱动
 
 `AgentRunner` 在开始运行后调用 `AgentRunRequest.ToolPolicy` 的 `GetToolDefaults`
-获取 `Allow` / `Deny` 名单，禁用当前已启用但不在 `Allow` 中的工具，启用 `Allow`
-中尚未启用的工具，并把名单交给 Backend 的 `SetAgentToolDefaults`。默认实现根据
-`AgentProfile.AllowedTools` 和已注册工具生成名单。运行期间它只循环调用
+获取 `Allow` / `Deny` 名单，再通过 `GetEnabledTools` 获取要启用的工具，禁用当前
+已启用但不在启用名单中的工具，启用名单中尚未启用的工具，并把 `Allow` / `Deny`
+交给 Backend 的 `SetAgentToolDefaults`。默认实现根据
+`AgentProfile.AllowedTools`、`ApprovalTools` 和已注册工具生成名单。运行期间它只循环调用
 `StepAgent`、等待对应 `RequestId` 的 `AgentStepFinished` 事件并处理终态；Backend 已自动处理的工具结果
 会通过 `ToolActions` 转成 Client 侧事件。Backend 返回 `WaitingForTools` 时，薄封装
 只对这些无法自动处理的调用逐个调用 `ToolPolicy.DecideAsync`（没有策略时拒绝），

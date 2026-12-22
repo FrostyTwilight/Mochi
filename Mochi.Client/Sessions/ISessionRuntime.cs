@@ -15,12 +15,16 @@ namespace Mochi.Client.Sessions
         Task<SessionDriver> CreateSessionAsync(BackendProfile profile,
             CancellationToken cancellationToken = default);
         Task<SessionDriver> OpenColdBackend(
+            BackendProfile? profile = null,
             CancellationToken cancellationToken = default);
         Task StopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default);
         Task<bool> TryStopSessionAsync(string sessionId,
             TimeSpan timeout = default, CancellationToken cancellationToken = default);
         Task ForceStopSessionAsync(string sessionId,
+            CancellationToken cancellationToken = default);
+        Task DeleteSessionAsync(string sessionId,
+            BackendProfile? profile = null,
             CancellationToken cancellationToken = default);
         Task<int> CleanupInactiveBackendsAsync(
             CancellationToken cancellationToken = default);

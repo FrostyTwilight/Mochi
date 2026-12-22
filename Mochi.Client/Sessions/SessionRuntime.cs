@@ -99,13 +99,14 @@ namespace Mochi.Client.Sessions
         }
 
         public async Task<SessionDriver> OpenColdBackend(
+            BackendProfile? profile = null,
             CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                var targetProfile = _defaultProfile
+                var targetProfile = profile ?? _defaultProfile
                     ?? throw new InvalidOperationException(
                         "No default backend profile is configured.");
                 var profileKey = SessionIdentity.GetProfileKey(targetProfile);
@@ -157,6 +158,19 @@ namespace Mochi.Client.Sessions
             {
                 _gate.Release();
             }
+        }
+
+        public async Task DeleteSessionAsync(string sessionId,
+            BackendProfile? profile = null,
+            CancellationToken cancellationToken = default)
+        {
+            var normalizedSessionId =
+                SessionIdentity.NormalizeSessionId(sessionId);
+            await StopSessionAsync(normalizedSessionId, cancellationToken);
+            await using var driver = await OpenColdBackend(
+                profile, cancellationToken);
+            await driver.SendAsync<bool>(
+                "DeleteSession", [normalizedSessionId], cancellationToken);
         }
 
         private async Task<bool> StopSessionCoreAsync(string sessionId,

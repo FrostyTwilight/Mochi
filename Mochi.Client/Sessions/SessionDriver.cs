@@ -50,6 +50,25 @@ namespace Mochi.Client.Sessions
             return SendAsync<T>(command, [], cancellationToken);
         }
 
+        /// <summary>
+        /// Stops the agent before its next model frame. Pending tool calls are handled
+        /// first; the current frame is not interrupted.
+        /// </summary>
+        public Task<bool> PauseAgentAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return SendAsync<bool>("PauseAgent", cancellationToken);
+        }
+
+        /// <summary>
+        /// Stops the current chat frame without stopping the backend process.
+        /// </summary>
+        public Task StopFrameAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return SendAsync<object?>("StopFrame", cancellationToken);
+        }
+
         public async Task<T> SendAsync<T>(string command, string[] args,
             CancellationToken cancellationToken = default)
         {

@@ -23,6 +23,9 @@ $env:MOCHI_BACKEND_API_KEY = "sk-..."
 dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,grep "Summarize this directory"
 ```
 
+通过 `Mochi.Client` 托管 Backend 的宿主也可以在 `BackendProfile.ApiKey` 或
+`BackendControllerOptions.ApiKey` 中显式传入密钥，不必设置进程环境变量。
+
 配置项、协议和全部 CLI 选项见 [Backend 行为与使用](docs/backend.md)。
 
 ## 项目结构

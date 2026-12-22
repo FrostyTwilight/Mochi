@@ -12,5 +12,11 @@ namespace Mochi.Client.Sessions
         public required string WorkingDirectory { get; init; }
         public required string SnapshotPath { get; init; }
         public BackendConfig Config { get; init; } = new();
+
+        /// <summary>
+        /// The API key passed to backends started with this profile. When null,
+        /// backends inherit MOCHI_BACKEND_API_KEY from the current process environment.
+        /// </summary>
+        public string? ApiKey { get; init; }
     }
 }

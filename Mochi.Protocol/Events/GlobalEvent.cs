@@ -1,6 +1,7 @@
 using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
+using Mochi.Protocol.Sessions;
 
 namespace Mochi.Protocol.Events
 {
@@ -21,7 +22,9 @@ namespace Mochi.Protocol.Events
             ToolcallRunFailed,
             AgentStepFinished,
             AgentStepFailed,
-            AgentCompactFailed
+            AgentCompactFailed,
+            MessageUpdated,
+            MetadataChanged
         }
 
         public required EventKind Kind { get; set; }
@@ -31,6 +34,7 @@ namespace Mochi.Protocol.Events
         public string? RequestId { get; set; }
         public string? Result { get; set; }
         public BackendError? Error { get; set; }
+        public SessionMetadata? Metadata { get; set; }
         public string? CustomType { get; set; }
         public string? CustomId { get; set; }
         public string? CustomPayload { get; set; }

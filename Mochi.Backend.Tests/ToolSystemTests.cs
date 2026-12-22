@@ -292,6 +292,8 @@ public sealed class ToolSystemTests : IDisposable
     {
         var services = new ServiceCollection();
         services.Configure<BackendConfig>(config => config.DataRoot = _workspace.DataRoot);
+        services.AddSingleton<BackendOutputService>();
+        services.AddSingleton<GlobalEventService>();
         services.AddSingleton<SessionCatalogService>();
         services.AddScoped<SessionFileService>();
         services.AddScoped<SessionMetadataService>();

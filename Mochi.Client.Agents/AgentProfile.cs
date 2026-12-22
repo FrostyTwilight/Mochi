@@ -15,6 +15,12 @@ namespace Mochi.Client.Agents
         public IReadOnlyList<string> AllowedTools { get; init; } = [];
 
         /// <summary>
+        /// Tools enabled for this agent whose calls are not handled by the backend.
+        /// Each call is passed to <see cref="IToolPolicy.DecideAsync"/>.
+        /// </summary>
+        public IReadOnlyList<string> ApprovalTools { get; init; } = [];
+
+        /// <summary>
         /// Reasoning effort passed to QueueRunFrame.
         /// </summary>
         public string Thinking { get; init; } = "low";

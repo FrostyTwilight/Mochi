@@ -8,7 +8,8 @@ namespace Mochi.Client.Sessions
             {
                 BackendExecutablePath = profile.BackendExecutablePath,
                 WorkingDirectory = profile.WorkingDirectory,
-                SnapshotPath = profile.SnapshotPath
+                SnapshotPath = profile.SnapshotPath,
+                ApiKey = profile.ApiKey
             });
         }
     }

@@ -13,11 +13,27 @@ namespace Mochi.Client.Agents
         {
             var allowed = new HashSet<string>(
                 profile.AllowedTools, StringComparer.Ordinal);
+            var approval = new HashSet<string>(
+                profile.ApprovalTools, StringComparer.Ordinal);
             return new AgentToolDefaults
             {
                 Allow = [.. profile.AllowedTools],
-                Deny = [.. availableTools.Where(name => !allowed.Contains(name))]
+                Deny = [.. availableTools.Where(name =>
+                    !allowed.Contains(name) && !approval.Contains(name))]
             };
+        }
+
+        /// <summary>
+        /// Returns the tools sent to the model. Calls to enabled tools that are not in
+        /// the automatic Allow or Deny lists are passed to <see cref="DecideAsync"/>.
+        /// </summary>
+        IReadOnlyList<string> GetEnabledTools(AgentProfile profile,
+            IReadOnlyList<string> availableTools)
+        {
+            var defaults = GetToolDefaults(profile, availableTools);
+            return [.. defaults.Allow
+                .Concat(profile.ApprovalTools)
+                .Distinct(StringComparer.Ordinal)];
         }
 
         /// <summary>

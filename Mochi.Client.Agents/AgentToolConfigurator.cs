@@ -18,16 +18,17 @@ namespace Mochi.Client.Agents
                 ?? new AgentToolDefaults();
             var denied = new HashSet<string>(
                 defaults.Deny, StringComparer.Ordinal);
-            var allowed = defaults.Allow
+            var enabled = (request.ToolPolicy?.GetEnabledTools(
+                    request.Profile,
+                    tools.Select(tool => tool.Name).ToArray()) ?? [])
                 .Where(name => !denied.Contains(name))
                 .ToHashSet(StringComparer.Ordinal);
             var toDisable = tools
-                .Where(tool => tool.IsEnabled && !allowed.Contains(tool.Name))
+                .Where(tool => tool.IsEnabled && !enabled.Contains(tool.Name))
                 .Select(tool => tool.Name)
                 .ToArray();
-            var toEnable = defaults.Allow
-                .Where(name => !denied.Contains(name) &&
-                    tools.All(tool => tool.Name != name || !tool.IsEnabled))
+            var toEnable = enabled
+                .Where(name => tools.Any(tool => tool.Name == name && !tool.IsEnabled))
                 .ToArray();
             if (toDisable.Length != 0)
             {
