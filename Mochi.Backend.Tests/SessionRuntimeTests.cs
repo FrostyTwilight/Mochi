@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Mochi.Client;
 using Mochi.Client.Sessions;
+using Mochi.Protocol.Agents;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
@@ -423,6 +424,40 @@ public sealed class SessionRuntimeTests
 
         Assert.Equal(1, factory.Created);
         await driver.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ForceStopSessionKillsAnActiveBackendEvenWithACommandInFlight()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.StreamDelay = TimeSpan.FromSeconds(10);
+        var factory = new CountingBackendFactory();
+        await using var provider = CreateProvider(
+            CreateProfile(workspace, model.BaseUrl), factory);
+        var runtime = provider.GetRequiredService<ISessionRuntime>();
+        var driver = await runtime.CreateSessionAsync(cancellationToken);
+        var runningStep = driver.SendAsync<AgentStepResult>(
+            "StepAgent", ["hello", "low", "4"], CancellationToken.None);
+        await ReadUntilAsync(driver.Events,
+            ev => ev.Kind == GlobalEvent.EventKind.MessageChunkAppended,
+            cancellationToken);
+
+        await runtime.ForceStopSessionAsync(driver.SessionId, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => runningStep);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => driver.SendAsync<BackendStatus>(
+                "GetBackendStatus", cancellationToken));
+        Assert.Equal(1, factory.Created);
+        await driver.DisposeAsync();
+
+        await using var reopened = await runtime.OpenSessionAsync(
+            driver.SessionId, cancellationToken);
+        Assert.Equal(2, factory.Created);
+        Assert.Equal(driver.SessionId, reopened.SessionId);
     }
 
     private static BackendProfile CreateProfile(TestWorkspace workspace,

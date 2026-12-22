@@ -213,6 +213,33 @@ namespace Mochi.Client.Sessions
             await DisposeStoppedEntryAsync(entry);
         }
 
+        public async Task ForceStopSessionAsync(string sessionId,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend? entry;
+            SessionDriver? driver = null;
+            lock (_stateLock)
+            {
+                if (_sessions.TryGetValue(sessionId, out entry))
+                {
+                    driver = RemoveEntryLocked(entry, stopping: true);
+                }
+                else
+                {
+                    entry = null;
+                }
+            }
+            if (entry is null)
+            {
+                await WaitForPendingCleanupsAsync(cancellationToken);
+                return;
+            }
+
+            entry.Controller.Kill();
+            driver?.Invalidate();
+            await DisposeStoppedEntryAsync(entry);
+        }
+
         public async Task<int> CleanupInactiveBackendsAsync(
             DateTimeOffset cutoff, CancellationToken cancellationToken)
         {

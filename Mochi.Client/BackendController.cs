@@ -112,6 +112,27 @@ namespace Mochi.Client
             return SendAsync<BackendStatus>("GetBackendStatus", cancellationToken);
         }
 
+        internal void Kill()
+        {
+            var process = _process;
+            if (process is null)
+            {
+                return;
+            }
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception exception)
+                when (exception is InvalidOperationException or ObjectDisposedException)
+            {
+                // The process exited or was already disposed concurrently.
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
             await _gate.WaitAsync();

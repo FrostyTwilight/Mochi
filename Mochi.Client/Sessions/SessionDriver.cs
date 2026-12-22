@@ -111,6 +111,15 @@ namespace Mochi.Client.Sessions
             return _runtime.StopSessionAsync(this, cancellationToken);
         }
 
+        /// <summary>
+        /// Stops the backend immediately, even while commands are in flight.
+        /// The driver is invalidated and cannot be used again.
+        /// </summary>
+        public Task ForceStopBackendAsync(CancellationToken cancellationToken = default)
+        {
+            return _runtime.ForceStopSessionAsync(SessionId, cancellationToken);
+        }
+
         internal void Publish(GlobalEvent ev)
         {
             TouchBackend();

@@ -90,6 +90,14 @@ driver 的 `SendAsync` 与 `BackendController.SendAsync` 参数一致；它的
 同一 Session 或其它 Session 后来获得的 driver。释放 `ISessionRuntime` 会停止所有
 Backend。
 
+`ISessionRuntime.ForceStopSessionAsync` 是不等待正常收尾的强制停止方式：即使
+Session 仍有 driver、driver 还有命令在途，也会立即终止对应 Backend 的进程树，
+使 driver 失效并结束其事件流，然后移除绑定。正在等待响应的 `SendAsync` 会失败，
+不会继续等待 Backend 正常退出；之后的 `OpenSessionAsync` 会启动新的 Backend。
+没有绑定的 Session 调用它不会有副作用。这个方法只用于取消或故障回收；
+`StopSessionAsync` 和 `SessionDriver.ForceStopBackendAsync` 的普通/强制关系仍按
+上述生命周期规则处理。
+
 Backend 退出会使 driver 失效、结束它的事件流并移除绑定，之后不能再用该 driver
 发送命令。driver 正在执行的发送完成并被等待后，释放才会真正归还驱动权；因此
 Backend 不会在仍有命令在途时被复用。`SendAsync` 的取消令牌沿用

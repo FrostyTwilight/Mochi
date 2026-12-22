@@ -159,10 +159,11 @@ namespace Mochi.Client.Agents
             using var pumpStop =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var pump = PumpEventsAsync(pumpStop.Token);
+            var send = driver.SendAsync<AgentStepResult>(
+                "StepAgent", args, CancellationToken.None);
             try
             {
-                var result = await driver.SendAsync<AgentStepResult>(
-                    "StepAgent", args, cancellationToken);
+                var result = await send.WaitAsync(cancellationToken);
                 pumpStop.Cancel();
                 try
                 {
@@ -174,6 +175,34 @@ namespace Mochi.Client.Agents
                 }
                 await DrainBackendEventsAsync(driver.SessionId, cancellationToken);
                 return result;
+            }
+            catch (OperationCanceledException)
+                when (cancellationToken.IsCancellationRequested)
+            {
+                pumpStop.Cancel();
+                try
+                {
+                    await driver.ForceStopBackendAsync(CancellationToken.None);
+                }
+                catch (Exception)
+                {
+                    // The run is already cancelled; preserve that outcome.
+                }
+                try
+                {
+                    await send;
+                }
+                catch (Exception)
+                {
+                }
+                try
+                {
+                    await pump;
+                }
+                catch (Exception)
+                {
+                }
+                throw;
             }
             catch
             {

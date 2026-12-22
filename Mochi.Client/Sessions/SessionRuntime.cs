@@ -127,6 +127,24 @@ namespace Mochi.Client.Sessions
                 sessionId, timeout, cancellationToken);
         }
 
+        public async Task ForceStopSessionAsync(string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            var normalizedSessionId =
+                SessionIdentity.NormalizeSessionId(sessionId);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                await _pool.ForceStopSessionAsync(
+                    normalizedSessionId, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         private async Task<bool> StopSessionCoreAsync(string sessionId,
             TimeSpan waitTimeout, CancellationToken cancellationToken)
         {

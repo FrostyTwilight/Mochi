@@ -11,8 +11,9 @@ Agent loop 的步进状态和默认工具处理名单位于 Backend 的 Session 
 Session 的 `SessionDriver`，同一 Session 的第二个运行会等待前一个 driver 释放。
 `RunId` 只在 Client 的 Agent 层生成并随 `AgentEvent`、`AgentRunResult` 传递，
 不进入协议。同一个 driver 同时只允许一个运行。
-- **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会停止正在
-执行的 Backend 命令，并由 driver 调用 `StopBackendAsync` 停止该 Backend。已执行的
+- **取消会硬停 Backend。** 传入 `RunAsync` 的取消令牌控制整次运行。取消会通过
+  `SessionDriver.ForceStopBackendAsync` 立即终止 Backend 进程，不等待在途的
+  `StepAgent` 命令正常结束。已执行的
 工具副作用不保证回滚，未处理的工具调用留在会话中；下一次运行开始时会先通过
 `CancelToolcalls` 把它们标记为取消。下次运行使用新启动的 Backend，从持久化数据
 继续原 Session。
