@@ -3,6 +3,7 @@ using Mochi.Client;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Sessions;
 using System.Text.Json;
 
 namespace Mochi.Cli
@@ -253,6 +254,9 @@ namespace Mochi.Cli
                     _sessionId = Guid.Parse(argument).ToString("N");
                     Console.WriteLine($"session: {_sessionId}");
                     return true;
+                case ":sessions":
+                    await ListSessionsAsync(argument);
+                    return true;
                 case ":restart":
                     if (_sessionId is null)
                     {
@@ -318,13 +322,7 @@ namespace Mochi.Cli
 
         private async Task ListToolsAsync()
         {
-            await using var controller = new BackendController(
-                new BackendControllerOptions
-                {
-                    BackendExecutablePath = _backendProfile.BackendExecutablePath,
-                    WorkingDirectory = _backendProfile.WorkingDirectory,
-                    SnapshotPath = _backendProfile.SnapshotPath
-                });
+            await using var controller = CreateController();
             await controller.StartAsync();
             var tools = await controller.SendAsync<ToolStatus[]>("GetTools");
             if (tools.Length == 0)
@@ -339,6 +337,61 @@ namespace Mochi.Cli
                     : "disabled";
                 Console.WriteLine($"{tool.Name} ({state}): {tool.Description}");
             }
+        }
+
+        private async Task ListSessionsAsync(string? query)
+        {
+            await using var controller = CreateController();
+            await controller.StartAsync();
+            var sessions = query is null
+                ? await controller.SendAsync<SessionMetadata[]>("QuerySessions")
+                : await controller.SendAsync<SessionMetadata[]>(
+                    "QuerySessions", [query]);
+            if (sessions.Length == 0)
+            {
+                Console.WriteLine(query is null
+                    ? "No sessions found."
+                    : $"No sessions found matching '{query}'.");
+                return;
+            }
+
+            foreach (var session in sessions)
+            {
+                var title = session.SummaryName.Length == 0
+                    ? "(untitled)"
+                    : session.SummaryName;
+                var workspace = session.Workspace.Length == 0
+                    ? "(no workspace)"
+                    : session.Workspace;
+                var createdAt = DateTimeOffset
+                    .FromUnixTimeMilliseconds(session.CreatedAt)
+                    .ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm");
+                var markers = new List<string>();
+                if (session.SessionId == _sessionId)
+                {
+                    markers.Add("current");
+                }
+                if (session.IsInvalid)
+                {
+                    markers.Add("invalid");
+                }
+                var suffix = markers.Count == 0
+                    ? ""
+                    : $" [{string.Join(", ", markers)}]";
+                Console.WriteLine(
+                    $"{session.SessionId}  {createdAt}  {title}  {workspace}{suffix}");
+            }
+        }
+
+        private BackendController CreateController()
+        {
+            return new BackendController(new BackendControllerOptions
+            {
+                BackendExecutablePath = _backendProfile.BackendExecutablePath,
+                WorkingDirectory = _backendProfile.WorkingDirectory,
+                SnapshotPath = _backendProfile.SnapshotPath
+            });
         }
 
         private void SetThinking(string? argument)
@@ -431,6 +484,7 @@ namespace Mochi.Cli
                 Built-in commands:
                   :new               Start a new session on the next prompt
                   :session [id]      Show or switch the current session id
+                  :sessions [name]   List sessions, optionally filtered by summary name
                   :restart           Stop the current session's backend
                   :enable <tools>    Enable tools for later prompts
                   :disable <tools>   Disable tools for later prompts

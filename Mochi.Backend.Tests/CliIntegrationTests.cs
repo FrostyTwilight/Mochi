@@ -1,5 +1,6 @@
 using Mochi.Client;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Sessions;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -108,6 +109,71 @@ public sealed class CliIntegrationTests
         Assert.Contains("read (disabled):", run.Stdout);
         Assert.Contains("write (disabled):", run.Stdout);
         Assert.Equal(0, model.RequestCount);
+    }
+
+    [Fact]
+    public async Task InteractiveCliListsAndFiltersSessionsWithoutOpeningThem()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        string firstId;
+        string secondId;
+        await using (var backend = BackendProcess.Start(workspace, model.BaseUrl))
+        {
+            firstId = (await backend.SendAsync("CreateSession"))
+                .GetProperty("result").GetString()!;
+            var metadata = (await backend.SendAsync("GetMetadata"))
+                .GetProperty("result").Deserialize<SessionMetadata>()!;
+            metadata.SummaryName = "Garden planning";
+            metadata.Workspace = @"C:\work\garden";
+            await backend.SendAsync("SetMetadata", JsonSerializer.Serialize(metadata));
+
+            secondId = (await backend.SendAsync("CreateSession"))
+                .GetProperty("result").GetString()!;
+            metadata = (await backend.SendAsync("GetMetadata"))
+                .GetProperty("result").Deserialize<SessionMetadata>()!;
+            metadata.SummaryName = "Cooking notes";
+            metadata.Workspace = @"C:\work\kitchen";
+            await backend.SendAsync("SetMetadata", JsonSerializer.Serialize(metadata));
+        }
+
+        var run = await RunCliAsync(workspace, snapshotPath,
+            ["--session", firstId],
+            ":sessions\n:sessions GARDEN\n:sessions missing\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(0, model.RequestCount);
+        Assert.Contains("Garden planning", run.Stdout);
+        Assert.Contains(@"C:\work\garden", run.Stdout);
+        Assert.Contains("Cooking notes", run.Stdout);
+        Assert.Contains("[current]", run.Stdout);
+        Assert.Equal(2, CountOccurrences(run.Stdout, firstId));
+        Assert.Equal(1, CountOccurrences(run.Stdout, secondId));
+        Assert.Contains("No sessions found matching 'missing'.", run.Stdout);
+    }
+
+    [Fact]
+    public async Task InteractiveCliReportsWhenThereAreNoSessions()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            ":sessions\n:session\n:quit\n", cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(0, model.RequestCount);
+        Assert.Contains("No sessions found.", run.Stdout);
+        Assert.Contains("(none)", run.Stdout);
+        Assert.DoesNotContain("session:", run.Stderr);
     }
 
     [Fact]
