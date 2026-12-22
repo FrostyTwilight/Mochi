@@ -9,6 +9,16 @@ namespace Mochi.Backend.Services.Tools
 
     internal sealed class ToolRegistry
     {
+        // DeepSeek executes these server-side. They share activation and discovery
+        // with local tools, but are declared by type instead of as functions.
+        private static readonly ServerTool[] ServerTools =
+        [
+            new("deepseek_web_search",
+                "Lets DeepSeek search the web using its server-side web search tool."),
+            new("deepseek_read_url",
+                "Lets DeepSeek read links in the last user message using its server-side URL reader.")
+        ];
+
         private readonly Dictionary<string, (ITool Tool, ToolDefinition Definition)> _builtins = [];
         private readonly ToolCatalog _catalog;
         private readonly ToolActivation _activation;
@@ -29,7 +39,8 @@ namespace Mochi.Backend.Services.Tools
                     throw new InvalidOperationException(
                         "A tool must have a non-empty name.");
                 }
-                if (!_builtins.TryAdd(definition.Name, (tool, definition)))
+                if (ServerTools.Any(serverTool => serverTool.Name == definition.Name) ||
+                    !_builtins.TryAdd(definition.Name, (tool, definition)))
                 {
                     throw new InvalidOperationException(
                         $"Tool '{definition.Name}' was registered more than once.");
@@ -49,6 +60,11 @@ namespace Mochi.Backend.Services.Tools
                 .SingleOrDefault(item => item.Definition.Name == name);
             if (tool is null)
             {
+                if (ServerTools.Any(serverTool => serverTool.Name == name))
+                {
+                    throw new InvalidOperationException(
+                        $"Tool '{name}' is a server-side tool and cannot be run locally.");
+                }
                 throw new InvalidOperationException(
                     $"Tool '{name}' is not registered.");
             }
@@ -64,7 +80,7 @@ namespace Mochi.Backend.Services.Tools
                 .Concat(configured.Select(item => item.Definition))
                 .Where(definition => _activation.IsEnabled(definition.Name))
                 .OrderBy(definition => definition.Name, StringComparer.Ordinal);
-            return [.. definitions.Select(definition => new ChatTool
+            var functionTools = definitions.Select(definition => new ChatTool
             {
                 Type = "function",
                 Function = new()
@@ -73,7 +89,14 @@ namespace Mochi.Backend.Services.Tools
                     Description = definition.Description,
                     Parameters = definition.Parameters.DeepClone()
                 }
-            })];
+            });
+            var serverTools = ServerTools
+                .Where(tool => _activation.IsEnabled(tool.Name))
+                .Select(tool => new ChatTool { Type = tool.Name });
+            return [.. functionTools
+                .Concat(serverTools)
+                .OrderBy(tool => tool.Type == "function" ? tool.Function!.Name : tool.Type,
+                    StringComparer.Ordinal)];
         }
 
         public string[] SetEnabled(string[] names, bool enabled)
@@ -123,9 +146,8 @@ namespace Mochi.Backend.Services.Tools
                 .Select(item => (item.Definition, State: ""));
             var configured = GetConfiguredTools()
                 .Select(item => (item.Definition, item.Config.State));
-            return [.. builtins
+            var functionTools = builtins
                 .Concat(configured)
-                .OrderBy(item => item.Definition.Name, StringComparer.Ordinal)
                 .Select(item => new ToolStatus
                 {
                     Name = item.Definition.Name,
@@ -136,13 +158,25 @@ namespace Mochi.Backend.Services.Tools
                     Write = item.Definition.Write,
                     Danger = item.Definition.Danger,
                     Shell = item.Definition.Shell
-                })];
+                });
+            var serverTools = ServerTools.Select(tool => new ToolStatus
+            {
+                Name = tool.Name,
+                Description = tool.Description,
+                IsEnabled = _activation.IsEnabled(tool.Name),
+                State = "",
+                Read = true
+            });
+            return [.. functionTools
+                .Concat(serverTools)
+                .OrderBy(tool => tool.Name, StringComparer.Ordinal)];
         }
 
         private string[] GetAllNames()
         {
             return [.. _builtins.Keys
                 .Concat(GetConfiguredTools().Select(item => item.Definition.Name))
+                .Concat(ServerTools.Select(tool => tool.Name))
                 .OrderBy(name => name, StringComparer.Ordinal)];
         }
 
@@ -160,6 +194,7 @@ namespace Mochi.Backend.Services.Tools
             var tools = _catalog.Snapshot();
             var names = new HashSet<string>(
                 _builtins.Keys, StringComparer.Ordinal);
+            names.UnionWith(ServerTools.Select(tool => tool.Name));
             foreach (var tool in tools)
             {
                 if (!names.Add(tool.Definition.Name))
@@ -170,5 +205,7 @@ namespace Mochi.Backend.Services.Tools
             }
             return tools;
         }
+
+        private sealed record ServerTool(string Name, string Description);
     }
 }

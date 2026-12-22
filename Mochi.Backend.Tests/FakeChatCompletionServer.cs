@@ -23,6 +23,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private string? _nextToolCallArguments;
     private (string ToolCallId, string FunctionName, string Arguments)[]?
         _nextToolCalls;
+    private string? _nextServerToolCallsJson;
+    private string? _nextAnnotationsJson;
 
     private FakeChatCompletionServer(WebApplication app, string title)
     {
@@ -63,6 +65,13 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         params (string ToolCallId, string FunctionName, string Arguments)[] calls)
     {
         Volatile.Write(ref _nextToolCalls, calls);
+    }
+
+    public void ReturnServerToolsOnce(string serverToolCallsJson,
+        string annotationsJson)
+    {
+        Volatile.Write(ref _nextServerToolCallsJson, serverToolCallsJson);
+        Volatile.Write(ref _nextAnnotationsJson, annotationsJson);
     }
 
     public static async Task<FakeChatCompletionServer> StartAsync(string title)
@@ -113,6 +122,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         var toolCalls = multipleToolCalls ?? (toolCallId is null
             ? null
             : [(toolCallId, toolCallName!, toolCallArguments!)]);
+        var serverToolCallsJson = streamRequested
+            ? Interlocked.Exchange(ref _nextServerToolCallsJson, null)
+            : null;
+        var annotationsJson = streamRequested
+            ? Interlocked.Exchange(ref _nextAnnotationsJson, null)
+            : null;
 
         if (Interlocked.Exchange(ref _failNextRequest, 0) != 0)
         {
@@ -137,7 +152,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         if (streamRequested && StreamDelay > TimeSpan.Zero)
         {
             var (contentChunk, finalChunk) =
-                BuildStreamingChunks(titleRequested, toolCalls);
+                BuildStreamingChunks(titleRequested, toolCalls,
+                    serverToolCallsJson, annotationsJson);
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync(
                 $"data: {contentChunk}\n\n", context.RequestAborted);
@@ -166,7 +182,8 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
             ? "text/event-stream"
             : "application/json";
         await context.Response.WriteAsync(streamRequested
-            ? BuildStreamingResponse(titleRequested, toolCalls)
+            ? BuildStreamingResponse(titleRequested, toolCalls,
+                serverToolCallsJson, annotationsJson)
             : BuildResponse(titleRequested), context.RequestAborted);
     }
 
@@ -202,17 +219,20 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     }
 
     private string BuildStreamingResponse(bool titleRequested,
-        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls)
+        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls,
+        string? serverToolCallsJson, string? annotationsJson)
     {
         var (contentChunk, finalChunk) =
-            BuildStreamingChunks(titleRequested, toolCalls);
+            BuildStreamingChunks(titleRequested, toolCalls,
+                serverToolCallsJson, annotationsJson);
         return $"data: {contentChunk}\n\ndata: {finalChunk}\n\n" +
             $"data: {BuildUsageChunk()}\n\ndata: [DONE]\n\n";
     }
 
     private (string ContentChunk, string FinalChunk) BuildStreamingChunks(
         bool titleRequested,
-        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls)
+        (string ToolCallId, string FunctionName, string Arguments)[]? toolCalls,
+        string? serverToolCallsJson, string? annotationsJson)
     {
         var hasToolCalls = toolCalls is { Length: > 0 };
         var delta = new Dictionary<string, object?>
@@ -267,6 +287,16 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         else if (!hasToolCalls)
         {
             finalDelta["content"] = "";
+        }
+        if (serverToolCallsJson is not null)
+        {
+            finalDelta["server_tool_calls"] =
+                JsonSerializer.Deserialize<JsonElement>(serverToolCallsJson);
+        }
+        if (annotationsJson is not null)
+        {
+            finalDelta["annotations"] =
+                JsonSerializer.Deserialize<JsonElement>(annotationsJson);
         }
         var finalChunk = JsonSerializer.Serialize(new Dictionary<string, object?>
         {

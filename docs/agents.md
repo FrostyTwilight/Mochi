@@ -132,6 +132,8 @@ Backend 的 `GlobalEventService` 支持进程内订阅；Agent loop 用它等待
 
 名单要求工具已注册且不重复；同时出现在两个名单中的工具按 `Deny` 处理。设置
 `Allow` 时会启用其中未被拒绝的工具，开始新运行时也会再次确保这些工具已启用。
+名单也可以包含 `deepseek_web_search` 和 `deepseek_read_url` 服务端工具；它们启用后
+随模型请求声明，由 DeepSeek 在模型帧内自动调用，不会产生待处理的 `Toolcall`。
 
 ## Client 驱动
 

@@ -48,16 +48,18 @@ public sealed class ToolCatalogTests : IDisposable
         var initialStatuses = registry.GetTools();
         Assert.Equal(
             [
-                "echo", "edit", "fixture_second", "fixture_state_echo",
-                "fixture_wait", "grep", "listdir", "read", "write"
+                "deepseek_read_url", "deepseek_web_search", "echo", "edit",
+                "fixture_second", "fixture_state_echo", "fixture_wait", "grep",
+                "listdir", "read", "write"
             ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
-        Assert.Equal("", initialStatuses[0].State);
-        Assert.Equal("", initialStatuses[1].State);
-        Assert.Equal("custom: \"state\"", initialStatuses[2].State);
-        Assert.Equal("custom: \"state\"", initialStatuses[3].State);
-        Assert.Equal("custom: \"state\"", initialStatuses[4].State);
+        var states = initialStatuses.ToDictionary(tool => tool.Name, tool => tool.State);
+        Assert.Equal("", states["echo"]);
+        Assert.Equal("", states["edit"]);
+        Assert.Equal("custom: \"state\"", states["fixture_second"]);
+        Assert.Equal("custom: \"state\"", states["fixture_state_echo"]);
+        Assert.Equal("custom: \"state\"", states["fixture_wait"]);
         registry.SetEnabled(
             ["echo", "fixture_second", "fixture_state_echo"], true);
         Assert.Single(ReadSnapshotTools());
@@ -167,24 +169,28 @@ public sealed class ToolCatalogTests : IDisposable
         var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
         Assert.Equal(
             [
-                "echo", "edit", "fixture_second", "fixture_state_echo",
-                "fixture_wait", "grep", "listdir", "read", "write"
+                "deepseek_read_url", "deepseek_web_search", "echo", "edit",
+                "fixture_second", "fixture_state_echo", "fixture_wait", "grep",
+                "listdir", "read", "write"
             ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
-        Assert.True(toolStatuses[0].GetProperty("IsEnabled").GetBoolean());
-        Assert.False(toolStatuses[1].GetProperty("IsEnabled").GetBoolean());
-        Assert.False(toolStatuses[2].GetProperty("IsEnabled").GetBoolean());
-        Assert.True(toolStatuses[3].GetProperty("IsEnabled").GetBoolean());
-        Assert.All(toolStatuses[4..],
-            tool => Assert.False(tool.GetProperty("IsEnabled").GetBoolean()));
-        Assert.Equal("", toolStatuses[0].GetProperty("State").GetString());
-        Assert.Equal("", toolStatuses[1].GetProperty("State").GetString());
+        var statuses = toolStatuses.ToDictionary(
+            tool => tool.GetProperty("Name").GetString()!, tool => tool);
+        Assert.True(statuses["echo"].GetProperty("IsEnabled").GetBoolean());
+        Assert.False(statuses["edit"].GetProperty("IsEnabled").GetBoolean());
+        Assert.False(statuses["fixture_second"].GetProperty("IsEnabled").GetBoolean());
+        Assert.True(statuses["fixture_state_echo"].GetProperty("IsEnabled").GetBoolean());
+        Assert.All(
+            statuses.Where(pair => pair.Key is not ("echo" or "fixture_state_echo")),
+            pair => Assert.False(pair.Value.GetProperty("IsEnabled").GetBoolean()));
+        Assert.Equal("", statuses["echo"].GetProperty("State").GetString());
+        Assert.Equal("", statuses["edit"].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
-            toolStatuses[2].GetProperty("State").GetString());
+            statuses["fixture_second"].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
-            toolStatuses[3].GetProperty("State").GetString());
+            statuses["fixture_state_echo"].GetProperty("State").GetString());
         Assert.Equal("from-snapshot",
-            toolStatuses[4].GetProperty("State").GetString());
+            statuses["fixture_wait"].GetProperty("State").GetString());
 
         await backend.SendAsync("UserAsk", "hello");
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);

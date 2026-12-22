@@ -169,7 +169,23 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | `read` | `{"path": string}` | 文件的 UTF-8 文本 |
 | `listdir` | `{"path": string}` | 目录的直接子项，每行一个并按名称排序；目录名以 `/` 结尾 |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
+| `deepseek_read_url` | 无 | 不产生本地结果；由 DeepSeek 服务端阅读最后一条用户消息中的链接 |
+| `deepseek_web_search` | 无 | 不产生本地结果；由 DeepSeek 服务端执行联网搜索 |
 | `write` | `{"path": string, "content": string}` | 创建或覆盖文件并写入完整内容，返回 `Wrote '<path>'.` |
+
+`deepseek_web_search` 和 `deepseek_read_url` 是 DeepSeek 的服务端工具，不是本地
+function。它们没有本地参数 schema，也不由 `ToolExecutor` 执行。启用后，
+`ChatFrameService` 在聊天补全请求的 `tools` 中分别加入
+`{"type":"deepseek_web_search"}` 和 `{"type":"deepseek_read_url"}`。是否搜索或
+阅读链接由模型决定，搜索、深度思考搜索和网页抓取都在服务端完成。返回的
+`server_tool_calls` 和 `annotations` 随助手消息保存到历史，并在后续请求原样回传。
+这两个名称不能通过 `RunToolcall` 本地执行；插件式 function 工具与服务端工具不能
+重名。
+
+服务端工具与普通工具共用启用状态，可以使用 `EnableTool`、`DisableTool`、Agent
+默认工具名单和 `IToolPolicy` 选择。它们没有 `allowed_domains` 等配置项，也不能
+通过 `tool_choice` 强制调用。服务端工具使用 Backend 配置中的 API Key 和 Base URL，
+模型需支持 DeepSeek 的服务端联网工具（`deepseek-flash` 支持）。
 
 `read`、`edit`、`write`、`listdir`、`grep` 的路径相对于当前 Session 的
 `Workspace`，不能是绝对路径或指向工作区外。`Workspace` 必须是已存在的绝对路径。

@@ -95,20 +95,59 @@ public sealed class ToolSystemTests : IDisposable
         var tools = (ToolStatus[])(await new GetToolsCommand(registry).Execute(
             TextWriter.Null, cancellationToken))!;
 
-        Assert.Equal(["first", "second"], tools.Select(tool => tool.Name));
-        Assert.Equal(["First tool", "Second tool"],
-            tools.Select(tool => tool.Description));
-        Assert.False(tools[0].IsEnabled);
-        Assert.True(tools[1].IsEnabled);
+        Assert.Equal(
+            ["deepseek_read_url", "deepseek_web_search", "first", "second"],
+            tools.Select(tool => tool.Name));
+        var first = Assert.Single(tools, tool => tool.Name == "first");
+        var second = Assert.Single(tools, tool => tool.Name == "second");
+        Assert.Equal("First tool", first.Description);
+        Assert.Equal("Second tool", second.Description);
+        Assert.False(first.IsEnabled);
+        Assert.True(second.IsEnabled);
         Assert.All(tools, tool => Assert.Equal("", tool.State));
-        Assert.True(tools[0].Read);
-        Assert.False(tools[0].Write);
-        Assert.False(tools[0].Danger);
-        Assert.False(tools[0].Shell);
-        Assert.False(tools[1].Read);
-        Assert.True(tools[1].Write);
-        Assert.True(tools[1].Danger);
-        Assert.True(tools[1].Shell);
+        Assert.True(first.Read);
+        Assert.False(first.Write);
+        Assert.False(first.Danger);
+        Assert.False(first.Shell);
+        Assert.False(second.Read);
+        Assert.True(second.Write);
+        Assert.True(second.Danger);
+        Assert.True(second.Shell);
+        Assert.All(tools[..2], tool =>
+        {
+            Assert.False(tool.IsEnabled);
+            Assert.True(tool.Read);
+            Assert.False(tool.Write);
+            Assert.False(tool.Danger);
+            Assert.False(tool.Shell);
+        });
+    }
+
+    [Fact]
+    public void EnabledServerToolsUseDeepSeekToolTypesAndCannotRunLocally()
+    {
+        var registry = CreateRegistry(new StubTool("first"));
+        registry.SetEnabled(["first", "deepseek_read_url", "deepseek_web_search"], true);
+
+        var chatTools = registry.CreateChatTools();
+
+        Assert.Collection(chatTools,
+            tool =>
+            {
+                Assert.Equal("deepseek_read_url", tool.Type);
+            },
+            tool =>
+            {
+                Assert.Equal("deepseek_web_search", tool.Type);
+            },
+            tool =>
+            {
+                Assert.Equal("function", tool.Type);
+                Assert.Equal("first", tool.Function!.Name);
+            });
+        var error = Assert.Throws<InvalidOperationException>(
+            () => registry.Get("deepseek_web_search"));
+        Assert.Contains("server-side", error.Message);
     }
 
     [Fact]
