@@ -110,6 +110,27 @@ public sealed class CliIntegrationTests
         Assert.Equal(0, model.RequestCount);
     }
 
+    [Fact]
+    public async Task InteractiveCliCanAdjustThinkingLevel()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            ":thinking high\nfirst\n:thinking\n:thinking max\nsecond\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Contains("\"reasoning_effort\":\"high\"", model.RequestBodies[0]);
+        Assert.Contains("\"reasoning_effort\":\"max\"", model.RequestBodies[1]);
+        Assert.Contains("thinking: high", run.Stdout);
+        Assert.Contains("thinking: max", run.Stdout);
+    }
+
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,
         string snapshotPath, string baseUrl, CancellationToken cancellationToken)
     {

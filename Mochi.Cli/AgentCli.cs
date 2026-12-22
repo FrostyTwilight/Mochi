@@ -14,6 +14,7 @@ namespace Mochi.Cli
         private readonly ISessionRuntime _runtime;
         private readonly BackendProfile _backendProfile;
         private readonly HashSet<string> _allowedTools;
+        private string _thinking;
         private string? _sessionId;
         private CancellationTokenSource? _activeRun;
 
@@ -25,6 +26,7 @@ namespace Mochi.Cli
             _runtime = runtime;
             _backendProfile = backendProfile;
             _allowedTools = new(options.Tools, StringComparer.Ordinal);
+            _thinking = options.Thinking;
             _sessionId = options.SessionId;
         }
 
@@ -108,7 +110,7 @@ namespace Mochi.Cli
                     Profile = new AgentProfile
                     {
                         AllowedTools = [.. _allowedTools],
-                        Thinking = _options.Thinking,
+                        Thinking = _thinking,
                         MaxSteps = _options.MaxSteps
                     },
                     ToolPolicy = RunAllowedToolsPolicy.Instance,
@@ -268,6 +270,9 @@ namespace Mochi.Cli
                 case ":tools":
                     await ListToolsAsync();
                     return true;
+                case ":thinking":
+                    SetThinking(argument);
+                    return true;
                 default:
                     Console.Error.WriteLine(
                         $"Unknown command '{command}'. Type :help.");
@@ -328,6 +333,24 @@ namespace Mochi.Cli
             }
         }
 
+        private void SetThinking(string? argument)
+        {
+            if (argument is null)
+            {
+                Console.WriteLine($"thinking: {_thinking}");
+                return;
+            }
+            var level = argument.ToLowerInvariant();
+            if (level is not ("low" or "high" or "max" or "none"))
+            {
+                throw new ArgumentException(
+                    $"Unknown thinking level '{argument}'. " +
+                    "Expected low, high, max, or none.");
+            }
+            _thinking = level;
+            Console.WriteLine($"thinking: {_thinking}");
+        }
+
         private static async Task<BackendConfig> ReadConfigAsync(string snapshotPath,
             CancellationToken cancellationToken)
         {
@@ -374,6 +397,7 @@ namespace Mochi.Cli
                   :enable <tools>    Enable tools for later prompts
                   :disable <tools>   Disable tools for later prompts
                   :tools             List available tools and their state
+                  :thinking [level]  Show or set low, high, max, or none
                   :help              Show this help
                   :quit              Exit the CLI
 

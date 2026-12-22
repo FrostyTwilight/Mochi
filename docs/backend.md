@@ -480,6 +480,8 @@ stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Ba
 - `:enable <tools>`：启用后续提示词的工具，可用逗号或空格分隔多个名称；
 - `:disable <tools>`：禁用后续提示词的工具；
 - `:tools`：列出当前配置中可用的工具及其 CLI 启用状态；
+- `:thinking [level]`：查看或设置后续提示词的 thinking 强度（`low`、`high`、`max`
+  或 `none`）；
 - `:help`：显示帮助；
 - `:quit` / `:exit`：退出。
 
