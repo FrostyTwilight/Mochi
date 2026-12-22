@@ -60,8 +60,26 @@ namespace Mochi.Client.Sessions
             }
         }
 
+        public SessionDriver BindUnboundDriver(PooledBackend entry,
+            SessionRuntime runtime)
+        {
+            lock (_stateLock)
+            {
+                if (entry.Removed)
+                {
+                    throw new InvalidOperationException(
+                        "The backend stopped before it could be opened.");
+                }
+
+                var driver = new SessionDriver(entry.Controller, runtime,
+                    entry.Touch, sessionId: null);
+                entry.Driver = driver;
+                return driver;
+            }
+        }
+
         public async Task<PooledBackend?> FindColdBackendAsync(string profileKey,
-            CancellationToken cancellationToken)
+            bool disallowHot, CancellationToken cancellationToken)
         {
             PooledBackend[] candidates;
             lock (_stateLock)
@@ -89,6 +107,14 @@ namespace Mochi.Client.Sessions
                 {
                     continue;
                 }
+                if (disallowHot)
+                {
+                    if (entry.HotProhibited)
+                    {
+                        return entry;
+                    }
+                    continue;
+                }
                 if (!entry.HotProhibited)
                 {
                     return entry;
@@ -98,37 +124,9 @@ namespace Mochi.Client.Sessions
             return prohibited;
         }
 
-        public async Task<bool> ShouldProhibitNewBackendAsync(string profileKey,
-            CancellationToken cancellationToken)
-        {
-            PooledBackend[] candidates;
-            lock (_stateLock)
-            {
-                candidates = [.. _backends.Where(entry => entry.ProfileKey == profileKey)];
-            }
-            foreach (var entry in candidates)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (entry.Driver is null || entry.Driver.IsIdle)
-                {
-                    await RefreshStatusAsync(entry, cancellationToken);
-                }
-            }
-
-            PooledBackend[] current;
-            lock (_stateLock)
-            {
-                current = [.. _backends.Where(entry => entry.ProfileKey == profileKey)];
-            }
-            var hasHotCapableCold = current.Any(entry =>
-                !entry.IsHot && !entry.HotProhibited);
-            var hasProhibitedCold = current.Any(entry =>
-                !entry.IsHot && entry.HotProhibited);
-            return hasHotCapableCold && !hasProhibitedCold;
-        }
-
         public async Task<PooledBackend> StartBackendAsync(BackendProfile profile,
-            string profileKey, bool prohibitHot, CancellationToken cancellationToken)
+            string profileKey, bool disallowHot,
+            CancellationToken cancellationToken)
         {
             await new BackendSnapshotService(profile.SnapshotPath)
                 .WriteAsync(profile.Config, cancellationToken);
@@ -136,7 +134,7 @@ namespace Mochi.Client.Sessions
             try
             {
                 await controller.StartAsync(cancellationToken);
-                if (prohibitHot &&
+                if (disallowHot &&
                     !await controller.SendAsync<bool>("ProhibitHot", cancellationToken))
                 {
                     throw new InvalidOperationException(
@@ -152,7 +150,7 @@ namespace Mochi.Client.Sessions
             var entry = new PooledBackend(
                 controller, profileKey, timeProvider)
             {
-                HotProhibited = prohibitHot
+                HotProhibited = disallowHot
             };
             entry.PumpTask = PumpAsync(entry);
             lock (_stateLock)
@@ -347,12 +345,8 @@ namespace Mochi.Client.Sessions
             PooledBackend? entry;
             lock (_stateLock)
             {
-                _sessions.TryGetValue(driver.SessionId, out entry);
-                if (entry is null || !ReferenceEquals(entry.Driver, driver))
-                {
-                    entry = null;
-                }
-                else
+                entry = FindEntryByDriverLocked(driver);
+                if (entry is not null)
                 {
                     RemoveEntryLocked(entry, stopping: true);
                 }
@@ -391,6 +385,30 @@ namespace Mochi.Client.Sessions
 
             entry.Controller.Kill();
             driver?.Invalidate();
+            await DisposeStoppedEntryAsync(entry);
+        }
+
+        public async Task ForceStopSessionAsync(SessionDriver driver,
+            CancellationToken cancellationToken)
+        {
+            PooledBackend? entry;
+            SessionDriver? current = null;
+            lock (_stateLock)
+            {
+                entry = FindEntryByDriverLocked(driver);
+                if (entry is not null)
+                {
+                    current = RemoveEntryLocked(entry, stopping: true);
+                }
+            }
+            if (entry is null)
+            {
+                await WaitForPendingCleanupsAsync(cancellationToken);
+                return;
+            }
+
+            entry.Controller.Kill();
+            current?.Invalidate();
             await DisposeStoppedEntryAsync(entry);
         }
 
@@ -433,8 +451,8 @@ namespace Mochi.Client.Sessions
         {
             lock (_stateLock)
             {
-                if (_sessions.TryGetValue(driver.SessionId, out var entry) &&
-                    ReferenceEquals(entry.Driver, driver))
+                var entry = FindEntryByDriverLocked(driver);
+                if (entry is not null)
                 {
                     entry.Driver = null;
                 }
@@ -515,9 +533,10 @@ namespace Mochi.Client.Sessions
                     entry.Touch();
                     lock (_stateLock)
                     {
-                        if (!entry.Removed && entry.SessionId == ev.SessionId)
+                        if (!entry.Removed && entry.Driver is { } driver &&
+                            driver.SessionId == ev.SessionId)
                         {
-                            entry.Driver?.Publish(ev);
+                            driver.Publish(ev);
                         }
                     }
                 }
@@ -538,6 +557,12 @@ namespace Mochi.Client.Sessions
                     await BackendEndedAsync(entry, failure);
                 }
             }
+        }
+
+        private PooledBackend? FindEntryByDriverLocked(SessionDriver driver)
+        {
+            return _backends.FirstOrDefault(
+                entry => ReferenceEquals(entry.Driver, driver));
         }
 
         private SessionDriver? RemoveEntryLocked(PooledBackend entry, bool stopping)

@@ -29,7 +29,7 @@ namespace Mochi.Client.Sessions
         private Task? _disposeTask;
 
         internal SessionDriver(BackendController controller, SessionRuntime runtime,
-            Action touchBackend, string sessionId)
+            Action touchBackend, string? sessionId)
         {
             _controller = controller;
             _runtime = runtime;
@@ -37,7 +37,10 @@ namespace Mochi.Client.Sessions
             SessionId = sessionId;
         }
 
-        public string SessionId { get; }
+        /// <summary>
+        /// Null for a backend driver leased by <see cref="SessionRuntime.OpenColdBackend"/>.
+        /// </summary>
+        public string? SessionId { get; }
 
         public ChannelReader<GlobalEvent> Events => _events.Reader;
 
@@ -50,6 +53,12 @@ namespace Mochi.Client.Sessions
         public async Task<T> SendAsync<T>(string command, string[] args,
             CancellationToken cancellationToken = default)
         {
+            if (command.Equals("ProhibitHot", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "ProhibitHot is controlled by SessionRuntime. " +
+                    "Use OpenColdBackend to obtain a disallow-hot backend.");
+            }
             lock (_gate)
             {
                 if (!_accepting)
@@ -117,7 +126,7 @@ namespace Mochi.Client.Sessions
         /// </summary>
         public Task ForceStopBackendAsync(CancellationToken cancellationToken = default)
         {
-            return _runtime.ForceStopSessionAsync(SessionId, cancellationToken);
+            return _runtime.ForceStopSessionAsync(this, cancellationToken);
         }
 
         internal void Publish(GlobalEvent ev)

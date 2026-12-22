@@ -59,6 +59,12 @@ namespace Mochi.Client.Agents
                     "BackendProfile cannot be used with a supplied driver.",
                     nameof(request));
             }
+            if (driver.SessionId is null)
+            {
+                throw new ArgumentException(
+                    "An agent run requires a session-bound driver.",
+                    nameof(driver));
+            }
             if (request.SessionId is not null &&
                 Guid.Parse(request.SessionId).ToString("N") != driver.SessionId)
             {
@@ -93,7 +99,7 @@ namespace Mochi.Client.Agents
             }
 
             var runId = Guid.NewGuid();
-            var sessionId = driver.SessionId;
+            var sessionId = driver.SessionId!;
             var events = new AgentEventReporter(request, runId, sessionId);
             var transport = new AgentStepTransport(driver, events);
             var step = 0;

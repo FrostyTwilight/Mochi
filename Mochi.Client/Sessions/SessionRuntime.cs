@@ -113,6 +113,34 @@ namespace Mochi.Client.Sessions
             return CreateSessionCoreAsync(profile, cancellationToken);
         }
 
+        public async Task<SessionDriver> OpenColdBackend(
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var targetProfile = _defaultProfile
+                    ?? throw new InvalidOperationException(
+                        "No default backend profile is configured.");
+                var profileKey = SessionIdentity.GetProfileKey(targetProfile);
+                await _pool.WaitForPendingCleanupsAsync(cancellationToken);
+                var entry = await _pool.FindColdBackendAsync(
+                    profileKey, disallowHot: true, cancellationToken);
+                if (entry is null)
+                {
+                    entry = await _pool.StartBackendAsync(
+                        targetProfile, profileKey, disallowHot: true,
+                        cancellationToken);
+                }
+                return _pool.BindUnboundDriver(entry, this);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
         public async Task StopSessionAsync(string sessionId,
             CancellationToken cancellationToken = default)
         {
@@ -209,6 +237,21 @@ namespace Mochi.Client.Sessions
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 await _pool.StopSessionAsync(driver, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        internal async Task ForceStopSessionAsync(SessionDriver driver,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                await _pool.ForceStopSessionAsync(driver, cancellationToken);
             }
             finally
             {
@@ -401,13 +444,12 @@ namespace Mochi.Client.Sessions
         {
             await _pool.WaitForPendingCleanupsAsync(cancellationToken);
             var entry = await _pool.FindColdBackendAsync(
-                profileKey, cancellationToken);
+                profileKey, disallowHot: false, cancellationToken);
             if (entry is null)
             {
-                var prohibitHot = await _pool.ShouldProhibitNewBackendAsync(
-                    profileKey, cancellationToken);
                 entry = await _pool.StartBackendAsync(
-                    targetProfile, profileKey, prohibitHot, cancellationToken);
+                    targetProfile, profileKey, disallowHot: false,
+                    cancellationToken);
             }
             else
             {
@@ -447,13 +489,12 @@ namespace Mochi.Client.Sessions
                 var profileKey = SessionIdentity.GetProfileKey(targetProfile);
                 await _pool.WaitForPendingCleanupsAsync(cancellationToken);
                 var entry = await _pool.FindColdBackendAsync(
-                    profileKey, cancellationToken);
+                    profileKey, disallowHot: false, cancellationToken);
                 if (entry is null)
                 {
-                    var prohibitHot = await _pool.ShouldProhibitNewBackendAsync(
-                        profileKey, cancellationToken);
                     entry = await _pool.StartBackendAsync(
-                        targetProfile, profileKey, prohibitHot, cancellationToken);
+                        targetProfile, profileKey, disallowHot: false,
+                        cancellationToken);
                 }
                 else
                 {
