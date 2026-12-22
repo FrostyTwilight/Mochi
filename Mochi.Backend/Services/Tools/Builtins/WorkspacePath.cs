@@ -52,5 +52,20 @@ namespace Mochi.Backend.Services.Tools.Builtins
             }
             return fullPath;
         }
+
+        public static string ResolveAny(string workspace, string path,
+            IFileSystem fileSystem)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new ArgumentException("A path is required.", nameof(path));
+            }
+            var fullPath = path;
+            if (!Path.IsPathRooted(path) && Path.IsPathFullyQualified(workspace))
+            {
+                fullPath = Path.Combine(workspace, path);
+            }
+            return fileSystem.ResolvePath(fullPath);
+        }
     }
 }

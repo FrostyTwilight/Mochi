@@ -5,14 +5,22 @@ using System.Text.RegularExpressions;
 
 namespace Mochi.Backend.Services.Tools.Builtins
 {
-    internal sealed class GrepTool : ToolBase<GrepTool.Arguments>
+    internal class GrepTool : ToolBase<GrepTool.Arguments>
     {
-        public sealed record Arguments(string Pattern, string Path);
+        private readonly bool _allowOutsideWorkspace;
 
-        public override ToolDefinition Definition { get; } = new(
-            "grep",
-            "Searches files in the session workspace with a .NET regular expression.",
-            JsonNode.Parse(
+        public GrepTool()
+            : this("grep",
+                "Searches files in the session workspace with a .NET regular expression.",
+                "A file or directory path relative to the session workspace.", false)
+        {
+        }
+
+        protected GrepTool(string name, string description,
+            string pathDescription, bool allowOutsideWorkspace)
+        {
+            _allowOutsideWorkspace = allowOutsideWorkspace;
+            var parameters = JsonNode.Parse(
                 """
                 {
                   "type": "object",
@@ -29,17 +37,34 @@ namespace Mochi.Backend.Services.Tools.Builtins
                   "required": ["pattern", "path"],
                   "additionalProperties": false
                 }
-                """)!.AsObject(),
-            Read: true);
+                """)!.AsObject();
+            parameters["properties"]!["path"]!["description"] = pathDescription;
+            Definition = new(name, description, parameters,
+                Read: true, Danger: allowOutsideWorkspace);
+        }
+
+        public sealed record Arguments(string Pattern, string Path);
+
+        public override ToolDefinition Definition { get; }
 
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
             var fileSystem = context.FileSystem;
-            var root = fileSystem.ResolvePath(
-                WorkspacePath.GetRoot(context.Workspace, fileSystem));
-            var target = fileSystem.ResolvePath(WorkspacePath.Resolve(
-                context.Workspace, arguments.Path, fileSystem));
+            string? root = null;
+            string target;
+            if (_allowOutsideWorkspace)
+            {
+                target = WorkspacePath.ResolveAny(
+                    context.Workspace, arguments.Path, fileSystem);
+            }
+            else
+            {
+                root = fileSystem.ResolvePath(
+                    WorkspacePath.GetRoot(context.Workspace, fileSystem));
+                target = fileSystem.ResolvePath(WorkspacePath.Resolve(
+                    context.Workspace, arguments.Path, fileSystem));
+            }
             var regex = new Regex(arguments.Pattern, RegexOptions.CultureInvariant);
 
             IEnumerable<string> files;
@@ -79,8 +104,9 @@ namespace Mochi.Backend.Services.Tools.Builtins
                     }
                     if (regex.IsMatch(line))
                     {
-                        var displayPath = Path.GetRelativePath(root, file)
-                            .Replace('\\', '/');
+                        var displayPath = root is null
+                            ? file.Replace('\\', '/')
+                            : Path.GetRelativePath(root, file).Replace('\\', '/');
                         fileMatches.Add($"{displayPath}:{lineNumber}: {line}");
                     }
                 }

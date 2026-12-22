@@ -5,15 +5,23 @@ using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Services.Tools.Builtins
 {
-    internal sealed class WriteTool : ToolBase<WriteTool.Arguments>
+    internal class WriteTool : ToolBase<WriteTool.Arguments>
     {
-        public sealed record Arguments(string Path, string Content);
+        private readonly bool _allowOutsideWorkspace;
 
-        public override ToolDefinition Definition { get; } = new(
-            "write",
-            "Writes UTF-8 text to a file in the session workspace, " +
-            "creating or overwriting it.",
-            JsonNode.Parse(
+        public WriteTool()
+            : this("write",
+                "Writes UTF-8 text to a file in the session workspace, " +
+                "creating or overwriting it.",
+                "A path relative to the session workspace.", false)
+        {
+        }
+
+        protected WriteTool(string name, string description,
+            string pathDescription, bool allowOutsideWorkspace)
+        {
+            _allowOutsideWorkspace = allowOutsideWorkspace;
+            var parameters = JsonNode.Parse(
                 """
                 {
                   "type": "object",
@@ -30,15 +38,25 @@ namespace Mochi.Backend.Services.Tools.Builtins
                   "required": ["path", "content"],
                   "additionalProperties": false
                 }
-                """)!.AsObject(),
-            Write: true);
+                """)!.AsObject();
+            parameters["properties"]!["path"]!["description"] = pathDescription;
+            Definition = new(name, description, parameters,
+                Write: true, Danger: allowOutsideWorkspace);
+        }
+
+        public sealed record Arguments(string Path, string Content);
+
+        public override ToolDefinition Definition { get; }
 
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(arguments.Content);
-            var path = WorkspacePath.Resolve(
-                context.Workspace, arguments.Path, context.FileSystem);
+            var path = _allowOutsideWorkspace
+                ? WorkspacePath.ResolveAny(
+                    context.Workspace, arguments.Path, context.FileSystem)
+                : WorkspacePath.Resolve(
+                    context.Workspace, arguments.Path, context.FileSystem);
             using (var stream = context.FileSystem.OpenWrite(path))
             using (var writer = new StreamWriter(
                 stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))

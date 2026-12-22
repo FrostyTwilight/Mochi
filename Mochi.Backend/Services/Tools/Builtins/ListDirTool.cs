@@ -4,14 +4,22 @@ using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Services.Tools.Builtins
 {
-    internal sealed class ListDirTool : ToolBase<ListDirTool.Arguments>
+    internal class ListDirTool : ToolBase<ListDirTool.Arguments>
     {
-        public sealed record Arguments(string Path);
+        private readonly bool _allowOutsideWorkspace;
 
-        public override ToolDefinition Definition { get; } = new(
-            "listdir",
-            "Lists the immediate entries of a directory in the session workspace.",
-            JsonNode.Parse(
+        public ListDirTool()
+            : this("listdir",
+                "Lists the immediate entries of a directory in the session workspace.",
+                "A directory path relative to the session workspace.", false)
+        {
+        }
+
+        protected ListDirTool(string name, string description,
+            string pathDescription, bool allowOutsideWorkspace)
+        {
+            _allowOutsideWorkspace = allowOutsideWorkspace;
+            var parameters = JsonNode.Parse(
                 """
                 {
                   "type": "object",
@@ -24,15 +32,25 @@ namespace Mochi.Backend.Services.Tools.Builtins
                   "required": ["path"],
                   "additionalProperties": false
                 }
-                """)!.AsObject(),
-            Read: true);
+                """)!.AsObject();
+            parameters["properties"]!["path"]!["description"] = pathDescription;
+            Definition = new(name, description, parameters,
+                Read: true, Danger: allowOutsideWorkspace);
+        }
+
+        public sealed record Arguments(string Path);
+
+        public override ToolDefinition Definition { get; }
 
         public override Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var path = WorkspacePath.Resolve(
-                context.Workspace, arguments.Path, context.FileSystem);
+            var path = _allowOutsideWorkspace
+                ? WorkspacePath.ResolveAny(
+                    context.Workspace, arguments.Path, context.FileSystem)
+                : WorkspacePath.Resolve(
+                    context.Workspace, arguments.Path, context.FileSystem);
             if (!context.FileSystem.DirectoryExists(path))
             {
                 throw new DirectoryNotFoundException(

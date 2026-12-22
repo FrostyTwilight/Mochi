@@ -4,14 +4,22 @@ using System.Text.Json.Nodes;
 
 namespace Mochi.Backend.Services.Tools.Builtins
 {
-    internal sealed class ReadTool : ToolBase<ReadTool.Arguments>
+    internal class ReadTool : ToolBase<ReadTool.Arguments>
     {
-        public sealed record Arguments(string Path);
+        private readonly bool _allowOutsideWorkspace;
 
-        public override ToolDefinition Definition { get; } = new(
-            "read",
-            "Reads a UTF-8 text file from the session workspace.",
-            JsonNode.Parse(
+        public ReadTool()
+            : this("read",
+                "Reads a UTF-8 text file from the session workspace.",
+                "A path relative to the session workspace.", false)
+        {
+        }
+
+        protected ReadTool(string name, string description,
+            string pathDescription, bool allowOutsideWorkspace)
+        {
+            _allowOutsideWorkspace = allowOutsideWorkspace;
+            var parameters = JsonNode.Parse(
                 """
                 {
                   "type": "object",
@@ -24,14 +32,24 @@ namespace Mochi.Backend.Services.Tools.Builtins
                   "required": ["path"],
                   "additionalProperties": false
                 }
-                """)!.AsObject(),
-            Read: true);
+                """)!.AsObject();
+            parameters["properties"]!["path"]!["description"] = pathDescription;
+            Definition = new(name, description, parameters,
+                Read: true, Danger: allowOutsideWorkspace);
+        }
+
+        public sealed record Arguments(string Path);
+
+        public override ToolDefinition Definition { get; }
 
         public override async Task<string> ExecuteAsync(Arguments arguments,
             ToolContext context, CancellationToken cancellationToken)
         {
-            var path = WorkspacePath.Resolve(
-                context.Workspace, arguments.Path, context.FileSystem);
+            var path = _allowOutsideWorkspace
+                ? WorkspacePath.ResolveAny(
+                    context.Workspace, arguments.Path, context.FileSystem)
+                : WorkspacePath.Resolve(
+                    context.Workspace, arguments.Path, context.FileSystem);
             if (!context.FileSystem.FileExists(path))
             {
                 throw new FileNotFoundException(

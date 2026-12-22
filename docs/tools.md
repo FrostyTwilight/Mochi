@@ -17,7 +17,8 @@
 - `Definition` 还包含 `Read`、`Write`、`Danger`、`Shell` 四个布尔属性，默认均为
   `false`，用于描述工具的能力和风险；它们不会自动限制工具权限。内置 `read`、
   `listdir`、`grep` 的 `Read` 为 `true`，`edit` 的 `Read` 和 `Write` 都为 `true`，
-  `write` 的 `Write` 为 `true`。
+  `write` 的 `Write` 为 `true`；对应的 `*_danger` 文件工具还将 `Danger` 设为
+  `true`，其余能力标记与普通版本相同。
 - `ExecuteAsync` 接收参数 `JsonElement`、`ToolContext` 和取消令牌，返回的字符串
   会成为对应 `ToolcallResult` 的 `Content`。
 - `ToolContext` 包含当前 Session 的 `SessionId`、`Workspace` 和配置项中的
@@ -168,15 +169,20 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | --- | --- | --- |
 | `echo` | `{"text": string}` | 原样返回 `text` |
 | `edit` | `{"path": string, "oldText": string, "newText": string}` | 替换文件中恰好出现一次的精确文本，返回 `Edited '<path>'.` |
+| `edit_danger` | 同 `edit` | 同 `edit`，但路径不限于 Session `Workspace` |
 | `read` | `{"path": string}` | 文件的 UTF-8 文本 |
+| `read_danger` | 同 `read` | 同 `read`，但路径不限于 Session `Workspace` |
 | `listdir` | `{"path": string}` | 目录的直接子项，每行一个并按名称排序；目录名以 `/` 结尾 |
+| `listdir_danger` | 同 `listdir` | 同 `listdir`，但路径不限于 Session `Workspace` |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
+| `grep_danger` | 同 `grep` | 同 `grep`，但路径不限于 Session `Workspace`；输出使用绝对路径 |
 | `deepseek_read_url` | 无 | 不产生本地结果；由 DeepSeek 服务端阅读最后一条用户消息中的链接 |
 | `deepseek_read_url_local` | `{"url": string}` | 调用 DeepSeek Fetch API，返回网页的 Markdown 正文 |
 | `deepseek_web_search` | 无 | 不产生本地结果；由 DeepSeek 服务端执行联网搜索 |
 | `deepseek_web_search_local` | `{"query": string}` | 调用 DeepSeek Search API，返回标题、链接、摘要和日期 |
 | `webfetch` | `{"url": string}` | 在本地直接发起 HTTP GET，返回原始响应体 |
 | `write` | `{"path": string, "content": string}` | 创建或覆盖文件并写入完整内容，返回 `Wrote '<path>'.` |
+| `write_danger` | 同 `write` | 同 `write`，但路径不限于 Session `Workspace` |
 
 `deepseek_web_search` 和 `deepseek_read_url` 是 DeepSeek 的服务端工具，不是本地
 function。它们没有本地参数 schema，也不由 `ToolExecutor` 执行。启用后，
@@ -221,6 +227,18 @@ Search 和 Fetch API 按成功请求单独计费，不计入服务端联网工�
 
 `write` 用 `content` 覆盖整个文件，文件不存在时创建，父目录必须已存在。内容以
 不带 BOM 的 UTF-8 写入，写入后不添加换行。
+
+`read_danger`、`write_danger`、`edit_danger`、`listdir_danger` 和 `grep_danger`
+分别提供与 `read`、`write`、`edit`、`listdir`、`grep` 相同的操作，但不再要求路径
+位于 Session `Workspace` 内。它们的 `Definition.Danger` 为 `true`，其余
+`Read`、`Write` 能力标记与对应普通工具相同。绝对路径直接使用；相对路径在
+`Workspace` 为绝对路径时相对于 `Workspace`，否则相对于 Backend 进程的当前目录。
+使用这些工具不要求 Session 设置了 `Workspace`，也不要求该目录存在。
+
+危险文件工具不会绕过 `FileSystem` 的读写访问规则。通过 `ToolExecutor` 调用时，
+`context.FileSystem` 仍是按 `filesystem` 配置包装的访问控制文件系统，白名单、
+黑名单、符号链接解析和目录过滤规则保持不变。`grep_danger` 的每个匹配使用绝对
+路径显示，其余输出格式与 `grep` 相同。`write_danger` 仍要求父目录已存在。
 
 `RunToolcall` 校验工具调用后把批次交给后台执行，并返回与工具调用 ID 一一对应的
 请求 ID 数组；结果通过带有对应 `RequestId` 的 `MessageAppended` 事件追加。后台按

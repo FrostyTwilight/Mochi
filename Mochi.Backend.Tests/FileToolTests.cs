@@ -1,6 +1,7 @@
 using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services.Tools;
 using Mochi.Backend.Services.Tools.Builtins;
+using Mochi.Protocol.Backend;
 using System.Text;
 
 namespace Mochi.Backend.Tests;
@@ -306,6 +307,128 @@ public sealed class FileToolTests : IDisposable
         await Assert.ThrowsAsync<DirectoryNotFoundException>(
             () => write.ExecuteAsync(
                 new("file.txt", "content"), missingWorkspace, cancellationToken));
+    }
+
+    [Fact]
+    public void DangerFileToolsAreMarkedDangerous()
+    {
+        var read = new ReadDangerTool().Definition;
+        var write = new WriteDangerTool().Definition;
+        var edit = new EditDangerTool().Definition;
+        var listdir = new ListDirDangerTool().Definition;
+        var grep = new GrepDangerTool().Definition;
+
+        Assert.Equal(
+            ["read_danger", "write_danger", "edit_danger",
+                "listdir_danger", "grep_danger"],
+            new[] { read, write, edit, listdir, grep }
+                .Select(definition => definition.Name));
+        Assert.All([read, write, edit, listdir, grep], definition =>
+        {
+            Assert.True(definition.Danger);
+            Assert.False(definition.Shell);
+        });
+        Assert.True(read.Read);
+        Assert.False(read.Write);
+        Assert.False(write.Read);
+        Assert.True(write.Write);
+        Assert.True(edit.Read);
+        Assert.True(edit.Write);
+        Assert.True(listdir.Read);
+        Assert.False(listdir.Write);
+        Assert.True(grep.Read);
+        Assert.False(grep.Write);
+    }
+
+    [Fact]
+    public async Task DangerFileToolsReadAndWriteOutsideTheWorkspace()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var outside = new TestWorkspace();
+        var outsideFile = Path.Combine(outside.Root, "outside.txt");
+        File.WriteAllText(outsideFile, "outside hello\nneedle\n");
+        var nestedDirectory = Path.Combine(outside.Root, "nested");
+        Directory.CreateDirectory(nestedDirectory);
+        var nestedFile = Path.Combine(nestedDirectory, "child.txt");
+        File.WriteAllText(nestedFile, "needle nested\n");
+
+        var context = Context;
+        var read = new ReadDangerTool();
+        var write = new WriteDangerTool();
+        var edit = new EditDangerTool();
+        var listdir = new ListDirDangerTool();
+        var grep = new GrepDangerTool();
+
+        Assert.Equal("outside hello\nneedle\n",
+            await read.ExecuteAsync(new(outsideFile), context, cancellationToken));
+        Assert.Equal(
+            $"nested/{Environment.NewLine}outside.txt",
+            await listdir.ExecuteAsync(
+                new(outside.Root), context, cancellationToken));
+        Assert.Equal(
+            $"{nestedFile.Replace('\\', '/')}:1: needle nested" +
+            Environment.NewLine +
+            $"{outsideFile.Replace('\\', '/')}:2: needle",
+            await grep.ExecuteAsync(
+                new("needle", outside.Root), context, cancellationToken));
+
+        Assert.Equal($"Edited '{outsideFile}'.",
+            await edit.ExecuteAsync(
+                new(outsideFile, "outside", "changed"),
+                context, cancellationToken));
+        Assert.Equal("changed hello\nneedle\n",
+            await read.ExecuteAsync(new(outsideFile), context, cancellationToken));
+
+        var createdFile = Path.Combine(outside.Root, "created.txt");
+        Assert.Equal($"Wrote '{createdFile}'.",
+            await write.ExecuteAsync(
+                new(createdFile, "created"), context, cancellationToken));
+        Assert.Equal("created", File.ReadAllText(createdFile));
+
+        WriteFile("inside.txt", "inside");
+        Assert.Equal("inside",
+            await read.ExecuteAsync(new("inside.txt"), context, cancellationToken));
+        Assert.Equal("changed hello\nneedle\n",
+            await read.ExecuteAsync(
+                new(Path.GetRelativePath(_workspace.Root, outsideFile)),
+                context, cancellationToken));
+
+        var noWorkspace = Context with { Workspace = "" };
+        Assert.Equal("changed hello\nneedle\n",
+            await read.ExecuteAsync(
+                new(outsideFile), noWorkspace, cancellationToken));
+        var standaloneFile = Path.Combine(outside.Root, "standalone.txt");
+        await write.ExecuteAsync(
+            new(standaloneFile, "standalone"), noWorkspace, cancellationToken);
+        Assert.Equal("standalone", File.ReadAllText(standaloneFile));
+    }
+
+    [Fact]
+    public async Task DangerFileToolsStillFollowFilesystemAccessRules()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var outside = new TestWorkspace();
+        var outsideFile = Path.Combine(outside.Root, "blocked.txt");
+        File.WriteAllText(outsideFile, "blocked");
+        var pattern = outsideFile.Replace('\\', '/');
+        var context = Context with
+        {
+            FileSystem = new AccessControlledFileSystem(
+                new PhysicalFileSystem(),
+                new FileSystemConfig
+                {
+                    Read = new() { Blacklist = [pattern] },
+                    Write = new() { Blacklist = [pattern] }
+                })
+        };
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => new ReadDangerTool().ExecuteAsync(
+                new(outsideFile), context, cancellationToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => new WriteDangerTool().ExecuteAsync(
+                new(outsideFile, "changed"), context, cancellationToken));
+        Assert.Equal("blocked", File.ReadAllText(outsideFile));
     }
 
     private void WriteFile(string relativePath, string content)
