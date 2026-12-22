@@ -71,6 +71,26 @@ public sealed class SessionManagerServiceTests : IDisposable
         await second.OpenSessionAsync(sessionId, cancellationToken);
     }
 
+    [Fact]
+    public async Task OpeningTheCurrentSessionAgainIsANoOpEvenWhenHot()
+    {
+        await using var provider = CreateProvider();
+        var manager = provider.GetRequiredService<SessionManagerService>();
+        var state = provider.GetRequiredService<BackendStateService>();
+        var events = provider.GetRequiredService<TestEventOutput>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var sessionId = await manager.CreateSessionAsync(cancellationToken);
+        Assert.True(events.TryDequeue(out var loaded));
+        Assert.Equal(GlobalEvent.EventKind.SessionLoaded, loaded.Kind);
+
+        state.MarkHot();
+
+        await manager.OpenSessionAsync(sessionId, cancellationToken);
+        Assert.False(events.TryDequeue(out _));
+        Assert.True(state.IsHot);
+        Assert.Equal(sessionId, manager.GetStatus().SessionId);
+    }
+
     public void Dispose()
     {
         _workspace.Dispose();

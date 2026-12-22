@@ -24,7 +24,7 @@ Client 负责分配和记录绑定；Backend 只认自己当前打开的那个 S
 
 ## Cold Backend 与 Hot Backend
 
-Backend 启动时是 **cold**，它是可以改作他用的干净工作进程。只要它运行过进行对话的操作，就成为 **hot**。冷热是 Backend 自己维护的进程状态：`CommandExecutorService` 在分发带 `Hot = true` 的命令属性时、执行命令之前把状态标为 hot；判定与命令是否成功无关，只与是否已经下发过这样的命令有关。`GetBackendStatus` 的 `IsHot` 暴露这个状态。
+Backend 启动时是 **cold**，它是可以改作他用的干净工作进程。只要它运行过进行对话的操作，就成为 **hot**。冷热是 Backend 自己维护的进程状态：`CommandExecutorService` 在分发带 `Hot = true` 的命令属性时、执行命令之前把状态标为 hot；判定与命令是否成功无关，只与是否已经下发过这样的命令有关。`GetBackendStatus` 的 `IsHot` 暴露这个状态。`ProhibitHot` 可以在 Backend 尚未 hot 时禁止以后把它标为 hot；该禁令只保存在当前 Backend 进程内。
 
 Hot 的判定范围包括启动、继续或控制对话，以及处理对话中工具调用的命令。当前命令表中的分类是：
 
@@ -38,7 +38,7 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
-| 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults` 等 | 保持原有冷热状态 |
+| 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus`、`GetAgentToolDefaults`、`ProhibitHot` 等 | 保持原有冷热状态 |
 
 `AddUserText`、`AddSystemText`、`AddAssistantText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
@@ -51,13 +51,13 @@ Backend 命令类型按目录和命名空间分层：`Mochi.Backend.Commands` �
 
 几个判定细节：
 
-- Backend 收到对话命令就立即把自己标为 hot，不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
+- Backend 收到对话命令就立即把自己标为 hot（已经用 `ProhibitHot` 禁止时除外），不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
 - `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。
 - `EnableTool`、`DisableTool` 只改变当前 Backend 进程内的工具可用性，不修改配置快照。这个状态会随 Backend 复用被带到另一个 Session，所以下发后同样按 hot 处理。
-- Hot 是 Backend 进程的属性，不会随着会话关闭、命令队列清空或错误恢复而消除。只有进程退出后，这个 Backend 才不复存在；重新启动的 Backend 从 cold 开始。
-- Hot Backend 的 `OpenSession` 会被 Backend 直接拒绝并抛出 `InvalidOperationException`，不会释放当前会话；`CreateSession` 同样被拒绝。Cold Backend 仍可通过 `OpenSession` 换绑会话。
+- Hot 是 Backend 进程的属性，不会随着会话关闭、命令队列清空或错误恢复而消除。只有进程退出后，这个 Backend 才不复存在；重新启动的 Backend 从 cold 开始。`ProhibitHot` 设置的禁令也不随会话切换或错误恢复而消除；已经 hot 的 Backend 调用它返回 false，仍保持 hot。
+- `OpenSession` 首先检查目标 Session 是否就是当前 Session。相同时是成功的空操作，不重新加载作用域、不改变冷热状态，也不发布 `SessionLoaded`；因此 hot Backend 对当前 Session 的 `OpenSession` 也会成功。目标 Session 不同时，hot Backend 仍会直接拒绝并抛出 `InvalidOperationException`，不会释放当前会话；`CreateSession` 同样被拒绝。Cold Backend 仍可通过 `OpenSession` 换绑会话。
 
 Cold 和 hot 与“是否正忙”不是一回事。Cold Backend 可以正在写入消息；hot Backend 也可以没有任何命令在途，甚至已经推送了 `ChatFrameFinished`。同理，是否绑定了 Session 也不决定冷热：cold Backend 可以已经打开一个尚未对话的会话，hot Backend 也可以没有会话绑定。
 
@@ -71,7 +71,7 @@ Client 需要为 Session S 准备 Backend 时，按以下顺序处理：
 2. 否则，从 Client 自己拥有的 Backend 中选一个 cold、配置兼容且没有命令在途的 Backend。先取得它的独占使用权；如果它原来绑定了另一个 Session，就解除原绑定，再用 `OpenSession` 打开 S。成功后才把 S 的绑定记为这个 Backend。
 3. 没有可复用的 cold Backend 时，启动新的 Backend，再打开 S。
 
-不能从另一个 Session 手里取走 hot Backend，也不能为了“节省一个进程”让一个 hot Backend 改绑。Hot Backend 只继续接受原 Session 的命令。不再需要它时，停止其进程；以后再次打开这个 Session，使用另一个新启动的 Backend。对 hot Backend 重新执行同 ID 的 `OpenSession` 也算重新装载会话，不在允许范围内。
+不能从另一个 Session 手里取走 hot Backend，也不能为了“节省一个进程”让一个 hot Backend 改绑。Hot Backend 只继续接受原 Session 的命令。不再需要它时，停止其进程；以后再次打开这个 Session，使用另一个新启动的 Backend。对 hot Backend 再次执行同 ID 的 `OpenSession` 只做目标检查，不会重新装载会话。
 
 换绑 cold Backend 时，旧绑定先结束，新绑定后建立。Backend 的 `OpenSession` 会先释放原会话作用域，再尝试锁定新会话；新会话若已被其他 Backend 占用，结果为 `SessionLoadFailed`，Backend 此时没有绑定且仍为 cold，可以留给下一次分配。Client 不能因为换绑失败就假定旧会话仍然打开。
 

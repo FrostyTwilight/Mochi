@@ -4,6 +4,7 @@ namespace Mochi.Backend.Services
     {
         private readonly Lock _gate = new();
         private bool _isHot;
+        private bool _canBeHot = true;
 
         public bool IsHot
         {
@@ -20,7 +21,23 @@ namespace Mochi.Backend.Services
         {
             lock (_gate)
             {
-                _isHot = true;
+                if (_canBeHot)
+                {
+                    _isHot = true;
+                }
+            }
+        }
+
+        public bool ProhibitHot()
+        {
+            lock (_gate)
+            {
+                if (_isHot)
+                {
+                    return false;
+                }
+                _canBeHot = false;
+                return true;
             }
         }
     }

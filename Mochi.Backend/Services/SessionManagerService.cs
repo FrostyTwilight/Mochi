@@ -71,6 +71,10 @@ namespace Mochi.Backend.Services
             await _gate.WaitAsync(cancellationToken);
             try
             {
+                if (CurrentSessionId == sessionId)
+                {
+                    return;
+                }
                 if (_state.IsHot)
                 {
                     throw new InvalidOperationException(
@@ -156,6 +160,9 @@ namespace Mochi.Backend.Services
             }
         }
 
+        private string? CurrentSessionId => _sessionScope?.ServiceProvider
+            .GetRequiredService<SessionFileService>().SessionId;
+
         public Task<List<SessionMetadata>> QuerySessionsAsync(string? search = null,
             CancellationToken cancellationToken = default)
         {
@@ -164,10 +171,7 @@ namespace Mochi.Backend.Services
 
         public BackendStatus GetStatus()
         {
-            var sessionId = _sessionScope is null
-                ? ""
-                : _sessionScope.ServiceProvider
-                    .GetRequiredService<SessionFileService>().SessionId;
+            var sessionId = CurrentSessionId ?? "";
             return new BackendStatus
             {
                 IsIdle = sessionId.Length == 0,

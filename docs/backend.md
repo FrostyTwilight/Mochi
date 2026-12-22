@@ -5,12 +5,16 @@
 
 ## Session 锁
 
-Backend 每次打开或创建 Session 时，都会对
+Backend 每次打开或创建新的 Session 时，都会对
 `<data>/sessions/<session-id>/.session.lock` 取得独占的操作系统文件锁。同一时刻
 只有一个 Backend 进程能持有该锁；另一个 `OpenSession` 尝试会因文件锁错误失败，
 发布 `SessionLoadFailed`，并让 Backend 保持空闲、可继续接受后续命令。切换
 Session、关闭和进程崩溃都会释放该锁。锁文件会特意保留在磁盘上，所以它存在并不
 表示该 Session 当前被锁定。
+
+如果 `OpenSession` 的目标就是当前已经打开的 Session，它直接成功返回，不释放或
+重新获取锁，也不重新创建会话作用域或发布 `SessionLoaded`。该规则对 hot Backend
+同样成立。
 
 Session 数据目录只能通过 Backend 访问。直接读写 Session 文件会绕过锁。
 
@@ -567,8 +571,9 @@ glob；白名单为空表示不限制，黑名单优先，文件与目录使用�
 
 使用 `GetBackendStatus` 查询 Backend 是否空闲、是否曾执行对话类命令（`IsHot`），
 以及当前加载了哪个 Session。`IsIdle` 为 true 时，`SessionId` 为空。`IsHot` 在
-Backend 收到对话类命令时立即变为 true，之后不会重置；hot Backend 的 `OpenSession`
-和 `CreateSession` 会失败并保持当前 Session 不变。对话类命令的分类见
+Backend 收到对话类命令时立即变为 true，之后不会重置；hot Backend 打开另一个
+Session 或调用 `CreateSession` 会失败并保持当前 Session 不变，但对当前 Session
+再次调用 `OpenSession` 是成功的空操作。对话类命令的分类见
 [架构说明](architecture.md)。
 
 ```text
@@ -586,6 +591,15 @@ GetBackendStatus
     "SessionId": "32-character-guid"
   }
 }
+```
+
+`ProhibitHot` 无参数，用于禁止以后把当前 Backend 标为 hot。成功时返回 true；如果
+Backend 已经 hot，则返回 false 并保持 hot。它本身不改变当前 Session、工具状态或
+`IsHot`；禁令只在当前 Backend 进程内有效，重启后恢复为允许变 hot。
+
+```text
+ProhibitHot
+<空行>
 ```
 
 使用不带参数的 `GetCommands` 获取所有可用的 Backend 命令名。

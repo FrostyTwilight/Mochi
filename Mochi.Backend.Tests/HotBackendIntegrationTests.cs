@@ -32,6 +32,14 @@ public sealed class HotBackendIntegrationTests
         Assert.Equal(second, hot.GetProperty("result")
             .GetProperty("SessionId").GetString());
 
+        var sameSession = await backend.SendAsync("OpenSession", second);
+        Assert.Equal(1, sameSession.GetProperty("ok").GetInt32());
+        var afterSameSession = await backend.SendAsync("GetBackendStatus");
+        Assert.True(afterSameSession.GetProperty("result")
+            .GetProperty("IsHot").GetBoolean());
+        Assert.Equal(second, afterSameSession.GetProperty("result")
+            .GetProperty("SessionId").GetString());
+
         var openFailure = await backend.SendAsync("OpenSession", first);
         Assert.Equal(0, openFailure.GetProperty("ok").GetInt32());
         Assert.Contains("hot",
@@ -64,6 +72,52 @@ public sealed class HotBackendIntegrationTests
     }
 
     [Fact]
+    public async Task ProhibitHotPreventsFutureHotTransitions()
+    {
+        using var workspace = new TestWorkspace();
+        await using var backend = BackendProcess.Start(workspace);
+        var first = GetSessionId(await backend.SendAsync("CreateSession"));
+
+        var prohibited = await backend.SendAsync("ProhibitHot");
+        Assert.Equal(1, prohibited.GetProperty("ok").GetInt32());
+        Assert.True(prohibited.GetProperty("result").GetBoolean());
+
+        var second = GetSessionId(await backend.SendAsync("CreateSession"));
+        Assert.Equal(1, (await backend.SendAsync("StopFrame"))
+            .GetProperty("ok").GetInt32());
+        var status = await backend.SendAsync("GetBackendStatus");
+        Assert.False(status.GetProperty("result").GetProperty("IsHot").GetBoolean());
+        Assert.Equal(second, status.GetProperty("result")
+            .GetProperty("SessionId").GetString());
+
+        Assert.Equal(1, (await backend.SendAsync("OpenSession", first))
+            .GetProperty("ok").GetInt32());
+        Assert.Equal(first, (await backend.SendAsync("GetSessionId"))
+            .GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public async Task ProhibitHotDoesNotClearAnExistingHotState()
+    {
+        using var workspace = new TestWorkspace();
+        await using var backend = BackendProcess.Start(workspace);
+        var first = GetSessionId(await backend.SendAsync("CreateSession"));
+        var second = GetSessionId(await backend.SendAsync("CreateSession"));
+        await backend.SendAsync("StopFrame");
+
+        var prohibited = await backend.SendAsync("ProhibitHot");
+
+        Assert.Equal(1, prohibited.GetProperty("ok").GetInt32());
+        Assert.False(prohibited.GetProperty("result").GetBoolean());
+        var status = await backend.SendAsync("GetBackendStatus");
+        Assert.True(status.GetProperty("result").GetProperty("IsHot").GetBoolean());
+        Assert.Equal(second, status.GetProperty("result")
+            .GetProperty("SessionId").GetString());
+        Assert.Equal(0, (await backend.SendAsync("OpenSession", first))
+            .GetProperty("ok").GetInt32());
+    }
+
+    [Fact]
     public void HotCommandsAreMarkedOnTheirCommandAttributes()
     {
         var commands = typeof(CommandExecutorService).Assembly.GetTypes()
@@ -84,7 +138,7 @@ public sealed class HotBackendIntegrationTests
             "OpenSession", "CreateSession", "AddUserText", "GetMessages",
             "AddSystemText", "AddAssistantText", "GetBackendStatus",
             "GetSessionId", "GetPendingToolcalls", "GetFrameStatus",
-            "GetAgentToolDefaults"
+            "GetAgentToolDefaults", "ProhibitHot"
         ];
 
         Assert.All(hot, name => Assert.True(commands[name]));
