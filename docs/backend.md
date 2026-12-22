@@ -276,9 +276,9 @@ assistant tool-calls → tool results → user 顺序。
 
 `CompactAgent`（别名 `AgentCompact`）让模型压缩当前活动对话，追加一条
 新的 `Compact` 消息并返回其消息 ID。它先按聊天构建的规则同步历史，再把同步后的
-聊天消息连同摘要指令发送给模型；请求不携带工具定义，也不请求会话标题。可以在
-`CompactAgent` 后传入 thinking 强度（`low`、`high`、`max` 或 `none`，省略时默认
-`low`）。命令成功时不会删除原始消息；新 Compact 消息清除 `IsInvalid`。agent loop
+聊天消息和末尾的摘要请求发送给模型；摘要请求是 user 消息，要求模型只输出摘要而
+不是继续对话。请求不携带工具定义，也不请求会话标题。可以在 `CompactAgent` 后传入
+thinking 强度（`low`、`high`、`max` 或 `none`，省略时默认 `low`）。命令成功时不会删除原始消息；新 Compact 消息清除 `IsInvalid`。agent loop
 还有活动运行（包括暂停和等待工具）、对话帧仍在运行时，或活动历史中的工具调用与
 结果尚未配对时，命令失败且不调用模型。没有可压缩的消息时同样失败。
 

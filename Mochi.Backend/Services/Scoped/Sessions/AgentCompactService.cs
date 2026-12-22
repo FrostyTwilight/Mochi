@@ -10,13 +10,13 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal class AgentCompactService
     {
-        private const string SummaryInstruction = """
-            You are compacting the conversation so the assistant can continue the work
-            with a smaller context. Write a concise but complete summary in the conversation's
+        private const string SummaryRequest = """
+            Summarize the conversation above so the assistant can continue the work with a
+            smaller context. Write a concise but complete summary in the conversation's
             language. Preserve the user's goals, requirements and preferences; important facts,
             decisions and constraints; relevant files, paths, code changes and commands; tool
             results; and unfinished tasks or open questions. Do not add new information, do not
-            address the user directly, and output only the summary.
+            answer the user, do not continue the conversation, and output only the summary.
             """;
 
         private readonly ChatClient _chat;
@@ -69,8 +69,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 
             List<ChatMessage> requestMessages =
             [
-                new() { Role = "system", Content = new(SummaryInstruction) },
-                .. chatMessages
+                .. chatMessages,
+                new() { Role = "user", Content = new(SummaryRequest) }
             ];
             var result = await _chat.CompleteChatAsync(new ChatCompletionRequest
             {

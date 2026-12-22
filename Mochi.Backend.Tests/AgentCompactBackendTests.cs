@@ -24,6 +24,14 @@ public sealed class AgentCompactBackendTests
         Assert.Equal(1, model.RequestCount);
         Assert.Contains("earlier question", model.RequestBodies[0]);
         Assert.Contains("earlier answer", model.RequestBodies[0]);
+        using var compactRequest = JsonDocument.Parse(model.RequestBodies[0]);
+        var requestMessages = compactRequest.RootElement
+            .GetProperty("messages").EnumerateArray().ToArray();
+        Assert.Equal(["user", "assistant", "user"],
+            requestMessages.Select(message =>
+                message.GetProperty("role").GetString()));
+        Assert.Contains("Summarize the conversation above",
+            requestMessages[^1].GetProperty("content").GetString());
         var compact = Assert.Single(await GetMessagesAsync(backend),
             message => message.GetProperty("Kind").GetInt32() ==
                 (int)Message.MessageKind.Compact);
