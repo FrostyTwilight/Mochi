@@ -1,0 +1,77 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/UI/RecordCard.cs" id="1_script"]
+
+[node name="RecordCard" type="PanelContainer"]
+size_flags_horizontal = 3
+theme_type_variation = &"RecordCard"
+script = ExtResource("1_script")
+
+[node name="Row" type="HBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 11
+
+[node name="TextColumn" type="VBoxContainer" parent="Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 5
+
+[node name="ContentLabel" type="Label" parent="Row/TextColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelBodySoft"
+text = "记录内容"
+autowrap_mode = 3
+max_lines_visible = 4
+text_overrun_behavior = 3
+
+[node name="MetaRow" type="HBoxContainer" parent="Row/TextColumn"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="CategoryPill" type="PanelContainer" parent="Row/TextColumn/MetaRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"PillAccent"
+
+[node name="CategoryLabel" type="Label" parent="Row/TextColumn/MetaRow/CategoryPill"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelPillAccent"
+text = "灵感"
+
+[node name="TimeLabel" type="Label" parent="Row/TextColumn/MetaRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelTiny"
+text = "今天 09:12"
+
+[node name="SourceLabel" type="Label" parent="Row/TextColumn/MetaRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelTiny"
+text = "·  速记"
+
+[node name="Tools" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 1
+
+[node name="EditButton" type="Button" parent="Row/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 11
+text = "编辑"
+
+[node name="DeleteButton" type="Button" parent="Row/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 11
+text = "删除"

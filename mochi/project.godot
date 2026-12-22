@@ -17,18 +17,16 @@ config/icon="res://icon.svg"
 
 [display]
 
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/size/resizable=true
 window/subwindows/embed_subwindows=false
-window/stretch/aspect="expand"
+window/stretch/mode="disabled"
 window/per_pixel_transparency/allowed=true
 
 [dotnet]
 
 project/assembly_name="Mochi"
-
-[gui]
-
-common/auto_focus_strategy=1
-theme/custom="uid://c6nv22iwwod1u"
 
 [input_devices]
 

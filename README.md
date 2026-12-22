@@ -38,7 +38,9 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 | `Mochi.Cli` | 基于 Agent loop 的命令行客户端。 |
 | `Mochi.Protocol` | Client 与 Backend 共用的协议、消息和事件类型。 |
 | `Mochi.Backend.Tests` | Backend、Client 运行时和 CLI 的测试；`Mochi.Backend.Tests.FixtureTools` 是测试用外部工具程序集。 |
-| `mochi` | Godot 客户端工程。 |
+| `mochi` | Godot 4.8 桌面工作台工程：场景、主题和前端绑定脚本。 |
+| `Mochi.Frontend.Core` | 不依赖 Godot 的前端核心：工作台数据模型、JSON 持久化、检索与记录整合。 |
+| `Mochi.Frontend.Tests` | 前端核心的 xUnit 测试。 |
 | `docs` | 设计文档。 |
 
 ## 文档
@@ -48,6 +50,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 - [工具扩展](docs/tools.md)：新增工具的方法、注册和执行流程。
 - [Client Session 运行时](docs/client.md)：Backend 池、冷热分配、事件分发和单驱动者约束。
 - [Agent loop](docs/agent-loop.md)：Backend 步进、默认工具名单、进程内事件和客户端驱动。
+- [桌面工作台](docs/frontend.md)：Godot 界面场景、本地工作台存储、快捷键与单实例约束。
 
 参与开发前请先读 [AGENTS.md](AGENTS.md)。
 

@@ -1,218 +1,466 @@
-[gd_scene format=3 uid="uid://bfouw0honwqb6"]
+[gd_scene load_steps=9 format=3 uid="uid://bfouw0honwqb6"]
 
-[ext_resource type="Theme" uid="uid://c6nv22iwwod1u" path="res://theme/default.tres" id="1_itxqv"]
-[ext_resource type="PackedScene" uid="uid://dm7jsfnirl72j" path="res://controls/user_ask.tscn" id="2_v0l8b"]
+[ext_resource type="Theme" path="res://theme/workbench.tres" id="1_theme"]
+[ext_resource type="Script" path="res://scripts/Main.cs" id="2_main"]
+[ext_resource type="PackedScene" path="res://scene/views/home_view.tscn" id="3_home"]
+[ext_resource type="PackedScene" path="res://scene/views/records_view.tscn" id="4_records"]
+[ext_resource type="PackedScene" path="res://scene/views/chat_view.tscn" id="5_chat"]
+[ext_resource type="PackedScene" path="res://scene/dialogs/confirm_dialog.tscn" id="6_confirm"]
+[ext_resource type="PackedScene" path="res://scene/dialogs/text_prompt_dialog.tscn" id="7_prompt"]
+[ext_resource type="PackedScene" path="res://scene/dialogs/record_editor_dialog.tscn" id="8_record_editor"]
+[ext_resource type="PackedScene" path="res://scene/dialogs/category_manager_dialog.tscn" id="9_categories"]
 
-[sub_resource type="Gradient" id="Gradient_itxqv"]
-offsets = PackedFloat32Array(0)
-colors = PackedColorArray(0.27022192, 0.27022192, 0.2702219, 1)
-
-[sub_resource type="GradientTexture1D" id="GradientTexture1D_itxqv"]
-gradient = SubResource("Gradient_itxqv")
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_0ha60"]
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_v0l8b"]
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_wp4xf"]
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_brvut"]
-
-[node name="Node2D" type="PanelContainer" unique_id=1210923750]
+[node name="Main" type="Control"]
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = ExtResource("1_itxqv")
+theme = ExtResource("1_theme")
+script = ExtResource("2_main")
 
-[node name="Panel" type="Panel" parent="." unique_id=1883775372]
-layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 17
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.12156863, 0.13725491, 0.15686275, 1)
 
-[node name="VBoxContainer" type="VBoxContainer" parent="." unique_id=1634771206]
-layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 17
+[node name="App" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 0
 
-[node name="Titlebar" type="PanelContainer" parent="VBoxContainer" unique_id=1133165674]
+[node name="Sidebar" type="PanelContainer" parent="App"]
+custom_minimum_size = Vector2(270, 0)
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"SidebarPanel"
+
+[node name="Margin" type="MarginContainer" parent="App/Sidebar"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 14
+
+[node name="Column" type="VBoxContainer" parent="App/Sidebar/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="Brand" type="HBoxContainer" parent="App/Sidebar/Margin/Column"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Logo" type="PanelContainer" parent="App/Sidebar/Margin/Column/Brand"]
+custom_minimum_size = Vector2(38, 38)
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"LogoPanel"
+
+[node name="Center" type="CenterContainer" parent="App/Sidebar/Margin/Column/Brand/Logo"]
 layout_mode = 2
 
-[node name="Label" type="Label" parent="VBoxContainer/Titlebar" unique_id=1770657511]
+[node name="Letter" type="Label" parent="App/Sidebar/Margin/Column/Brand/Logo/Center"]
 layout_mode = 2
-text = "Hello"
+theme_type_variation = &"LabelHeading"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "M"
 
-[node name="Content" type="HSplitContainer" parent="VBoxContainer" unique_id=1554945215]
+[node name="Titles" type="VBoxContainer" parent="App/Sidebar/Margin/Column/Brand"]
 layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 19
+theme_override_constants/separation = 0
 
-[node name="Sidebar" type="PanelContainer" parent="VBoxContainer/Content" unique_id=1465257201]
-custom_minimum_size = Vector2(300, 0)
+[node name="Name" type="Label" parent="App/Sidebar/Margin/Column/Brand/Titles"]
+layout_mode = 2
+theme_type_variation = &"LabelHeading"
+theme_override_font_sizes/font_size = 20
+text = "Mochi"
+
+[node name="Caption" type="Label" parent="App/Sidebar/Margin/Column/Brand/Titles"]
+layout_mode = 2
+theme_type_variation = &"LabelTiny"
+text = "思考工作台"
+
+[node name="Gap1" type="Control" parent="App/Sidebar/Margin/Column"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="NewConversationButton" type="Button" parent="App/Sidebar/Margin/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PrimaryButton"
+text = "＋  新对话"
+
+[node name="Nav" type="VBoxContainer" parent="App/Sidebar/Margin/Column"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="HomeButton" type="Button" parent="App/Sidebar/Margin/Column/Nav"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+button_pressed = true
+theme_type_variation = &"NavButton"
+text = "▦  工作台"
+alignment = 0
+
+[node name="RecordsButton" type="Button" parent="App/Sidebar/Margin/Column/Nav"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+theme_type_variation = &"NavButton"
+text = "▤  记录库"
+alignment = 0
+
+[node name="Gap2" type="Control" parent="App/Sidebar/Margin/Column"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Divider1" type="ColorRect" parent="App/Sidebar/Margin/Column"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.23529412, 0.27058825, 0.3137255, 1)
+
+[node name="ConversationHeader" type="HBoxContainer" parent="App/Sidebar/Margin/Column"]
 layout_mode = 2
 
-[node name="Panel" type="Panel" parent="VBoxContainer/Content/Sidebar" unique_id=1875008259]
+[node name="Label" type="Label" parent="App/Sidebar/Margin/Column/ConversationHeader"]
 layout_mode = 2
+theme_type_variation = &"LabelEyebrow"
+text = "会话"
 
-[node name="MarginContainer" type="MarginContainer" parent="VBoxContainer/Content/Sidebar" unique_id=1210722234]
+[node name="Spacer" type="Control" parent="App/Sidebar/Margin/Column/ConversationHeader"]
 layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
 
-[node name="Content" type="VBoxContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer" unique_id=765631822]
+[node name="ConversationCountLabel" type="Label" parent="App/Sidebar/Margin/Column/ConversationHeader"]
+unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 17
-offset_transform_enabled = true
+theme_type_variation = &"LabelTiny"
+text = "0"
 
-[node name="New Chat" type="Button" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=329350543]
+[node name="ConversationSearch" type="LineEdit" parent="App/Sidebar/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
-text = "新对话"
+theme_type_variation = &"SidebarLineEdit"
+placeholder_text = "搜索会话"
+clear_button_enabled = true
 
-[node name="Split" type="TextureRect" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=473523998]
-custom_maximum_size = Vector2(-1, 4)
+[node name="ConversationScroll" type="ScrollContainer" parent="App/Sidebar/Margin/Column"]
 layout_mode = 2
-texture = SubResource("GradientTexture1D_itxqv")
-
-[node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content" unique_id=250620358]
-layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 19
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
 follow_focus = true
-horizontal_scroll_mode = 0
-scroll_hint_mode = 9
 
-[node name="Sessions" type="VBoxContainer" parent="VBoxContainer/Content/Sidebar/MarginContainer/Content/ScrollContainer" unique_id=361049797]
+[node name="ConversationList" type="VBoxContainer" parent="App/Sidebar/Margin/Column/ConversationScroll"]
+unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 19
+size_flags_horizontal = 3
+theme_override_constants/separation = 3
 
-[node name="Content" type="MarginContainer" parent="VBoxContainer/Content" unique_id=167434470]
-custom_minimum_size = Vector2(200, 0)
+[node name="Divider2" type="ColorRect" parent="App/Sidebar/Margin/Column"]
+custom_minimum_size = Vector2(0, 1)
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 17
+mouse_filter = 2
+color = Color(0.23529412, 0.27058825, 0.3137255, 1)
 
-[node name="HBoxContainer" type="HBoxContainer" parent="VBoxContainer/Content/Content" unique_id=1194260910]
+[node name="LocalRow" type="HBoxContainer" parent="App/Sidebar/Margin/Column"]
 layout_mode = 2
+theme_override_constants/separation = 6
 
-[node name="HSplitContainer" type="HSplitContainer" parent="VBoxContainer/Content/Content/HBoxContainer" unique_id=2101978571]
+[node name="Dot" type="ColorRect" parent="App/Sidebar/Margin/Column/LocalRow"]
+custom_minimum_size = Vector2(6, 6)
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 17
-split_offsets = PackedInt32Array(25, -25)
-split_offset = 25
+size_flags_vertical = 4
+mouse_filter = 2
+color = Color(0.30980393, 0.61960787, 0.85490197, 1)
 
-[node name="Control2" type="Control" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=1468548381]
-custom_minimum_size = Vector2(25, 0)
+[node name="Label" type="Label" parent="App/Sidebar/Margin/Column/LocalRow"]
 layout_mode = 2
-size_flags_horizontal = 0
+theme_type_variation = &"LabelTiny"
+text = "本地保存 · 自动写入"
 
-[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=1953682322]
+[node name="ShortcutButton" type="Button" parent="App/Sidebar/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 17
+size_flags_horizontal = 3
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"GhostButton"
+text = "发送方式  ·  Enter"
+alignment = 0
 
-[node name="Chart Content" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer" unique_id=1393902924]
+[node name="MainColumn" type="VBoxContainer" parent="App"]
 layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 19
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 0
 
-[node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content" unique_id=220902537]
+[node name="Topbar" type="PanelContainer" parent="App/MainColumn"]
+custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
-horizontal_scroll_mode = 0
-vertical_scroll_mode = 3
+theme_type_variation = &"TopbarPanel"
 
-[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer" unique_id=683903839]
+[node name="TopbarRow" type="HBoxContainer" parent="App/MainColumn/Topbar"]
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 19
-theme_override_constants/separation = 16
+theme_override_constants/separation = 8
 
-[node name="User Ask" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer/VBoxContainer" unique_id=1210923043 instance=ExtResource("2_v0l8b")]
+[node name="TopbarLeft" type="HBoxContainer" parent="App/MainColumn/Topbar/TopbarRow"]
 layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
 
-[node name="RichTextLabel" type="RichTextLabel" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chart Content/ScrollContainer/VBoxContainer" unique_id=1642616042]
+[node name="Brand" type="Label" parent="App/MainColumn/Topbar/TopbarRow/TopbarLeft"]
 layout_mode = 2
-focus_mode = 2
-text = "ADADWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-fit_content = true
-scroll_following = true
-selection_enabled = true
+theme_type_variation = &"LabelBreadcrumb"
+text = "Mochi"
 
-[node name="Chat" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer" unique_id=1435879810]
-custom_minimum_size = Vector2(500, 0)
+[node name="Slash" type="Label" parent="App/MainColumn/Topbar/TopbarRow/TopbarLeft"]
 layout_mode = 2
-size_flags_horizontal = 17
-size_flags_vertical = 6
-size_flags_stretch_ratio = 0.0
+theme_type_variation = &"LabelBreadcrumbSep"
+text = "/"
 
-[node name="PanelContainer" type="PanelContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat" unique_id=509060187]
+[node name="TopbarTitle" type="Label" parent="App/MainColumn/Topbar/TopbarRow/TopbarLeft"]
+unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 17
-size_flags_stretch_ratio = 8.0
+size_flags_horizontal = 3
+theme_type_variation = &"LabelBreadcrumbTitle"
+text = "工作台"
+clip_text = true
+text_overrun_behavior = 3
 
-[node name="Panel" type="Panel" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer" unique_id=1572187481]
+[node name="TopbarRight" type="HBoxContainer" parent="App/MainColumn/Topbar/TopbarRow"]
 layout_mode = 2
-
-[node name="Main Panel" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer" unique_id=1224646365]
-layout_mode = 2
-size_flags_horizontal = 19
-size_flags_vertical = 17
-size_flags_stretch_ratio = 10.0
-
-[node name="VBoxContainer" type="VBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel" unique_id=309122368]
-layout_mode = 2
-
-[node name="Text Edit" type="CodeEdit" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer" unique_id=5112112]
-custom_minimum_size = Vector2(0, 80)
-custom_maximum_size = Vector2(-1, 325)
-clip_contents = true
-layout_mode = 2
-theme_override_styles/normal = SubResource("StyleBoxEmpty_0ha60")
-theme_override_styles/focus = SubResource("StyleBoxEmpty_v0l8b")
-theme_override_styles/read_only = SubResource("StyleBoxEmpty_wp4xf")
-theme_override_styles/completion = SubResource("StyleBoxEmpty_brvut")
-text = "A"
-placeholder_text = "请输入内容"
-backspace_deletes_composite_character_enabled = true
-wrap_mode = 1
-scroll_smooth = true
-scroll_fit_content_height = true
-caret_blink = true
-auto_brace_completion_enabled = true
-auto_brace_completion_highlight_matching = true
-
-[node name="MarginContainer" type="MarginContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer" unique_id=525741120]
-layout_mode = 2
-
-[node name="VBoxContainer" type="HBoxContainer" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer" unique_id=10452367]
-layout_mode = 2
+size_flags_horizontal = 10
+theme_override_constants/separation = 4
 alignment = 2
 
-[node name="Send" type="Button" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer/VBoxContainer" unique_id=706129781]
+[node name="PinButton" type="Button" parent="App/MainColumn/Topbar/TopbarRow/TopbarRight"]
+unique_name_in_owner = true
+visible = false
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 4
-text = " ⬆ "
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 12
+text = "置顶"
 
-[node name="Stop" type="Button" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer/VBoxContainer/Chat/PanelContainer/Main Panel/VBoxContainer/MarginContainer/VBoxContainer" unique_id=942613479]
+[node name="RenameButton" type="Button" parent="App/MainColumn/Topbar/TopbarRow/TopbarRight"]
+unique_name_in_owner = true
+visible = false
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 4
-text = " x "
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 12
+text = "重命名"
 
-[node name="Control" type="Control" parent="VBoxContainer/Content/Content/HBoxContainer/HSplitContainer" unique_id=439069832]
-custom_minimum_size = Vector2(25, 0)
+[node name="DeleteConversationButton" type="Button" parent="App/MainColumn/Topbar/TopbarRow/TopbarRight"]
+unique_name_in_owner = true
+visible = false
 layout_mode = 2
-size_flags_horizontal = 8
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"DangerGhostButton"
+text = "删除会话"
 
-[node name="VScrollBar" type="VScrollBar" parent="VBoxContainer/Content/Content/HBoxContainer" unique_id=2138071144]
+[node name="LocalBadge" type="PanelContainer" parent="App/MainColumn/Topbar/TopbarRow/TopbarRight"]
+layout_mode = 2
+theme_type_variation = &"PillAccent"
+
+[node name="Label" type="Label" parent="App/MainColumn/Topbar/TopbarRow/TopbarRight/LocalBadge"]
+layout_mode = 2
+theme_type_variation = &"LabelPillAccent"
+text = "● 本地保存"
+
+[node name="ContentMargin" type="MarginContainer" parent="App/MainColumn"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 6
+
+[node name="ContentHost" type="MarginContainer" parent="App/MainColumn/ContentMargin"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="HomeView" parent="App/MainColumn/ContentMargin/ContentHost" instance=ExtResource("3_home")]
 layout_mode = 2
 
-[node name="Bottom" type="PanelContainer" parent="VBoxContainer" unique_id=2037629548]
+[node name="RecordsView" parent="App/MainColumn/ContentMargin/ContentHost" instance=ExtResource("4_records")]
+visible = false
 layout_mode = 2
 
-[node name="Label" type="Label" parent="VBoxContainer/Bottom" unique_id=1246803896]
+[node name="ChatView" parent="App/MainColumn/ContentMargin/ContentHost" instance=ExtResource("5_chat")]
+visible = false
 layout_mode = 2
-text = "Hello"
+
+[node name="ComposerHost" type="MarginContainer" parent="App/MainColumn"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 18
+
+[node name="ComposerPanel" type="PanelContainer" parent="App/MainColumn/ComposerHost"]
+layout_mode = 2
+theme_type_variation = &"ComposerPanel"
+
+[node name="ComposerColumn" type="VBoxContainer" parent="App/MainColumn/ComposerHost/ComposerPanel"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="TopRow" type="HBoxContainer" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ModePill" type="PanelContainer" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow"]
+layout_mode = 2
+theme_type_variation = &"PillAccent"
+
+[node name="ModeLabel" type="Label" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow/ModePill"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelPillAccent"
+text = "记录模式"
+
+[node name="CategoryCaption" type="Label" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelTiny"
+text = "归入"
+
+[node name="CategoryOption" type="OptionButton" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 28)
+layout_mode = 2
+focus_mode = 0
+theme_type_variation = &"CompactOptionButton"
+clip_text = true
+
+[node name="Spacer" type="Control" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="ComposerStatusLabel" type="Label" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelTiny"
+text = "自动保存"
+
+[node name="ComposerInput" type="TextEdit" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_type_variation = &"ComposerTextEdit"
+placeholder_text = "记下此刻的想法…"
+wrap_mode = 1
+scroll_smooth = true
+caret_blink = true
+
+[node name="BottomRow" type="HBoxContainer" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HintLabel" type="Label" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelTiny"
+text = "Enter 记下  ·  Ctrl+Enter 换行"
+clip_text = true
+
+[node name="StopButton" type="Button" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/BottomRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"DangerGhostButton"
+text = "停止"
+
+[node name="SendButton" type="Button" parent="App/MainColumn/ComposerHost/ComposerPanel/ComposerColumn/BottomRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(92, 38)
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PrimaryButton"
+text = "记下来"
+
+[node name="Toast" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+z_index = 80
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 76.0
+offset_right = -28.0
+offset_bottom = 76.0
+grow_horizontal = 0
+grow_vertical = 1
+mouse_filter = 2
+theme_type_variation = &"ToastPanel"
+
+[node name="ToastLabel" type="Label" parent="Toast"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "已保存"
+
+[node name="DialogLayer" type="Control" parent="."]
+z_index = 70
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="ConfirmDialog" parent="DialogLayer" instance=ExtResource("6_confirm")]
+z_index = 4
+
+[node name="TextPromptDialog" parent="DialogLayer" instance=ExtResource("7_prompt")]
+z_index = 5
+
+[node name="RecordEditorDialog" parent="DialogLayer" instance=ExtResource("8_record_editor")]
+z_index = 2
+
+[node name="CategoryManagerDialog" parent="DialogLayer" instance=ExtResource("9_categories")]
+z_index = 1

@@ -1,0 +1,109 @@
+[gd_scene format=3]
+
+[node name="ChatView" type="VBoxContainer"]
+visible = false
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="EmptyChatPanel" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Hero" type="VBoxContainer" parent="EmptyChatPanel"]
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Pill" type="PanelContainer" parent="EmptyChatPanel/Hero"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"PillAccent"
+
+[node name="PillLabel" type="Label" parent="EmptyChatPanel/Hero/Pill"]
+layout_mode = 2
+theme_type_variation = &"LabelPillAccent"
+text = "新对话"
+
+[node name="ChatEmptyTitle" type="Label" parent="EmptyChatPanel/Hero"]
+layout_mode = 2
+theme_type_variation = &"LabelTitle"
+text = "今天想聊点什么？"
+horizontal_alignment = 1
+
+[node name="ChatEmptyDetail" type="Label" parent="EmptyChatPanel/Hero"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+text = "记录你的思考，也可以让我结合本地记录，帮你找到线索和下一步。"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Gap" type="Control" parent="EmptyChatPanel/Hero"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Suggestions" type="HBoxContainer" parent="EmptyChatPanel/Hero"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="QuickPrompt1" type="Button" parent="EmptyChatPanel/Hero/Suggestions"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"SoftButton"
+theme_override_font_sizes/font_size = 12
+text = "帮我整理今天的记录"
+
+[node name="QuickPrompt2" type="Button" parent="EmptyChatPanel/Hero/Suggestions"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"SoftButton"
+theme_override_font_sizes/font_size = 12
+text = "给我一份行动清单"
+
+[node name="QuickPrompt3" type="Button" parent="EmptyChatPanel/Hero/Suggestions"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"SoftButton"
+theme_override_font_sizes/font_size = 12
+text = "把这个主题复盘一下"
+
+[node name="ChatScroll" type="ScrollContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ChatCenter" type="HBoxContainer" parent="ChatScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="LeadingSpacer" type="Control" parent="ChatScroll/ChatCenter"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.2
+mouse_filter = 2
+
+[node name="ChatMessageList" type="VBoxContainer" parent="ChatScroll/ChatCenter"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 8.0
+theme_override_constants/separation = 14
+
+[node name="TrailingSpacer" type="Control" parent="ChatScroll/ChatCenter"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.2
+mouse_filter = 2
