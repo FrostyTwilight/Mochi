@@ -137,6 +137,15 @@ Summarize this idea in one sentence.
 可取 `low`（省略时默认）、`high`、`max` 或 `none`，并作为 `reasoning_effort` 发送
 给模型。例如 `QueueRunFrame high`、`TemporaryChat 提示词 high`。
 
+无参数的 `GetFrameStatus` 查询当前 Session 的对话帧状态，返回包含 `IsRunning` 的
+`ChatFrameStatus`。对话帧仍在后台接收流或处理结束时为 true，没有打开 Session 或
+没有活动帧时为 false。查询不会改变 Backend 或帧的状态。
+
+`QueueRunFrame` 在上一帧尚未结束（尚未发布 `ChatFrameFinished` 或
+`ChatFrameFailed`）时直接抛出 `InvalidOperationException`，不会停止或等待上一帧，
+也不会启动新帧。需要中断上一帧时先调用 `StopFrame` 并等待它结束；上一帧正常结束或
+被停止后，下一次 `QueueRunFrame` 可以立即开始新帧。
+
 模型返回的工具调用会保存为 `Toolcall` 消息，不会自动执行。前端查看工具调用（使用
 消息或全局事件中的 `ToolCallId`），然后选择以下命令之一：
 
@@ -283,7 +292,7 @@ null。
 进行期间 `IsBroken` 为 true。帧结束时如果没有失败，这些消息的 `IsBroken` 会清除为
 false；帧失败则保留为 true。历史同步会跳过 `IsBroken` 为 true 的消息，因此失败帧
 留下的消息不会进入后续模型请求。历史同步不会在对话帧接收流期间进行：`QueueRunFrame`
-会先等待上一帧停止，再构建历史并启动新的接收任务。
+在上一帧尚未结束时直接失败，不会构建历史或启动新的接收任务。
 
 ## 全局事件
 
@@ -376,7 +385,9 @@ Session 运行时会在需要时创建新的控制器。
 如果命令抛出异常，Backend 会写入错误结果，并继续处理后续命令。响应包含
 `type: "result"`、`ok: 0`，以及带异常类型、消息和堆栈跟踪的 `error` 对象。
 其中 `error.Message` 是 `exception.ToString()`，包含异常类型、消息、内部异常和
-堆栈跟踪；`error.Type` 和 `error.StackTrace` 仍单独提供。`BackendProtocol.ReadResultAsync`
+堆栈跟踪；`error.Type` 是异常类型的完整名称，`error.TypeName` 是异常类型名称
+（`Type.Name`，不含命名空间），`error.StackTrace` 仍单独提供。命令错误结果和
+全局事件中的 `Error` 使用相同的 `BackendError` 结构。`BackendProtocol.ReadResultAsync`
 会抛出携带该 `BackendError` 的 `BackendCommandException`；控制器和 CLI 会呈现
 它的消息，CLI 还会在消息未包含堆栈时单独输出可用堆栈。
 

@@ -186,6 +186,17 @@ namespace Mochi.Backend.Services
             };
         }
 
+        public ChatFrameStatus GetFrameStatus()
+        {
+            var scope = _sessionScope;
+            return new ChatFrameStatus
+            {
+                IsRunning = scope is not null &&
+                    scope.ServiceProvider.GetRequiredService<ChatFrameService>()
+                        .GetStatus().IsRunning
+            };
+        }
+
         public Task<SessionMetadata> GetMetadataAsync(CancellationToken cancellationToken = default)
         {
             return GetCurrentMetadataService().GetAsync(cancellationToken);

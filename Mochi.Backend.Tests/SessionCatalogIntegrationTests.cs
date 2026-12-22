@@ -120,6 +120,7 @@ public sealed class SessionCatalogIntegrationTests
                 (int)GlobalEvent.EventKind.ChatFrameFailed);
         var error = failed.GetProperty("Error");
         Assert.NotEmpty(error.GetProperty("Type").GetString()!);
+        Assert.NotEmpty(error.GetProperty("TypeName").GetString()!);
         Assert.NotEmpty(error.GetProperty("Message").GetString()!);
         var failedAssistant = Assert.Single(await GetMessagesAsync(backend),
             message => message.GetProperty("Kind").GetInt32() ==
@@ -299,7 +300,11 @@ public sealed class SessionCatalogIntegrationTests
             message => message.GetProperty("Kind").GetInt32() ==
                 (int)Message.MessageKind.Assistant);
         Assert.True(streamingAssistant.GetProperty("IsBroken").GetBoolean());
+        Assert.True((await backend.SendAsync("GetFrameStatus"))
+            .GetProperty("result").GetProperty("IsRunning").GetBoolean());
         await backend.SendAsync("StopFrame");
+        Assert.False((await backend.SendAsync("GetFrameStatus"))
+            .GetProperty("result").GetProperty("IsRunning").GetBoolean());
         await WaitForFrameFinishedAsync(backend, cancellationToken);
 
         var assistant = Assert.Single(await GetMessagesAsync(backend),
@@ -308,6 +313,42 @@ public sealed class SessionCatalogIntegrationTests
         Assert.Equal(MessageFinishReasons.Cancelled,
             assistant.GetProperty("FinishReason").GetString());
         Assert.False(assistant.GetProperty("IsBroken").GetBoolean());
+    }
+
+    [Fact]
+    public async Task QueueRunFrameRejectsRunningFrameAndGetFrameStatusReportsIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("");
+        model.StreamDelay = TimeSpan.FromSeconds(2);
+        await using var backend = BackendProcess.Start(workspace, model.BaseUrl);
+
+        var initial = await backend.SendAsync("GetFrameStatus");
+        Assert.False(initial.GetProperty("result")
+            .GetProperty("IsRunning").GetBoolean());
+        await backend.SendAsync("CreateSession");
+        await backend.SendAsync("UserAsk", "hello");
+
+        var running = await backend.SendAsync("GetFrameStatus");
+        Assert.True(running.GetProperty("result")
+            .GetProperty("IsRunning").GetBoolean());
+        var blocked = await backend.SendAsync("QueueRunFrame");
+        Assert.Equal(0, blocked.GetProperty("ok").GetInt32());
+        Assert.Equal("System.InvalidOperationException",
+            blocked.GetProperty("error").GetProperty("Type").GetString());
+        Assert.Contains("frame", blocked.GetProperty("error")
+            .GetProperty("Message").GetString(), StringComparison.OrdinalIgnoreCase);
+        await WaitForFrameFinishedAsync(backend, cancellationToken);
+        var assistant = Assert.Single(await GetMessagesAsync(backend),
+            message => message.GetProperty("Kind").GetInt32() ==
+                (int)Message.MessageKind.Assistant);
+        Assert.Equal("stop", assistant.GetProperty("FinishReason").GetString());
+        Assert.Equal("Here is a reply.", assistant.GetProperty("Content").GetString());
+        var finished = await backend.SendAsync("GetFrameStatus");
+        Assert.False(finished.GetProperty("result")
+            .GetProperty("IsRunning").GetBoolean());
+        Assert.Equal(1, model.RequestCount);
     }
 
     [Fact]

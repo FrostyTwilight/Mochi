@@ -35,13 +35,13 @@ Hot 的判定范围包括启动、继续或控制对话，以及处理对话中�
 | 启用或禁用工具 | `EnableTool`、`DisableTool` | 变为 hot |
 | 控制对话帧 | `StopFrame` | 变为 hot |
 | 临时模型对话 | `TemporaryChat` | 变为 hot |
-| 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools` 等 | 保持原有冷热状态 |
+| 打开或切换会话、分叉、读写消息和元数据、查询、事件和进程控制 | `OpenSession`、`ForkSession`、`AddUserText`、`AddCompactText`、`GetMessages`、`SetMetadata`、`QuerySessions`、`GetTools`、`GetFrameStatus` 等 | 保持原有冷热状态 |
 
 `AddUserText`、`AddSystemText`、`AddUserImage`、`AddCompactText` 只写入持久化消息，不发起对话，所以不会让 cold Backend 变热。下一次 `QueueRunFrame` 会从会话数据中读出这些消息。`AddToolcallResultMessage` 虽然也只追加消息，但属于处理工具调用结果，会让 Backend 变热。以后新增的命令如果会发起模型请求、继续或控制对话帧、处理工具调用结果，或使用对话期间的进程内状态，就属于对话操作。不能根据命令是否很快返回、是否执行成功来判断。
 
 几个判定细节：
 
-- Backend 收到对话命令就立即把自己标为 hot，不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
+- Backend 收到对话命令就立即把自己标为 hot，不等待命令解析、结果或流结束。`QueueRunFrame` 会在后台继续接收流，但上一帧尚未结束时直接失败；`RunToolcall` 会在后台执行工具并立即返回对应请求 ID，命令返回时对话或工具调用还没有结束。
 - 命令失败、被取消、被 `StopFrame` 中止，或者执行时没有打开会话，Backend 仍然保持 hot。对话帧正常结束也不会使它变冷。
 - `TemporaryChat` 不绑定 Session，也不修改会话数据，但它确实进行了模型对话，所以执行它的 Backend 仍然是 hot。这个 Backend 即使没有绑定任何 Session，也不能再拿去打开一个新会话。命令只将请求交给后台执行并立即返回一个请求 ID，多个请求可以并行，助手文本或错误通过带有同一请求 ID 的全局事件返回。
 - `StopFrame` 单独调用可能没有帧可停。只要下发了这个命令，仍按 hot 处理，不给控制类命令留特例。

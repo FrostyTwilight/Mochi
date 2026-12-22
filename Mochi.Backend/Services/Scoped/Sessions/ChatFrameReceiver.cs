@@ -7,10 +7,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
 {
     internal class ChatFrameReceiver(
         SessionMessageManagerService _messages,
-        SessionMetadataService _metadata,
-        GlobalEventService _events)
+        SessionMetadataService _metadata)
     {
-        public async Task RunAsync(IAsyncEnumerable<ChatCompletion> stream,
+        public async Task<GlobalEvent> RunAsync(IAsyncEnumerable<ChatCompletion> stream,
             bool titleRequested, CancellationToken stopToken)
         {
             var parentMessage = new Message()
@@ -233,14 +232,14 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                 }
             }
 
-            _events.Publish(new()
+            return new GlobalEvent
             {
                 Kind = failure is null
                     ? GlobalEvent.EventKind.ChatFrameFinished
                     : GlobalEvent.EventKind.ChatFrameFailed,
                 SessionId = _messages.SessionId,
                 Error = failure is null ? null : BackendError.FromException(failure)
-            });
+            };
         }
 
         private static MessageUsage ToMessageUsage(TokenUsage usage)

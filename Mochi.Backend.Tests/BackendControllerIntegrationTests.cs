@@ -63,6 +63,7 @@ public sealed class BackendControllerIntegrationTests
                 responseReader, cancellationToken));
 
         Assert.Equal(typeof(InvalidOperationException).FullName, error.Error.Type);
+        Assert.Equal(nameof(InvalidOperationException), error.Error.TypeName);
         Assert.Equal(exception.ToString(), error.Error.Message);
         Assert.NotNull(error.Error.StackTrace);
     }
@@ -236,6 +237,7 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("CancelToolcalls", commands);
         Assert.Contains("AddToolcallResultMessage", commands);
         Assert.Contains("GetPendingToolcalls", commands);
+        Assert.Contains("GetFrameStatus", commands);
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);

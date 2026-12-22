@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Tools;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Events;
 using System.ClientModel;
 
 namespace Mochi.Backend.Services.Scoped.Sessions
@@ -15,9 +16,9 @@ namespace Mochi.Backend.Services.Scoped.Sessions
         private readonly ChatHistoryService _history;
         private readonly ChatFrameReceiver _receiver;
         private readonly ToolRegistry _tools;
-
-        private Task? _curTask;
-        private CancellationTokenSource? _chatStopSource = new();
+        private readonly GlobalEventService _events;
+        private readonly Lock _gate = new();
+        private Frame? _frame;
 
 
         public ChatFrameService(
@@ -26,7 +27,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             SessionMetadataService metadata,
             ChatHistoryService history,
             ChatFrameReceiver receiver,
-            ToolRegistry tools)
+            ToolRegistry tools,
+            GlobalEventService events)
         {
             var client = new DeepSeekClient(
                 credential,
@@ -40,39 +42,82 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             _history = history;
             _receiver = receiver;
             _tools = tools;
+            _events = events;
+        }
+
+        public ChatFrameStatus GetStatus()
+        {
+            lock (_gate)
+            {
+                return new ChatFrameStatus
+                {
+                    IsRunning = _frame is { Ended: false }
+                };
+            }
         }
 
         public async Task StopFrameAsync()
         {
-            var stopSource = _chatStopSource;
-            var task = _curTask;
-            _chatStopSource = null;
-            _curTask = null;
-            stopSource?.Cancel();
+            Frame? frame;
+            lock (_gate)
+            {
+                frame = _frame;
+                _frame = null;
+            }
+            if (frame is null)
+            {
+                return;
+            }
+            if (!frame.Ended)
+            {
+                frame.StopSource.Cancel();
+            }
             try
             {
-                if (task is not null)
+                try
                 {
-                    try
-                    {
-                        await task;
-                    }
-                    catch (OperationCanceledException)
-                        when (stopSource?.IsCancellationRequested == true)
-                    {
-                    }
+                    await frame.Task;
+                }
+                catch (OperationCanceledException)
+                    when (frame.StopSource.IsCancellationRequested)
+                {
                 }
             }
             finally
             {
-                stopSource?.Dispose();
+                frame.StopSource.Dispose();
             }
         }
 
         public async Task QueueRunFrameAsync(ChatReasoningEffort thinking,
             CancellationToken cancellationToken)
         {
-            await StopFrameAsync();
+            Frame? previous;
+            lock (_gate)
+            {
+                previous = _frame;
+                if (previous is { Ended: false })
+                {
+                    throw new InvalidOperationException(
+                        "The previous chat frame has not finished yet.");
+                }
+            }
+            if (previous is not null)
+            {
+                lock (_gate)
+                {
+                    _frame = null;
+                }
+                try
+                {
+                    await previous.Task;
+                }
+                finally
+                {
+                    previous.StopSource.Dispose();
+                }
+            }
+
             await _metadata.EnsureValidAsync(cancellationToken);
 
             var chatMessages = await _history.SyncAsync();
@@ -82,7 +127,8 @@ namespace Mochi.Backend.Services.Scoped.Sessions
                     "Toolcall and ToolcallResult messages must be paired before running a frame.");
             }
 
-            _chatStopSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var stopSource =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
             var metadata = await _metadata.GetAsync(cancellationToken);
             var titleRequested = string.IsNullOrWhiteSpace(metadata.SummaryName);
@@ -99,18 +145,41 @@ namespace Mochi.Backend.Services.Scoped.Sessions
             },
             new()
             {
-                CancellationToken = _chatStopSource.Token
+                CancellationToken = stopSource.Token
             });
 
-            var stopToken = _chatStopSource.Token;
-            _curTask = Task.Run(
-                () => _receiver.RunAsync(stream, titleRequested, stopToken),
-                cancellationToken);
+            var stopToken = stopSource.Token;
+            var frame = new Frame(stopSource);
+            lock (_gate)
+            {
+                _frame = frame;
+            }
+            frame.Task = Task.Run(async () =>
+            {
+                GlobalEvent ev;
+                try
+                {
+                    ev = await _receiver.RunAsync(
+                        stream, titleRequested, stopToken);
+                }
+                finally
+                {
+                    frame.Ended = true;
+                }
+                _events.Publish(ev);
+            });
         }
 
         async ValueTask IAsyncDisposable.DisposeAsync()
         {
             await StopFrameAsync();
+        }
+
+        private sealed class Frame(CancellationTokenSource stopSource)
+        {
+            public CancellationTokenSource StopSource { get; } = stopSource;
+            public volatile bool Ended;
+            public Task Task { get; set; } = null!;
         }
     }
 }
