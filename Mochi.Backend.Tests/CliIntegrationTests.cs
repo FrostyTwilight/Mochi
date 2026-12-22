@@ -271,6 +271,94 @@ public sealed class CliIntegrationTests
         Assert.Contains("Usage: :assistant <text>", run.Stderr);
     }
 
+    [Fact]
+    public async Task InteractiveCliCompactsCurrentConversation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            "first question\n:compact\nsecond question\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(3, model.RequestCount);
+        Assert.Contains("Compacted conversation into message", run.Stdout);
+        Assert.Contains("first question", model.RequestBodies[1]);
+        Assert.DoesNotContain("second question", model.RequestBodies[1]);
+        Assert.Contains("Here is a reply.", model.RequestBodies[2]);
+        Assert.Contains("second question", model.RequestBodies[2]);
+        Assert.DoesNotContain("first question", model.RequestBodies[2]);
+    }
+
+    [Fact]
+    public async Task InteractiveCliForksAndSwitchesToTheNewSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            "first question\n:fork\nsecond question\n:session\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(2, model.RequestCount);
+        var sourceId = run.Stderr.Split('\n')
+            .Single(line => line.StartsWith("session:", StringComparison.Ordinal))
+            .Split(' ', StringSplitOptions.TrimEntries)[1];
+        var forkedId = run.Stdout.Split('\n')
+            .Single(line => line.StartsWith("Forked to session:", StringComparison.Ordinal))
+            .Split(':', 2)[1].Trim();
+        Assert.NotEqual(sourceId, forkedId);
+        Assert.Equal(2, CountOccurrences(run.Stdout, forkedId));
+        Assert.Contains("first question", model.RequestBodies[1]);
+        Assert.Contains("second question", model.RequestBodies[1]);
+    }
+
+    [Fact]
+    public async Task InteractiveCliForkCanStopAtAMessageBoundary()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            "first question\n:fork 1\nsecond question\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(2, model.RequestCount);
+        Assert.Contains("Forked to session:", run.Stdout);
+        Assert.Contains("first question", model.RequestBodies[1]);
+        Assert.Contains("second question", model.RequestBodies[1]);
+        Assert.DoesNotContain("Here is a reply.", model.RequestBodies[1]);
+    }
+
+    [Fact]
+    public async Task InteractiveCliCompactAndForkRequireACurrentSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            ":compact\n:fork\n:quit\n", cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(0, model.RequestCount);
+        Assert.Equal(2, CountOccurrences(run.Stdout, "No current session."));
+    }
+
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,
         string snapshotPath, string baseUrl, CancellationToken cancellationToken)
     {

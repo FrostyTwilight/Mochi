@@ -507,6 +507,11 @@ stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Ba
 - `:sessions [name]`：按创建时间从新到旧列出 Session，可省略参数或按摘要名称的
   不区分大小写子串筛选；每行依次显示 Session ID、创建时间、摘要名称和工作区，
   当前 Session 标注 `current`，失效 Session 标注 `invalid`；
+- `:compact`：用当前 thinking 强度执行 `CompactAgent`，压缩当前 Session 的对话并
+  打印新 `Compact` 消息的 ID；当前没有 Session 时提示 `No current session.`；
+- `:fork [messageId]`：执行 `ForkSession` 分叉当前 Session 并切换到新 Session，
+  打印新 Session ID；可选的 `messageId` 只复制 ID 小于等于该边界的消息。当前没有
+  Session 时提示 `No current session.`；参数不是消息 ID 时打印用法；
 - `:restart`：停止当前 Session 的 Backend，下一个提示词会启动新的 Backend；
 - `:enable <tools>`：启用后续提示词的工具，可用逗号或空格分隔多个名称；
 - `:disable <tools>`：禁用后续提示词的工具；

@@ -257,6 +257,12 @@ namespace Mochi.Cli
                 case ":sessions":
                     await ListSessionsAsync(argument);
                     return true;
+                case ":compact":
+                    await CompactAsync();
+                    return true;
+                case ":fork":
+                    await ForkAsync(argument);
+                    return true;
                 case ":restart":
                     if (_sessionId is null)
                     {
@@ -383,6 +389,51 @@ namespace Mochi.Cli
             }
         }
 
+        private async Task CompactAsync()
+        {
+            if (_sessionId is null)
+            {
+                Console.WriteLine("No current session.");
+                return;
+            }
+
+            await using var driver = await _runtime.OpenSessionAsync(
+                _sessionId, _backendProfile);
+            var messageId = await driver.SendAsync<long>(
+                "CompactAgent", [_thinking]);
+            Console.WriteLine(
+                $"Compacted conversation into message {messageId}.");
+        }
+
+        private async Task ForkAsync(string? argument)
+        {
+            if (_sessionId is null)
+            {
+                Console.WriteLine("No current session.");
+                return;
+            }
+
+            long? messageId = null;
+            if (argument is not null)
+            {
+                if (!long.TryParse(argument, out var parsed))
+                {
+                    Console.Error.WriteLine("Usage: :fork [messageId]");
+                    return;
+                }
+                messageId = parsed;
+            }
+
+            await using var driver = await _runtime.OpenSessionAsync(
+                _sessionId, _backendProfile);
+            var forkedId = messageId is { } id
+                ? await driver.SendAsync<string>(
+                    "ForkSession", [id.ToString()])
+                : await driver.SendAsync<string>("ForkSession");
+            _sessionId = forkedId;
+            Console.WriteLine($"Forked to session: {forkedId}");
+        }
+
         private BackendController CreateController()
         {
             return new BackendController(new BackendControllerOptions
@@ -484,6 +535,8 @@ namespace Mochi.Cli
                   :new               Start a new session on the next prompt
                   :session [id]      Show or switch the current session id
                   :sessions [name]   List sessions, optionally filtered by summary name
+                  :compact           Summarize the current conversation into a compact message
+                  :fork [messageId]  Fork the current session and switch to the new session
                   :restart           Stop the current session's backend
                   :enable <tools>    Enable tools for later prompts
                   :disable <tools>   Disable tools for later prompts
