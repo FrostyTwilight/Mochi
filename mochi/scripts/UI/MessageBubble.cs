@@ -32,7 +32,7 @@ public partial class MessageBubble : HBoxContainer
         originPill.Visible = !user;
         if (!user)
         {
-            GetNode<Label>("%OriginLabel").Text = message.Origin == "deepseek" ? "DeepSeek" : "本地整理";
+            GetNode<Label>("%OriginLabel").Text = message.Origin == "deepseek" ? "DeepSeek Agent" : "本地说明";
         }
 
         var body = GetNode<RichTextLabel>("%Body");

@@ -109,14 +109,6 @@ public sealed class WorkbenchStore
             return false;
         }
 
-        foreach (var artifact in Data.Artifacts)
-        {
-            if (artifact.SourceRecordIds.Remove(id))
-            {
-                artifact.UpdatedAt = _time.GetLocalNow();
-            }
-        }
-
         Save();
         return true;
     }
@@ -294,66 +286,11 @@ public sealed class WorkbenchStore
             .ToList();
     }
 
-    public Artifact AddArtifact(string title, ArtifactKind kind, string content,
-        IEnumerable<string> sourceRecordIds, string? sourceConversationId = null)
+    public void SetBackendSessionId(string conversationId, string backendSessionId)
     {
-        title = title.Trim();
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        var now = _time.GetLocalNow();
-        var artifact = new Artifact
-        {
-            Title = title,
-            Kind = kind,
-            Content = content,
-            SourceRecordIds = [.. sourceRecordIds],
-            SourceConversationId = sourceConversationId,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        Data.Artifacts.Add(artifact);
+        var conversation = FindConversation(conversationId);
+        conversation.BackendSessionId = backendSessionId;
         Save();
-        return artifact;
-    }
-
-    public Artifact UpdateArtifact(string id, string title, string content)
-    {
-        var artifact = FindArtifact(id);
-        title = title.Trim();
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        artifact.Title = title;
-        artifact.Content = content;
-        artifact.UpdatedAt = _time.GetLocalNow();
-        Save();
-        return artifact;
-    }
-
-    public bool DeleteArtifact(string id)
-    {
-        var removed = Data.Artifacts.RemoveAll(a => a.Id == id) > 0;
-        if (removed)
-        {
-            Save();
-        }
-
-        return removed;
-    }
-
-    public Artifact FindArtifact(string id) =>
-        Data.Artifacts.FirstOrDefault(a => a.Id == id)
-        ?? throw new KeyNotFoundException($"找不到产物：{id}");
-
-    public IReadOnlyList<Artifact> SearchArtifacts(string query = "")
-    {
-        query = query.Trim();
-        var artifacts = Data.Artifacts.AsEnumerable();
-        if (query.Length > 0)
-        {
-            artifacts = artifacts.Where(a =>
-                a.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                a.Content.Contains(query, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return artifacts.OrderByDescending(a => a.UpdatedAt).ToList();
     }
 
     public void CycleSendShortcut()

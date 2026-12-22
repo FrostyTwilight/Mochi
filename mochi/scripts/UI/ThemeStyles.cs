@@ -22,19 +22,6 @@ public static class ThemeStyles
         label.Text = category;
     }
 
-    public static void SetKindPill(PanelContainer pill, Label label, ArtifactKind kind)
-    {
-        var suffix = kind switch
-        {
-            ArtifactKind.Checklist => "Accent",
-            ArtifactKind.Note => "Blue",
-            _ => "Amber"
-        };
-        pill.ThemeTypeVariation = "Pill" + suffix;
-        label.ThemeTypeVariation = "LabelPill" + suffix;
-        label.Text = kind.ToDisplayName();
-    }
-
     public static string Truncate(string text, int length) =>
         text.Length <= length ? text : text[..length] + "…";
 }

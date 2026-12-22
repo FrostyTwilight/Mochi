@@ -1,9 +1,19 @@
-[gd_scene format=3]
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/UI/ChatPage.cs" id="1_script"]
 
 [node name="ChatView" type="VBoxContainer"]
 visible = false
 size_flags_horizontal = 3
 size_flags_vertical = 3
+script = ExtResource("1_script")
+
+[node name="AgentStatusLabel" type="Label" parent="."]
+visible = false
+layout_mode = 2
+theme_type_variation = &"LabelSmallMuted"
+text = "正在连接 DeepSeek Agent…"
+horizontal_alignment = 1
 
 [node name="EmptyChatPanel" type="CenterContainer" parent="."]
 unique_name_in_owner = true
@@ -35,7 +45,7 @@ horizontal_alignment = 1
 [node name="ChatEmptyDetail" type="Label" parent="EmptyChatPanel/Hero"]
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-text = "记录你的思考，也可以让我结合本地记录，帮你找到线索和下一步。"
+text = "记录你的思考，也可以直接问我。对话由 DeepSeek Agent 回复，只读工具仅访问文档目录。"
 horizontal_alignment = 1
 autowrap_mode = 3
 
@@ -56,7 +66,7 @@ focus_mode = 0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"SoftButton"
 theme_override_font_sizes/font_size = 12
-text = "帮我整理今天的记录"
+text = "你好，介绍一下你自己"
 
 [node name="QuickPrompt2" type="Button" parent="EmptyChatPanel/Hero/Suggestions"]
 unique_name_in_owner = true
@@ -65,7 +75,7 @@ focus_mode = 0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"SoftButton"
 theme_override_font_sizes/font_size = 12
-text = "给我一份行动清单"
+text = "帮我把这个想法拆成下一步"
 
 [node name="QuickPrompt3" type="Button" parent="EmptyChatPanel/Hero/Suggestions"]
 unique_name_in_owner = true
@@ -74,7 +84,7 @@ focus_mode = 0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"SoftButton"
 theme_override_font_sizes/font_size = 12
-text = "把这个主题复盘一下"
+text = "我该先验证什么？"
 
 [node name="ChatScroll" type="ScrollContainer" parent="."]
 unique_name_in_owner = true

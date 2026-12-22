@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3 uid="uid://bfouw0honwqb6"]
+[gd_scene load_steps=11 format=3 uid="uid://bfouw0honwqb6"]
 
 [ext_resource type="Theme" path="res://theme/workbench.tres" id="1_theme"]
 [ext_resource type="Script" path="res://scripts/Main.cs" id="2_main"]
@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://scene/dialogs/text_prompt_dialog.tscn" id="7_prompt"]
 [ext_resource type="PackedScene" path="res://scene/dialogs/record_editor_dialog.tscn" id="8_record_editor"]
 [ext_resource type="PackedScene" path="res://scene/dialogs/category_manager_dialog.tscn" id="9_categories"]
+[ext_resource type="PackedScene" path="res://scene/quick_capture_window.tscn" id="12_capture"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -48,13 +49,13 @@ theme_type_variation = &"SidebarPanel"
 [node name="Margin" type="MarginContainer" parent="App/Sidebar"]
 layout_mode = 2
 theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 20
+theme_override_constants/margin_top = 14
 theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 14
+theme_override_constants/margin_bottom = 8
 
 [node name="Column" type="VBoxContainer" parent="App/Sidebar/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/separation = 4
 
 [node name="Brand" type="HBoxContainer" parent="App/Sidebar/Margin/Column"]
 layout_mode = 2
@@ -90,11 +91,6 @@ layout_mode = 2
 theme_type_variation = &"LabelTiny"
 text = "思考工作台"
 
-[node name="Gap1" type="Control" parent="App/Sidebar/Margin/Column"]
-custom_minimum_size = Vector2(0, 8)
-layout_mode = 2
-mouse_filter = 2
-
 [node name="NewConversationButton" type="Button" parent="App/Sidebar/Margin/Column"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -110,7 +106,7 @@ theme_override_constants/separation = 4
 
 [node name="HomeButton" type="Button" parent="App/Sidebar/Margin/Column/Nav"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 38)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -123,7 +119,7 @@ alignment = 0
 
 [node name="RecordsButton" type="Button" parent="App/Sidebar/Margin/Column/Nav"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 38)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -133,10 +129,16 @@ theme_type_variation = &"NavButton"
 text = "▤  记录库"
 alignment = 0
 
-[node name="Gap2" type="Control" parent="App/Sidebar/Margin/Column"]
-custom_minimum_size = Vector2(0, 2)
+[node name="QuickCaptureButton" type="Button" parent="App/Sidebar/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
-mouse_filter = 2
+size_flags_horizontal = 3
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"SoftButton"
+text = "✎  速记悬窗"
+alignment = 0
 
 [node name="Divider1" type="ColorRect" parent="App/Sidebar/Margin/Column"]
 custom_minimum_size = Vector2(0, 1)
@@ -165,7 +167,7 @@ text = "0"
 
 [node name="ConversationSearch" type="LineEdit" parent="App/Sidebar/Margin/Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 34)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
 theme_type_variation = &"SidebarLineEdit"
 placeholder_text = "搜索会话"
@@ -208,7 +210,7 @@ text = "本地保存 · 自动写入"
 
 [node name="ShortcutButton" type="Button" parent="App/Sidebar/Margin/Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 30)
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -442,6 +444,8 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 13
 text = "已保存"
+
+[node name="QuickCaptureWindow" parent="." instance=ExtResource("12_capture")]
 
 [node name="DialogLayer" type="Control" parent="."]
 z_index = 70

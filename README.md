@@ -28,6 +28,10 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 
 配置项、协议和全部 CLI 选项见 [Backend 行为与使用](docs/backend.md)。
 
+桌面工作台使用 Godot 4.8 .NET 版运行。对话通过 Mochi Agent loop 调用 DeepSeek，
+需要在启动前端前设置 `MOCHI_BACKEND_API_KEY`；运行方式、快捷操作和本地数据位置见
+[桌面工作台](docs/frontend.md)。
+
 ## 项目结构
 
 | 目录 | 内容 |
@@ -39,7 +43,7 @@ dotnet run --project Mochi.Cli -- --workdir Mochi.Backend --tools read,listdir,g
 | `Mochi.Protocol` | Client 与 Backend 共用的协议、消息和事件类型。 |
 | `Mochi.Backend.Tests` | Backend、Client 运行时和 CLI 的测试；`Mochi.Backend.Tests.FixtureTools` 是测试用外部工具程序集。 |
 | `mochi` | Godot 4.8 桌面工作台工程：场景、主题和前端绑定脚本。 |
-| `Mochi.Frontend.Core` | 不依赖 Godot 的前端核心：工作台数据模型、JSON 持久化、检索与记录整合。 |
+| `Mochi.Frontend.Core` | 不依赖 Godot 的前端核心：工作台数据模型、JSON 持久化与检索。 |
 | `Mochi.Frontend.Tests` | 前端核心的 xUnit 测试。 |
 | `docs` | 设计文档。 |
 

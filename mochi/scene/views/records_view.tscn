@@ -1,10 +1,13 @@
-[gd_scene format=3]
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/UI/RecordsPage.cs" id="1_script"]
 
 [node name="RecordsView" type="VBoxContainer"]
 visible = false
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 11
+script = ExtResource("1_script")
 
 [node name="Header" type="HBoxContainer" parent="."]
 layout_mode = 2
@@ -27,7 +30,6 @@ theme_type_variation = &"LabelMuted"
 text = "把每条碎片留在手边，也随时能让它们彼此连接。"
 
 [node name="ImportButton" type="Button" parent="Header"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 focus_mode = 0
@@ -36,7 +38,6 @@ theme_type_variation = &"SoftButton"
 text = "导入文本"
 
 [node name="AddRecordButton" type="Button" parent="Header"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 focus_mode = 0
@@ -46,7 +47,6 @@ theme_override_font_sizes/font_size = 12
 text = "＋ 记一条"
 
 [node name="RecordSearch" type="LineEdit" parent="."]
-unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 placeholder_text = "搜索内容、分类或来源…"
@@ -57,14 +57,12 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="CategoryChips" type="HFlowContainer" parent="FilterRow"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/h_separation = 7
 theme_override_constants/v_separation = 7
 
 [node name="ManageCategoriesButton" type="Button" parent="FilterRow"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 focus_mode = 0
@@ -76,7 +74,6 @@ text = "管理分类"
 layout_mode = 2
 
 [node name="RecordResultLabel" type="Label" parent="ResultRow"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelSmallMuted"
 text = "共 0 条记录"
@@ -88,7 +85,6 @@ size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
 [node name="RecordList" type="VBoxContainer" parent="RecordScroll"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8

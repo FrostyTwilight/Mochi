@@ -1,6 +1,6 @@
 namespace Mochi.Frontend.Core;
 
-/// <summary>First-run records so a fresh workbench demonstrates every view.</summary>
+/// <summary>First-run records and one example conversation.</summary>
 public static class SeedData
 {
     public static void Populate(WorkbenchData data, DateTimeOffset now)
@@ -20,31 +20,6 @@ public static class SeedData
             NewRecord("读到一句话：好的工具不是替用户做决定，而是让他更早看见问题。", "学习", "速记", at(18, 8))
         };
         data.Records.AddRange(records);
-
-        var engine = new SynthesisEngine();
-        var review = engine.Synthesize(records.Take(6).ToList(), ArtifactKind.Review,
-            "独立咖啡店库存工具 · 主题复盘", now);
-        var checklist = engine.Synthesize(records.Take(6).ToList(), ArtifactKind.Checklist,
-            "从访谈到验证 · 本周行动清单", now);
-
-        data.Artifacts.Add(new Artifact
-        {
-            Title = review.Title,
-            Kind = review.Kind,
-            Content = review.Markdown,
-            SourceRecordIds = records.Take(6).Select(r => r.Id).ToList(),
-            CreatedAt = now.AddMinutes(-48),
-            UpdatedAt = now.AddMinutes(-48)
-        });
-        data.Artifacts.Add(new Artifact
-        {
-            Title = checklist.Title,
-            Kind = checklist.Kind,
-            Content = checklist.Markdown,
-            SourceRecordIds = records.Take(6).Select(r => r.Id).ToList(),
-            CreatedAt = now.AddMinutes(-18),
-            UpdatedAt = now.AddMinutes(-18)
-        });
 
         var conversation = new Conversation
         {
@@ -74,7 +49,7 @@ public static class SeedData
 
                 > 先别急着做 POS。把“预测是否准确、店主要不要用”这两个问题验证清楚，再谈功能范围。
 
-                这组想法还可以在「工作台」勾选相关记录，整理成一份可继续编辑的复盘报告。
+                这组想法还可以在「工作台」勾选相关记录，由 DeepSeek 整理成一份可继续编辑的复盘报告。
                 """,
             Origin = "local",
             CreatedAt = now.AddMinutes(-115)

@@ -19,7 +19,7 @@ public sealed class WorkbenchStoreTests : IDisposable
     }
 
     [Fact]
-    public void SaveAndReopen_PreservesRecordsConversationsAndArtifacts()
+    public void SaveAndReopen_PreservesRecordsConversationsAndBackendSessionId()
     {
         var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
         store.AddCategory("项目");
@@ -27,15 +27,13 @@ public sealed class WorkbenchStoreTests : IDisposable
         var conversation = store.CreateConversation();
         store.AddMessage(conversation.Id, "user", "先验证哪个问题？");
         store.AddMessage(conversation.Id, "assistant", "先验证补货是否真的依赖预测。");
-        var artifact = store.AddArtifact("验证计划", ArtifactKind.Checklist, "- [ ] 整理纪要",
-            [record.Id], conversation.Id);
+        store.SetBackendSessionId(conversation.Id, "backend-session-1");
 
         var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: false);
 
         Assert.Equal("项目", reopened.Data.Categories[^2]);
         Assert.Equal(record.Content, reopened.Data.Records.Single().Content);
-        Assert.Equal(record.Id, reopened.Data.Artifacts.Single().SourceRecordIds.Single());
-        Assert.Equal(artifact.SourceConversationId, reopened.Data.Conversations.Single().Id);
+        Assert.Equal("backend-session-1", reopened.Data.Conversations.Single().BackendSessionId);
         Assert.Equal("先验证哪个问题", reopened.Data.Conversations.Single().Title);
         Assert.Equal(2, reopened.Data.Conversations.Single().Messages.Count);
         Assert.False(File.Exists(_path + ".tmp"));
@@ -58,17 +56,14 @@ public sealed class WorkbenchStoreTests : IDisposable
     }
 
     [Fact]
-    public void DeleteRecord_RemovesItFromArtifactSources()
+    public void DeleteRecord_ReportsWhetherARecordWasRemoved()
     {
         var store = WorkbenchStore.Open(_path, seedOnFirstRun: false);
-        var keep = store.AddRecord("保留的记录", "灵感");
         var remove = store.AddRecord("要删除的记录", "灵感");
-        var artifact = store.AddArtifact("复盘", ArtifactKind.Review, "# 复盘", [keep.Id, remove.Id]);
 
         Assert.True(store.DeleteRecord(remove.Id));
         Assert.False(store.DeleteRecord(remove.Id));
-
-        Assert.Equal([keep.Id], store.FindArtifact(artifact.Id).SourceRecordIds);
+        Assert.Empty(store.Data.Records);
     }
 
     [Fact]
@@ -110,7 +105,6 @@ public sealed class WorkbenchStoreTests : IDisposable
         var seeded = WorkbenchStore.Open(_path, seedOnFirstRun: true,
             now: new DateTimeOffset(2026, 12, 22, 20, 0, 0, TimeSpan.FromHours(8)));
         Assert.True(seeded.Data.Records.Count >= 5);
-        Assert.Equal(2, seeded.Data.Artifacts.Count);
         Assert.Single(seeded.Data.Conversations);
 
         var reopened = WorkbenchStore.Open(_path, seedOnFirstRun: true);

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Mochi.UI;
 
-/// <summary>A deliberately small Markdown-to-BBCode renderer for the artifact preview.</summary>
+/// <summary>A deliberately small Markdown-to-BBCode renderer for Agent messages.</summary>
 public static partial class MarkdownRenderer
 {
     [GeneratedRegex(@"\*\*(.+?)\*\*", RegexOptions.Compiled)]

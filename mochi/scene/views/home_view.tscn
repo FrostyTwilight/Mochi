@@ -1,9 +1,12 @@
-[gd_scene format=3]
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/UI/HomePage.cs" id="1_script"]
 
 [node name="HomeView" type="VBoxContainer"]
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 14
+script = ExtResource("1_script")
 
 [node name="Header" type="HBoxContainer" parent="."]
 layout_mode = 2
@@ -15,7 +18,6 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 3
 
 [node name="DateLabel" type="Label" parent="Header/HeadingColumn"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelEyebrow"
 text = "2026年12月22日  ·  星期二"
@@ -28,10 +30,9 @@ text = "把零散的念头，变成清晰的下一步。"
 [node name="SubtitleLabel" type="Label" parent="Header/HeadingColumn"]
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-text = "记录、对话、整理，都在一个工作台里完成。"
+text = "记录与对话都在一个工作台里完成。"
 
 [node name="ImportButton" type="Button" parent="Header"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 focus_mode = 0
@@ -65,7 +66,6 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 0
 
 [node name="TodayNumber" type="Label" parent="Stats/TodayStat/Row/Text"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelHeading"
 theme_override_font_sizes/font_size = 23
@@ -108,7 +108,6 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 0
 
 [node name="AllNumber" type="Label" parent="Stats/AllStat/Row/Text"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelHeading"
 theme_override_font_sizes/font_size = 23
@@ -151,7 +150,6 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 0
 
 [node name="ConversationNumber" type="Label" parent="Stats/ConversationStat/Row/Text"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelHeading"
 theme_override_font_sizes/font_size = 23
@@ -170,13 +168,12 @@ text = "历史会话"
 [node name="Caption" type="Label" parent="Stats/ConversationStat/Row/Text/CaptionRow"]
 layout_mode = 2
 theme_type_variation = &"LabelTiny"
-text = "可以继续、重命名或删除"
+text = "继续、重命名或删除"
 
 [node name="Body" type="HBoxContainer" parent="."]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_constants/separation = 16
 
 [node name="RecordsPanel" type="PanelContainer" parent="Body"]
 layout_mode = 2
@@ -193,7 +190,6 @@ layout_mode = 2
 theme_override_constants/separation = 7
 
 [node name="HomeListTitle" type="Label" parent="Body/RecordsPanel/RecordsColumn/RecordsHeader"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelHeading"
 text = "今日记录"
@@ -203,7 +199,6 @@ layout_mode = 2
 theme_type_variation = &"PillAccent"
 
 [node name="CountLabel" type="Label" parent="Body/RecordsPanel/RecordsColumn/RecordsHeader/HomeRecordCount"]
-unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelPillAccent"
 text = "0"
@@ -214,15 +209,10 @@ size_flags_horizontal = 3
 mouse_filter = 2
 
 [node name="AllRecordsButton" type="Button" parent="Body/RecordsPanel/RecordsColumn/RecordsHeader"]
-unique_name_in_owner = true
 layout_mode = 2
 focus_mode = 0
 mouse_default_cursor_shape = 2
-theme_type_variation = &"GhostButton"
-theme_override_colors/font_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_colors/font_hover_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_colors/font_pressed_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_font_sizes/font_size = 12
+theme_type_variation = &"AccentGhostButton"
 text = "全部记录 →"
 
 [node name="HomeRecordScroll" type="ScrollContainer" parent="Body/RecordsPanel/RecordsColumn"]
@@ -232,61 +222,7 @@ size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
 [node name="HomeRecordList" type="VBoxContainer" parent="Body/RecordsPanel/RecordsColumn/HomeRecordScroll"]
-unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
-
-[node name="SideColumn" type="VBoxContainer" parent="Body"]
-custom_minimum_size = Vector2(320, 0)
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 14
-
-[node name="RecentPanel" type="PanelContainer" parent="Body/SideColumn"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-theme_type_variation = &"RecentPanel"
-
-[node name="RecentColumn" type="VBoxContainer" parent="Body/SideColumn/RecentPanel"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="RecentHeader" type="HBoxContainer" parent="Body/SideColumn/RecentPanel/RecentColumn"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="Title" type="Label" parent="Body/SideColumn/RecentPanel/RecentColumn/RecentHeader"]
-layout_mode = 2
-theme_type_variation = &"LabelSubHeading"
-text = "最近会话"
-
-[node name="Spacer" type="Control" parent="Body/SideColumn/RecentPanel/RecentColumn/RecentHeader"]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
-
-[node name="NewChatSideButton" type="Button" parent="Body/SideColumn/RecentPanel/RecentColumn/RecentHeader"]
-unique_name_in_owner = true
-layout_mode = 2
-focus_mode = 0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"GhostButton"
-theme_override_colors/font_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_colors/font_hover_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_colors/font_pressed_color = Color(0.5568628, 0.79607844, 0.9529412, 1)
-theme_override_font_sizes/font_size = 12
-text = "新对话 →"
-
-[node name="RecentConversationScroll" type="ScrollContainer" parent="Body/SideColumn/RecentPanel/RecentColumn"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-
-[node name="RecentConversationList" type="VBoxContainer" parent="Body/SideColumn/RecentPanel/RecentColumn/RecentConversationScroll"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 4
+*** End Patch
