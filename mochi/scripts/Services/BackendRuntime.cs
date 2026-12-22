@@ -96,6 +96,39 @@ public static class BackendRuntime
             return Path.GetFullPath(configured);
         }
 
+        var executableDirectory = Path.GetDirectoryName(OS.GetExecutablePath()) ?? "";
+        foreach (var startDirectory in new[] { executableDirectory, AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrEmpty(startDirectory))
+            {
+                continue;
+            }
+
+            var directory = new DirectoryInfo(startDirectory);
+            for (var depth = 0; depth < 3 && directory is not null; depth++)
+            {
+                var candidate = Path.Combine(directory.FullName, "Mochi.Backend.exe");
+                if (File.Exists(candidate))
+                {
+                    return Path.GetFullPath(candidate);
+                }
+
+                directory = directory.Parent;
+            }
+        }
+
+        if (Directory.Exists(executableDirectory))
+        {
+            foreach (var dataDirectory in Directory.GetDirectories(executableDirectory, "data_*"))
+            {
+                var candidate = Path.Combine(dataDirectory, "Mochi.Backend.exe");
+                if (File.Exists(candidate))
+                {
+                    return Path.GetFullPath(candidate);
+                }
+            }
+        }
+
         var projectDirectory = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), ".."));
         foreach (var configuration in new[] { "Debug", "Release" })
         {

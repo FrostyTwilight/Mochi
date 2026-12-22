@@ -193,6 +193,7 @@ public partial class ChatPage : VBoxContainer
         }
         catch (Exception exception)
         {
+            GD.PrintErr("Agent chat failed: " + exception);
             _bus.Notify("对话失败：" + FirstLine(exception.Message), error: true);
         }
         finally

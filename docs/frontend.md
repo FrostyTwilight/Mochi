@@ -144,6 +144,27 @@ $env:MOCHI_BACKEND_EXE = "$PWD\Mochi.Backend\bin\Debug\net11.0\Mochi.Backend.exe
 `MOCHI_DATA_PATH` 只用于指向隔离的数据文件。成功时日志以 `MOCHI_SMOKE_OK` 结尾并
 自动退出。
 
+## 导出 Windows 程序
+
+`mochi/Mochi.csproj` 正常引用 `Mochi.Backend`，并通过 `CopyBackendToOutput` 把
+Backend 的完整输出（exe、dll、deps/runtimeconfig、配置和运行时依赖）复制到
+`$(OutDir)`。`dotnet publish` 和 Godot 导出会把它们自动放进
+`data_Mochi_windows_x86_64`，与前端程序集同级；不需要手工搬运 Backend 文件。
+运行时依次从 Godot exe 所在目录、`AppContext.BaseDirectory` 及相邻的 `data_*`
+目录查找 `Mochi.Backend.exe`，也可用 `MOCHI_BACKEND_EXE` 显式覆盖。
+
+`mochi/export_presets.cfg` 提供 `Windows Desktop` 预设。先创建目标目录，再导出：
+
+```powershell
+New-Item -ItemType Directory -Force dist\Mochi-Windows-x64 | Out-Null
+& $godot --path mochi --export-release "Windows Desktop" "dist\Mochi-Windows-x64\Mochi.Frontend.exe"
+```
+
+这台机器上的 Godot 4.8 在 `--headless` 下打开 C# 编辑器会崩溃，所以导出时不要加
+`--headless`。导出目录需要预先存在，否则 Godot 会直接报“导出路径不存在”。
+交付时把整个 `Mochi-Windows-x64` 目录打包，`Mochi.Frontend.exe` 和
+`data_Mochi_windows_x86_64` 必须放在一起。
+
 ## 当前边界
 
 - 对话依赖 DeepSeek 与 Mochi Backend；未配置 Key 时会明确失败。

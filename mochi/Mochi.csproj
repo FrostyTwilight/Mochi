@@ -10,10 +10,25 @@
     <ProjectReference Include="..\Mochi.Frontend.Core\Mochi.Frontend.Core.csproj" />
     <ProjectReference Include="..\Mochi.Client\Mochi.Client.csproj" />
     <ProjectReference Include="..\Mochi.Client.Agents\Mochi.Client.Agents.csproj" />
+    <ProjectReference Include="..\Mochi.Backend\Mochi.Backend.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
   </ItemGroup>
- 
+
+  <Target Name="CopyBackendToOutput" AfterTargets="Build">
+    <PropertyGroup>
+      <BackendBinDirectory>$(MSBuildThisFileDirectory)..\Mochi.Backend\bin\$(Configuration)\net11.0\</BackendBinDirectory>
+      <BackendRidDirectory>$(BackendBinDirectory)win-x64\</BackendRidDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <BackendOutput Include="$(BackendRidDirectory)**\*.*" Condition="Exists('$(BackendRidDirectory)')" />
+      <BackendOutput Include="$(BackendBinDirectory)**\*.*"
+                     Exclude="$(BackendBinDirectory)win-x64\**\*.*;$(BackendBinDirectory)win-arm64\**\*.*"
+                     Condition="!Exists('$(BackendRidDirectory)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BackendOutput)" DestinationFolder="$(OutDir)%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
