@@ -343,7 +343,7 @@ public sealed class CliIntegrationTests
     }
 
     [Fact]
-    public async Task InteractiveCliCompactAndForkRequireACurrentSession()
+    public async Task InteractiveCliLastSessionCommandsRequireACurrentSession()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -352,11 +352,57 @@ public sealed class CliIntegrationTests
         await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
 
         var run = await RunCliAsync(workspace, snapshotPath, [],
-            ":compact\n:fork\n:quit\n", cancellationToken);
+            ":compact\n:fork\n:last-message\n:quit\n", cancellationToken);
 
         Assert.Equal(0, run.ExitCode);
         Assert.Equal(0, model.RequestCount);
-        Assert.Equal(2, CountOccurrences(run.Stdout, "No current session."));
+        Assert.Equal(3, CountOccurrences(run.Stdout, "No current session."));
+    }
+
+    [Fact]
+    public async Task InteractiveCliPrintsTheLastMessageId()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+
+        var run = await RunCliAsync(workspace, snapshotPath, [],
+            "first question\n:system inserted system\n:last-message\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(1, model.RequestCount);
+        var lines = run.Stdout.Split('\n')
+            .Select(line => line.Trim())
+            .ToArray();
+        Assert.Contains("Inserted system message 3.", lines);
+        Assert.Contains("3", lines);
+    }
+
+    [Fact]
+    public async Task InteractiveCliReportsWhenTheCurrentSessionHasNoMessages()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        await using var model = await FakeChatCompletionServer.StartAsync("CLI test");
+        var snapshotPath = Path.Combine(workspace.Root, "cli-snapshot.json");
+        await WriteSnapshotAsync(workspace, snapshotPath, model.BaseUrl, cancellationToken);
+        string sessionId;
+        await using (var backend = BackendProcess.Start(workspace, model.BaseUrl))
+        {
+            sessionId = (await backend.SendAsync("CreateSession"))
+                .GetProperty("result").GetString()!;
+        }
+
+        var run = await RunCliAsync(workspace, snapshotPath,
+            ["--session", sessionId], ":last-message\n:quit\n",
+            cancellationToken);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(0, model.RequestCount);
+        Assert.Contains("No messages.", run.Stdout);
     }
 
     private static async Task WriteSnapshotAsync(TestWorkspace workspace,

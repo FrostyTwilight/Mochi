@@ -3,6 +3,7 @@ using Mochi.Client;
 using Mochi.Client.Agents;
 using Mochi.Client.Sessions;
 using Mochi.Protocol.Backend;
+using Mochi.Protocol.Messages;
 using Mochi.Protocol.Sessions;
 using System.Text.Json;
 
@@ -263,6 +264,12 @@ namespace Mochi.Cli
                 case ":fork":
                     await ForkAsync(argument);
                     return true;
+                case ":last-message":
+                case ":last-message-id":
+                case ":last-id":
+                case ":last":
+                    await ShowLastMessageIdAsync();
+                    return true;
                 case ":restart":
                     if (_sessionId is null)
                     {
@@ -387,6 +394,26 @@ namespace Mochi.Cli
                 Console.WriteLine(
                     $"{session.SessionId}  {createdAt}  {title}  {workspace}{suffix}");
             }
+        }
+
+        private async Task ShowLastMessageIdAsync()
+        {
+            if (_sessionId is null)
+            {
+                Console.WriteLine("No current session.");
+                return;
+            }
+
+            await using var driver = await _runtime.OpenSessionAsync(
+                _sessionId, _backendProfile);
+            var messages = await driver.SendAsync<Message[]>(
+                "GetMessages", ["0", "1"]);
+            if (messages.Length == 0)
+            {
+                Console.WriteLine("No messages.");
+                return;
+            }
+            Console.WriteLine(messages[^1].Id);
         }
 
         private async Task CompactAsync()
@@ -537,6 +564,7 @@ namespace Mochi.Cli
                   :sessions [name]   List sessions, optionally filtered by summary name
                   :compact           Summarize the current conversation into a compact message
                   :fork [messageId]  Fork the current session and switch to the new session
+                  :last-message      Print the last message id in the current session
                   :restart           Stop the current session's backend
                   :enable <tools>    Enable tools for later prompts
                   :disable <tools>   Disable tools for later prompts

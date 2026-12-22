@@ -512,6 +512,9 @@ stderr。提示词执行期间按 Ctrl+C 会取消本次运行并停止当前 Ba
 - `:fork [messageId]`：执行 `ForkSession` 分叉当前 Session 并切换到新 Session，
   打印新 Session ID；可选的 `messageId` 只复制 ID 小于等于该边界的消息。当前没有
   Session 时提示 `No current session.`；参数不是消息 ID 时打印用法；
+- `:last-message`（别名 `:last-message-id`、`:last-id`、`:last`）：只打印当前
+  Session 中最后一条消息的 ID；当前没有 Session 时提示 `No current session.`，
+  Session 中还没有消息时提示 `No messages.`；
 - `:restart`：停止当前 Session 的 Backend，下一个提示词会启动新的 Backend；
 - `:enable <tools>`：启用后续提示词的工具，可用逗号或空格分隔多个名称；
 - `:disable <tools>`：禁用后续提示词的工具；
