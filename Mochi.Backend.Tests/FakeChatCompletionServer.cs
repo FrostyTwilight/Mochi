@@ -16,6 +16,7 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     private readonly string _title;
     private readonly Lock _requestBodiesLock = new();
     private int _requestCount;
+    private int _directPageRequestCount;
     private int _failNextRequest;
     private int _failNextRequestWithInputLimit;
     private string? _nextToolCallId;
@@ -36,6 +37,12 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
     public int RequestCount => Volatile.Read(ref _requestCount);
     public List<string> RequestBodies { get; } = [];
     public List<string?> AuthorizationHeaders { get; } = [];
+    public List<JsonElement> FetchRequestBodies { get; } = [];
+    public List<string?> FetchAuthorizationHeaders { get; } = [];
+    public List<JsonElement> SearchRequestBodies { get; } = [];
+    public List<string?> SearchAuthorizationHeaders { get; } = [];
+    public int DirectPageRequestCount => Volatile.Read(ref _directPageRequestCount);
+    public string? DirectPageAuthorizationHeader { get; private set; }
     public List<bool> TitleRequested { get; } = [];
     public TimeSpan StreamDelay { get; set; }
     public string? StreamingReasoningContent { get; set; }
@@ -83,9 +90,67 @@ internal sealed class FakeChatCompletionServer : IAsyncDisposable
         var server = new FakeChatCompletionServer(app, title);
         app.MapPost("/chat/completions", server.HandleAsync);
         app.MapPost("/v1/chat/completions", server.HandleAsync);
+        app.MapPost("/v1/tools/fetch", server.HandleFetchAsync);
+        app.MapPost("/v1/tools/search", server.HandleSearchAsync);
+        app.MapGet("/page", server.HandlePageAsync);
         await app.StartAsync();
         server.BaseUrl = app.Urls.Single();
         return server;
+    }
+
+    private async Task HandleFetchAsync(HttpContext context)
+    {
+        using var document = await JsonDocument.ParseAsync(context.Request.Body,
+            cancellationToken: context.RequestAborted);
+        lock (_requestBodiesLock)
+        {
+            FetchRequestBodies.Add(document.RootElement.Clone());
+            FetchAuthorizationHeaders.Add(
+                context.Request.Headers.Authorization.ToString());
+        }
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            title = "Example article",
+            content = "# Example article\n\nFetch API content."
+        }), context.RequestAborted);
+    }
+
+    private async Task HandleSearchAsync(HttpContext context)
+    {
+        using var document = await JsonDocument.ParseAsync(context.Request.Body,
+            cancellationToken: context.RequestAborted);
+        lock (_requestBodiesLock)
+        {
+            SearchRequestBodies.Add(document.RootElement.Clone());
+            SearchAuthorizationHeaders.Add(
+                context.Request.Headers.Authorization.ToString());
+        }
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            results = new[]
+            {
+                new
+                {
+                    title = "DeepSeek V4",
+                    url = "https://example.com/result",
+                    snippet = "DeepSeek snippet",
+                    summary = "DeepSeek summary",
+                    date = "2026-01-02T03:04:05+00:00"
+                }
+            }
+        }), context.RequestAborted);
+    }
+
+    private async Task HandlePageAsync(HttpContext context)
+    {
+        Interlocked.Increment(ref _directPageRequestCount);
+        DirectPageAuthorizationHeader =
+            context.Request.Headers.Authorization.ToString();
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        await context.Response.WriteAsync(
+            "Local page body.", context.RequestAborted);
     }
 
     private async Task HandleAsync(HttpContext context)

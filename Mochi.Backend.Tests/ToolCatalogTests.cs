@@ -4,10 +4,12 @@ using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Services.Tools.Web;
 using Mochi.Backend.Tests.FixtureTools;
 using Mochi.Client;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
+using System.ClientModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -48,9 +50,10 @@ public sealed class ToolCatalogTests : IDisposable
         var initialStatuses = registry.GetTools();
         Assert.Equal(
             [
-                "deepseek_read_url", "deepseek_web_search", "echo", "edit",
-                "fixture_second", "fixture_state_echo", "fixture_wait", "grep",
-                "listdir", "read", "write"
+                "deepseek_read_url", "deepseek_read_url_local",
+                "deepseek_web_search", "deepseek_web_search_local", "echo",
+                "edit", "fixture_second", "fixture_state_echo", "fixture_wait",
+                "grep", "listdir", "read", "webfetch", "write"
             ],
             initialStatuses.Select(tool => tool.Name));
         Assert.All(initialStatuses, tool => Assert.False(tool.IsEnabled));
@@ -169,9 +172,10 @@ public sealed class ToolCatalogTests : IDisposable
         var toolStatuses = tools.GetProperty("result").EnumerateArray().ToArray();
         Assert.Equal(
             [
-                "deepseek_read_url", "deepseek_web_search", "echo", "edit",
-                "fixture_second", "fixture_state_echo", "fixture_wait", "grep",
-                "listdir", "read", "write"
+                "deepseek_read_url", "deepseek_read_url_local",
+                "deepseek_web_search", "deepseek_web_search_local", "echo",
+                "edit", "fixture_second", "fixture_state_echo", "fixture_wait",
+                "grep", "listdir", "read", "webfetch", "write"
             ],
             toolStatuses.Select(tool => tool.GetProperty("Name").GetString()));
         var statuses = toolStatuses.ToDictionary(
@@ -216,6 +220,8 @@ public sealed class ToolCatalogTests : IDisposable
         services.AddSingleton<IOptions<BackendConfig>>(Options.Create(config));
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
+        services.AddSingleton(new ApiKeyCredential("sk-test"));
+        services.AddSingleton<WebToolClient>();
         services.AddSingleton<ToolActivation>();
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddScoped<ToolRegistry>();

@@ -170,7 +170,10 @@ glob 规则按符号链接（包括目录 junction）解析后的最终目标路
 | `listdir` | `{"path": string}` | 目录的直接子项，每行一个并按名称排序；目录名以 `/` 结尾 |
 | `grep` | `{"pattern": string, "path": string}` | 用 .NET 正则逐行匹配；每个匹配为 `<相对路径>:<行号>: <行文本>` |
 | `deepseek_read_url` | 无 | 不产生本地结果；由 DeepSeek 服务端阅读最后一条用户消息中的链接 |
+| `deepseek_read_url_local` | `{"url": string}` | 调用 DeepSeek Fetch API，返回网页的 Markdown 正文 |
 | `deepseek_web_search` | 无 | 不产生本地结果；由 DeepSeek 服务端执行联网搜索 |
+| `deepseek_web_search_local` | `{"query": string}` | 调用 DeepSeek Search API，返回标题、链接、摘要和日期 |
+| `webfetch` | `{"url": string}` | 在本地直接发起 HTTP GET，返回原始响应体 |
 | `write` | `{"path": string, "content": string}` | 创建或覆盖文件并写入完整内容，返回 `Wrote '<path>'.` |
 
 `deepseek_web_search` 和 `deepseek_read_url` 是 DeepSeek 的服务端工具，不是本地
@@ -186,6 +189,23 @@ function。它们没有本地参数 schema，也不由 `ToolExecutor` 执行。�
 默认工具名单和 `IToolPolicy` 选择。它们没有 `allowed_domains` 等配置项，也不能
 通过 `tool_choice` 强制调用。服务端工具使用 Backend 配置中的 API Key 和 Base URL，
 模型需支持 DeepSeek 的服务端联网工具（`deepseek-flash` 支持）。
+
+`deepseek_read_url_local`、`deepseek_web_search_local` 和 `webfetch` 是本地
+function 工具，启用后随模型请求发送普通 `function` 定义，可以通过 `RunToolcall`
+执行。前两个工具使用 Backend 配置中的 API Key 和 Base URL：
+
+- `deepseek_read_url_local` 请求 `POST <base_url>/v1/tools/fetch`，请求体为
+  `{"url":"..."}`，返回响应中的 `content`。
+- `deepseek_web_search_local` 请求 `POST <base_url>/v1/tools/search`，请求体为
+  `{"query":"..."}`。每个结果输出为一行
+  `- [<标题或链接>](<链接>) — <summary 或 snippet> (<date>)`，摘要和日期缺失时
+  省略对应部分；没有结果时返回 `No results found.`。
+- `webfetch` 不经过 DeepSeek，也不发送 API Key。它按传入的绝对 HTTP/HTTPS URL
+  直接发出 GET 请求并返回响应体，不限制目标地址，也不会把 HTML 转成 Markdown。
+
+DeepSeek API 或 `webfetch` 的目标站点返回非成功状态码时，本地工具会抛出请求异常，
+DeepSeek API 的异常还带有响应体；`ToolcallService` 会将其记录为失败的工具结果。
+Search 和 Fetch API 按成功请求单独计费，不计入服务端联网工具的计费方式。
 
 `read`、`edit`、`write`、`listdir`、`grep` 的路径相对于当前 Session 的
 `Workspace`，不能是绝对路径或指向工作区外。`Workspace` 必须是已存在的绝对路径。

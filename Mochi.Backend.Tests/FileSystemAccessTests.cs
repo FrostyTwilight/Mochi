@@ -4,9 +4,11 @@ using Mochi.Backend.Abstractions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Services.Tools.Web;
 using Mochi.Client;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Messages;
+using System.ClientModel;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -513,6 +515,8 @@ public sealed class FileSystemAccessTests : IDisposable
         services.AddScoped<SessionMetadataService>();
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
+        services.AddSingleton(new ApiKeyCredential("sk-test"));
+        services.AddSingleton<WebToolClient>();
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddSingleton<ToolActivation>();
         services.AddScoped<ToolRegistry>();

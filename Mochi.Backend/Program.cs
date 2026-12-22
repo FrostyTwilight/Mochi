@@ -11,6 +11,7 @@ using Mochi.Backend.Data;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Services.Tools.Web;
 using Mochi.Protocol.Backend;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -47,6 +48,7 @@ builder.Services.AddOptions<BackendConfig>()
     .ValidateOnStart();
 
 builder.Services.AddSingleton(new ApiKeyCredential(apiKey));
+builder.Services.AddSingleton<WebToolClient>();
 builder.Services.AddSingleton<AppGlobalContext>();
 builder.Services.AddSingleton<BackendOutputService>();
 builder.Services.AddSingleton<BackendStateService>();

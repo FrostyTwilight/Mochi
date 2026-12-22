@@ -4,9 +4,11 @@ using Mochi.Backend.Commands.Sessions;
 using Mochi.Backend.Services;
 using Mochi.Backend.Services.Scoped.Sessions;
 using Mochi.Backend.Services.Tools;
+using Mochi.Backend.Services.Tools.Web;
 using Mochi.Protocol.Backend;
 using Mochi.Protocol.Events;
 using Mochi.Protocol.Messages;
+using System.ClientModel;
 using System.Text.Json;
 
 namespace Mochi.Backend.Tests;
@@ -30,6 +32,8 @@ public sealed class ToolcallServiceTests : IDisposable
         services.AddScoped<ChatHistoryService>();
         services.AddSingleton<ToolCatalog>();
         services.AddTools();
+        services.AddSingleton(new ApiKeyCredential("sk-test"));
+        services.AddSingleton<WebToolClient>();
         services.AddSingleton<ToolActivation>();
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddScoped<ToolRegistry>();
