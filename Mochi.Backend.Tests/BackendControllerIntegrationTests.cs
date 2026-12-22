@@ -243,8 +243,6 @@ public sealed class BackendControllerIntegrationTests
         Assert.Contains("StopAgent", commands);
         Assert.Contains("SetAgentToolDefaults", commands);
         Assert.Contains("GetAgentToolDefaults", commands);
-        Assert.Contains("UserInterject", commands);
-        Assert.Contains("InterjectUser", commands);
         Assert.Contains("EnableTool", commands);
         Assert.Contains("DisableTool", commands);
         Assert.Contains("GetTools", commands);

@@ -83,8 +83,7 @@ public sealed class HotBackendIntegrationTests
         [
             "OpenSession", "CreateSession", "AddUserText", "GetMessages",
             "GetBackendStatus", "GetSessionId", "GetPendingToolcalls",
-            "GetFrameStatus", "GetAgentToolDefaults", "UserInterject",
-            "InterjectUser"
+            "GetFrameStatus", "GetAgentToolDefaults"
         ];
 
         Assert.All(hot, name => Assert.True(commands[name]));

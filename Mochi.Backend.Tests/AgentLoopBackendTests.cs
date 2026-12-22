@@ -232,7 +232,7 @@ public sealed class AgentLoopBackendTests
     }
 
     [Fact]
-    public async Task UserInterjectDuringPendingToolWaitsUntilToolResultInHistory()
+    public async Task AddUserTextDuringPendingToolWaitsUntilToolResultInHistory()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var workspace = new TestWorkspace();
@@ -246,7 +246,7 @@ public sealed class AgentLoopBackendTests
             .Deserialize<AgentStepResult>()!;
         Assert.Equal(AgentStepOutcome.WaitingForTools, waiting.Outcome);
         var pending = Assert.Single(waiting.PendingToolCalls);
-        await SendOkAsync(backend, "UserInterject", "please hurry");
+        await SendOkAsync(backend, "AddUserText", "please hurry");
         await SendOkAsync(backend, "DenyToolcall", pending.ToolCallId!);
 
         var completed = (await SendOkAsync(backend, "StepAgent"))
